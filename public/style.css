@@ -22,9 +22,9 @@ input { font: 700 18px/1 "Barlow Semi Condensed", system-ui, sans-serif; color: 
 input::placeholder { color: #8a8576; }
 
 .screen { position: fixed; inset: 0; overflow: auto; padding: max(20px, env(safe-area-inset-top)) 20px 24px; z-index: 5; }
-#home { display: grid; grid-template: "t f" auto "p f" 1fr / minmax(0, 1fr) minmax(320px, 430px); gap: 18px 40px; align-content: safe center; max-width: 1180px; margin: auto; }
+#home { display: grid; grid-template: ". f" 1fr "t f" auto "p f" auto ". f" 1fr / minmax(0, 1fr) minmax(320px, 430px); gap: 0 40px; max-width: 1180px; margin: auto; }
 #home::before { content: ""; position: fixed; inset: 0; background: linear-gradient(90deg, rgba(20,23,31,.82), rgba(20,23,31,.3) 55%, rgba(20,23,31,.62)); z-index: -1; }
-#home h1 { grid-area: t; align-self: end; }
+#home h1 { grid-area: t; margin-bottom: 18px; }
 .pitch { grid-area: p; font-size: clamp(18px, 2vw, 24px); max-width: 24ch; }
 #join { grid-area: f; }
 .card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
@@ -35,13 +35,14 @@ fieldset { border: 0; padding: 0; display: grid; gap: 8px; }
 legend { font-weight: 700; padding: 6px 0; }
 legend span { display: block; font-weight: 500; font-size: 14px; color: var(--dim); }
 .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.roles button { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; text-align: left; padding: 9px 10px; border: 2px solid transparent; align-items: center; align-content: start; }
+.roles button { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; text-align: left; padding: 9px 10px; border: 2px solid transparent; align-items: center; align-content: start; }
 .roles button i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
 .roles button span { grid-column: 1 / -1; font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--dim); }
+.roles button small { font-weight: 500; font-size: 13px; color: var(--dim); }
 .roles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
 .or { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
 #code { text-transform: uppercase; }
-#err { color: #ff9a8c; font-weight: 700; min-height: 1.35em; }
+#err { color: #ff9a8c; font-weight: 700; } #err:empty { display: none; }
 #invited { font-size: 19px; font-weight: 700; color: var(--sign); }
 .invite { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; }
 #bigCode { font: 400 clamp(54px, 9vw, 92px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); display: block; user-select: text; }
@@ -129,14 +130,14 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (max-width: 1280px) { #feed { bottom: 190px; } }
 @media (max-width: 1140px) { #build { max-width: calc(100vw - 230px); left: auto; right: 12px; transform: none; justify-content: flex-end; } #build button { width: 58px; font-size: 11px; } body:not(.touch) #gear { left: auto; right: 12px; transform: none; } #guns > *, #gear > :not(#guns) { width: 56px; font-size: 11px; } }
 @media (max-width: 760px) {
-  #home { grid-template: "t" "p" "f" / minmax(0, 1fr); align-content: start; gap: 12px; } .pitch { max-width: none; }
+  #home { grid-template: "t" "p" "f" / minmax(0, 1fr); align-content: start; gap: 12px; } #home h1 { margin-bottom: 0; } .pitch { max-width: none; }
   .invite, .cols { grid-template-columns: 1fr; gap: 14px; }
 }
 /* Short screens (phones held sideways): everything needed to join fits without scrolling. */
 @media (max-height: 480px) {
   #home h1 { font-size: 58px; } .pitch { font-size: 17px; } .screen { padding: 10px 14px; } .card { padding: 12px; gap: 7px; }
   #join .roles { grid-template-columns: repeat(3, 1fr); } #join .roles span, #join legend span { display: none; } #join legend { padding: 0; }
-  #invited { font-size: 16px; } #err:empty { display: none; } .link { padding: 2px; } input { padding: 8px 10px; }
+  #invited { font-size: 16px; } .link { padding: 2px; } input { padding: 8px 10px; }
 }
 /* Phones: the map and sticks need the room, so panels shrink to the edges. */
 .touch #feed { top: 178px; bottom: auto; width: 190px; } .touch #feed li:nth-last-child(n+3) { display: none; } .touch #feed li { font-size: 12px; }
@@ -144,6 +145,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .touch #jobs { top: 152px; width: 150px; } .touch #jobs h2, .touch #jobs li:nth-child(n+3) { display: none; } .touch #jobs li { font-size: 12px; padding: 4px 7px; }
 .touch #build { width: auto; left: 160px; right: 130px; bottom: 6px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; pointer-events: auto; touch-action: pan-x; } .touch #build button { flex: none; width: 56px; font-size: 11px; touch-action: pan-x; } .touch #build button canvas { width: 28px; height: 28px; }
 .touch #tip { bottom: 92px; font-size: 13px; } .touch #corner { width: 104px; } .touch #map { width: 104px; height: 104px; } .touch .tools button { padding: 7px 2px; font-size: 11px; } .touch #invite2 { font-size: 11px; padding: 2px 4px; } .touch #where { font-size: 11px; }
+.touch #larder { display: none; } /* no room, and the job list says how much meat is waiting */
 .touch #stock div { padding: 3px 8px 3px 3px; grid-template-columns: 22px auto; } .touch #stock canvas { width: 22px; height: 22px; } .touch #stock b { font-size: 15px; } .touch #stock span { font-size: 11px; }
 .touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #vote { top: 90px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
 .touch #tWork { bottom: 96px; right: 150px; }

@@ -25,7 +25,7 @@
     <p id="invited" hidden></p>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false">
-    <fieldset><legend>Pick a job <span>You can still do everything, this is just what you're best at.</span></legend><div class="roles" id="homeRoles"></div></fieldset>
+    <fieldset><legend>Pick a job <span>This is what you're best at and where you start. You can still do everything.</span></legend><div class="roles" id="homeRoles"></div></fieldset>
     <button type="submit" id="enter" class="go">Host a shelter</button>
     <div class="or" id="codeRow"><label for="code">Got a code?</label><input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" id="joinCode">Join</button></div>
     <button type="button" id="ownRoom" class="link" hidden>Host my own shelter instead</button>
@@ -55,6 +55,7 @@
   <div id="stock">
     <div id="scrap" title="Scrap: dig for it, or salvage wrecks"><canvas width="44" height="44"></canvas><b>0</b><span>scrap</span></div>
     <div id="food" title="Food: the crew eats at the start of every wave"><canvas width="44" height="44"></canvas><b>0</b><span>food</span></div>
+    <div id="larder" title="Raw meat hunters handed over. Cook it at a cookfire underground" hidden><canvas width="44" height="44"></canvas><b>0</b><span>raw meat</span></div>
     <div id="power" title="Power used / power made"><canvas width="44" height="44"></canvas><b>0/6</b><span>power</span></div>
   </div>
   <div id="jobs"><h2>Needs doing</h2><ul></ul></div>
@@ -67,7 +68,7 @@
     <div id="guns"></div>
     <button type="button" id="gNade" title="Throw a grenade"><u>G</u><canvas width="72" height="72"></canvas><span>Grenade</span><b>0</b></button>
     <button type="button" id="gBand" title="Use a bandage"><u>H</u><canvas width="72" height="72"></canvas><span>Bandage</span><b>0</b></button>
-    <div id="gMeat" title="Raw meat from hunting. Cook it at a cookfire to feed the crew"><canvas width="72" height="72"></canvas><span>Raw meat</span><b>0</b></div>
+    <div id="gMeat" title="Raw meat you are carrying. Walk up to The Hatch to hand it over"><canvas width="72" height="72"></canvas><span>Raw meat</span><b>0</b></div>
     <button type="button" id="craftBtn" title="Craft weapons and gear"><u>C</u><canvas width="72" height="72"></canvas><span>Craft</span></button>
     <button type="button" id="buildBtn" title="Open the build menu" aria-expanded="false"><u>B</u><canvas width="72" height="72"></canvas><span>Build</span></button>
   </div>
@@ -83,7 +84,7 @@
 
 <dialog id="helpBox"><h2>How to hold the hatch</h2>
   <dl><dt>Move</dt><dd>WASD or arrows</dd><dt>Shoot, dig, place</dt><dd>Left click</dd><dt>Work</dt><dd>Hold E or right click to build, repair, dig, farm and revive</dd><dt>Jump</dt><dd>Space, clears walls, bullets and boss slams. You can stand on walls</dd><dt>Switch weapon</dt><dd>Number keys, mouse wheel or Z</dd><dt>Grenade, bandage</dt><dd>G throws at your cursor. H heals you, or a friend you point at</dd><dt>Craft</dt><dd>C, beside The Hatch or a workshop</dd><dt>Use a hatch</dt><dd>F, next to the bunker or an escape hatch</dd><dt>Build</dt><dd>B opens the menu. Pick with the number keys, then click to place. R or the wheel turns it, Esc stops, X dismantles. R also turns finished things</dd><dt>Eat to heal</dt><dd>Q, costs 2 food</dd><dt>Shout</dt><dd>T, then 1 to 6</dd></dl>
-  <p>Dig underground for scrap. Hunt rabbits, deer and boar outside, butcher them, then cook the meat at a cookfire. Walls start as barricades. Once one is built, stand by it and hold E to upgrade it to steel. Put turrets and coils on top of walls and towers for extra range. A boss arrives every third wave, and beating it gives everyone a weapon. Grow food for the wave. Run generators to power turrets. When robots wreck something, hold E on the frame to rebuild it at half price. If The Hatch falls, it's over.</p>
+  <p>Dig underground for scrap. Hunt rabbits, deer and boar outside, butcher them, then walk up to The Hatch to hand the meat over. The crew below cooks it at a cookfire. One meat for every two people makes a crew meal, and everyone hits harder and takes less damage for the next wave. Walls start as barricades. Once one is built, stand by it and hold E to upgrade it to steel. Put turrets and coils on top of walls and towers for extra range. A boss arrives every third wave, and beating it gives everyone a weapon. Grow food for the wave. Run generators to power turrets. When robots wreck something, hold E on the frame to rebuild it at half price. If The Hatch falls, it's over.</p>
   <form method="dialog"><button class="go">Got it</button></form></dialog>
 <dialog id="crewBox"><h2>Crew</h2><ul id="crew2"></ul><p class="note">You can switch jobs between waves.</p><div class="roles tight" id="playRoles"></div><form method="dialog"><button class="go">Close</button></form></dialog>
 

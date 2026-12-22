@@ -8,7 +8,9 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 Host a shelter, then share the link or the four-letter code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
-There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from.
+There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Gunners, Builders and Medics start up top. Diggers, Farmers and Sparkies start below. Everyone can move between the two.
+
+Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, generators, med bays, workshops and escape hatches are underground builds. Barricades, turrets and mines work on both.
 
 | Job | Best at |
 | --- | --- |
@@ -42,9 +44,10 @@ A few things worth knowing:
 
 - Wrecked defenses leave a frame. Hold E on it to rebuild at half price.
 - Too little power slows every turret. Generators spark and need fixing by hand.
-- Drillers open breaches that let other robots into your tunnels. Seal them.
+- Robots first dig into your tunnels on wave 2, from the side the wave attacks. From wave 4 drillers open more breaches. An open breach lets other robots in, so seal it.
+- A garden harvest is 6 food, or 12 for a Farmer, the same as a deer. Beds grow by themselves and faster if you tend them.
 - After each wave the crew votes on an upgrade and a supply drop lands outside the walls.
-- Rabbits, deer and boar roam outside. Shoot one, butcher it, and cook the meat at a cookfire to feed the crew. Boars fight back.
+- Rabbits, deer and boar roam outside. Shoot one, butcher it, and walk up to The Hatch or an escape hatch to hand the meat over. The crew below cooks it at a cookfire. Cooking one meat for every two people (at least two) makes a crew meal: 20% more weapon damage and 15% less damage taken for the next wave. Garden food can't do that. Boars fight back.
 - Walls start as barricades. Hold E beside a finished one to upgrade it to steel, which is three times tougher, or drag the Barricade tool across several. The barricade keeps standing while you work.
 - Turrets and tesla coils can sit on top of walls and towers, where they reach further. A turret sees furthest the way it faces.
 - Every third wave brings a boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and more health. From wave 15 they come in pairs.

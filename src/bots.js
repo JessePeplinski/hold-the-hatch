@@ -14,9 +14,9 @@ const ring = (r, k) => {
 };
 for (const [x, y] of [[-2, -4], [2, -4], [0, -4]]) PLAN.push(["garden", 1, MID + x, MID + y, "farmer"]);
 for (const [x, y] of [[-4, -2], [4, 2], [-4, 2], [4, -2]]) PLAN.push(["gen", 1, MID + x, MID + y, "sparky"]);
+PLAN.push(["stove", 1, MID + 4, MID, "cook"]);
 for (const [x, y] of [[-4, -4], [4, 4], [4, -4], [-4, 4]]) PLAN.push(["tower", 0, MID + x, MID + y, "gunner"]);
 for (const [x, y] of [[0, -5], [5, 1], [0, 5], [-5, -1], [-5, 3], [5, -3], [3, 5], [-3, -5]]) PLAN.push(["turret", 0, MID + x, MID + y, "sparky"]);
-PLAN.push(["stove", 0, MID - 3, MID + 1, "gunner"]);
 ring(7, "wall");
 PLAN.push(["medbay", 1, MID - 3, MID + 4, "medic"], ["shop", 1, MID + 3, MID + 4, "builder"]);
 for (const [x, y] of [[-1, 4], [1, 4], [3, -4], [-3, -4]]) PLAN.push(["garden", 1, MID + x, MID + y, "farmer"]);
@@ -96,26 +96,36 @@ export function think(g, p, dt) {
   b.job?.run(dt);
 }
 
+// One helper does the cooking: the farmer if there is one, otherwise whoever is most often below.
+const COOKS = ["farmer", "sparky", "medic", "builder", "gunner", "digger"];
+function cookRole(g) {
+  let best = COOKS.length;
+  for (const p of g.players.values()) if (p.bot) best = Math.min(best, COOKS.indexOf(p.role));
+  return COOKS[best];
+}
 function choose(g, p) {
   if (g.rand() < 0.01) p.brain.skip = null; // walls come and go, so try again now and then
-  const fight = g.phase === "wave", r = p.role;
+  const fight = g.phase === "wave", r = p.role, cook = r === cookRole(g);
   const structJob = (s, l = s.l === 2 ? p.l : s.l) => ({ id: s.id, ok: () => g.structs.has(s.id), run: (dt) => workOn(g, p, l, s.x, s.y, dt, s.k === "main" ? T * 2.7 : REACH * 0.8) });
   const near = (list, f) => list.reduce((a, s) => { if (p.brain.skip?.has(s.id)) return a; const d = dist(s.x, s.y, p.x, p.y) + (s.l !== 2 && s.l !== p.l ? 300 : 0) + (f ? f(s) : 0); return !a || d < a[0] ? [d, s] : a; }, null)?.[1];
   for (const q of g.players.values()) if (q.down && q.l === p.l && dist(p.x, p.y, q.x, q.y) < (r === "medic" ? 20 : 7) * T)
     return { ok: () => q.down > 0 && q.l === p.l, run: (dt) => workOn(g, p, q.l, q.x, q.y, dt) };
   const all = [...g.structs.values()];
   const breach = near(all.filter((s) => s.k === "breach"));
-  if (breach && (r === "digger" || r === "farmer")) return structJob(breach, 1);
+  if (breach && (r === "digger" || r === "farmer" || cook)) return structJob(breach, 1);
+  // With no digger or farmer around, the cook goes down to deal with whatever got in.
+  if (cook && r !== "farmer" && p.l === 0) for (const e of g.robots.values()) if (e.l === 1 && !e.of) return { ok: () => p.l === 0 && g.robots.has(e.id), run: (dt) => go(g, p, 1, C, C + T * 2.6, dt) };
   if (r === "sparky" || r === "farmer") { const s = near(all.filter((q) => q.spark)); if (s) return structJob(s); }
   if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1 && q.grow >= 1)); if (s) return structJob(s); }
+  if (cook && g.meat > 0) { const s = near(all.filter((q) => q.k === "stove" && q.done >= 1)); if (s) return structJob(s); }
   if (r !== "digger" && !(fight && (r === "farmer" || r === "gunner"))) {
     const mine = near(all.filter((s) => s.up || (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
     if (mine) return structJob(mine);
   }
   if (!fight && r === "gunner") {
-    const stove = near(all.filter((s) => s.k === "stove" && s.done >= 1));
-    if (stove && p.meat && (p.meat >= 3 || g.timer < 25)) return { ok: () => p.meat > 0 && stove.done >= 1, run: (dt) => workOn(g, p, 0, stove.x, stove.y, dt) };
-    const game = g.food < g.crew * 5 && g.timer > 20 && near([...g.animals.values()].filter((a) => dist(a.x, a.y, C, C) < 20 * T));
+    const short = g.mealNeed - g.stew - g.meat; // meat still missing from the next crew meal
+    if (p.meat && (p.meat >= Math.min(4, Math.max(1, short)) || g.timer < 25)) return { ok: () => p.meat > 0, run: (dt) => go(g, p, 0, C, C, dt) };
+    const game = (short > 0 || g.food + g.meat * 4 < g.crew * 5) && g.timer > 20 && near([...g.animals.values()].filter((a) => dist(a.x, a.y, C, C) < 20 * T));
     if (game) return { ok: () => g.animals.has(game.id), run: (dt) => {
       if (game.dead) return workOn(g, p, 0, game.x, game.y, dt);
       if (p.l === 0 && dist(p.x, p.y, game.x, game.y) < 6.5 * T) { p.inp.ax = game.x; p.inp.ay = game.y; p.inp.fire = true; } else go(g, p, 0, game.x, game.y, dt);
@@ -127,7 +137,7 @@ function choose(g, p) {
   for (const q of g.players.values()) if (!q.bot && !q.away) humans = true;
   const spare = g.scrap - (humans ? 80 : g.wave ? 25 : 10);
   if (r !== "digger") for (const [k, l, cx, cy, who, up] of PLAN) {
-    if (who !== r && !(who === "builder" && (r === "gunner" || r === "medic") && !fight)) continue;
+    if (!(who === "cook" && cook) && who !== r && !(who === "builder" && (r === "gunner" || r === "medic") && !fight)) continue;
     const s = g.structs.get(g.grid[l][cy * W + cx]);
     if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : k === "steel" ? s?.k !== "wall" || s.done < 1 || s.up : s) continue;
     if (BUILD[k].power && g.demand + BUILD[k].power > g.supply) continue;

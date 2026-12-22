@@ -7,6 +7,11 @@ export const MAX_PLAYERS = 16;
 export const BUILD_TIME = 180;
 export const REST_TIME = 45;
 export const VOTE_TIME = 18;
+// Garden beds: food per harvest, seconds to grow alone, and seconds of tending that does the same job.
+export const CROP = { food: 6, grow: 160, tend: 80 };
+// Crew meal: cook one raw meat for every two people and the whole crew gets this for the next wave.
+export const MEAL = { per: 0.5, min: 2, dmg: 1.2, hurt: 0.85, text: "+20% weapon damage, 15% less damage taken" };
+export const BREACH_WAVE = 2; // the first time robots dig in, before drillers turn up
 export const REACH = 1.9 * T;
 export const PLACE_REACH = 7 * T;
 export const PLAYER_R = 9;
@@ -17,7 +22,7 @@ export const ROLES = {
   gunner: { name: "Gunner", color: "#e8604c", perk: "50% more weapon damage, extra meat from hunting", start: 0 },
   digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", start: 1 },
   farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, cooks twice as fast", start: 1 },
-  sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", start: 0 },
+  sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", start: 1 },
   medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", start: 0 },
 };
 export const ROLE_IDS = Object.keys(ROLES);
@@ -28,14 +33,14 @@ export const BUILD = {
   main: { name: "The Hatch", hp: 2400, solid: 2, on: 3 },
   wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Cheap wall. Drag to place a line. Hold E by a finished one to upgrade it to steel." },
   steel: { name: "Steel wall", cost: 18, hp: 460, time: 2.4, solid: 2, on: 2, from: "wall", tip: "Three times tougher. Upgraded from a finished barricade." },
-  gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 2, tip: "You walk through, robots do not." },
+  gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 0, tip: "You walk through, robots do not." },
   tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, tip: "Stand in it for far more range and damage." },
   turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots by itself, furthest the way it faces. Fits on walls and towers. Uses 2 power." },
   tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps groups of robots. Fits on walls and towers. Uses 4 power." },
   mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "One big bang when a robot steps on it." },
-  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. Tend it, then harvest." },
+  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food slowly, faster if you tend it. A Farmer's harvest feeds as many as a deer." },
   gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Adds 8 power. Fix it when it sparks." },
-  stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 2, tip: "Hunt outside, then cook the meat here for the whole crew." },
+  stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks meat hunters drop at The Hatch. Enough of it makes a crew meal: stronger for a wave." },
   medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone standing close. Uses 1 power." },
   shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Everyone's guns hit 15% harder. Up to 3 count." },
   ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "New way up or down. Dig under the spot first." },

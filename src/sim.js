@@ -1,6 +1,6 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  BOSSES, BOSS_EVERY, WEAPONS, GUNS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP,
+  BOSSES, BOSS_EVERY, WEAPONS, GUNS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP, CROP, BREACH_WAVE, MEAL,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -50,6 +50,9 @@ export class World {
     this.news = [];
     this.scrap = 0;
     this.food = 0;
+    this.stew = 0; // meat cooked toward the next crew meal
+    this.feast = false; // the crew ate one for this wave
+    this.meat = 0; // raw meat the hunters have handed over, waiting to be cooked
     this.supply = 6;
     this.demand = 0;
     this.phase = "build";
@@ -278,7 +281,8 @@ export class World {
     if (p.l === 1) for (let k = 12; k < want; k += 10) if (this.terr[1][at(p.x + Math.cos(a) * k, p.y + Math.sin(a) * k)]) { d = Math.max(0, k - 10); break; }
     return [clamp(p.x + Math.cos(a) * d, 0, SIZE), clamp(p.y + Math.sin(a) * d, 0, SIZE)];
   }
-  power(p) { return this.mods.ammo * (p.role === "gunner" ? 1.5 : 1) * (1 + 0.15 * (this.shops || 0)); }
+  get mealNeed() { return Math.max(MEAL.min, Math.ceil(this.crew * MEAL.per)); }
+  power(p) { return this.mods.ammo * (this.feast ? MEAL.dmg : 1) * (p.role === "gunner" ? 1.5 : 1) * (1 + 0.15 * (this.shops || 0)); }
   toss(p) {
     if (p.nade < 1 || this.t < p.tossed) return;
     p.nade--;
@@ -345,6 +349,14 @@ export class World {
     p.warp++;
     this.fx.push(["hatch", l, x, y]);
   }
+  // Hunters hand meat over just by reaching The Hatch or an escape hatch. The crew below cooks it.
+  dropMeat(p) {
+    if (!p.meat || !this.hatchNear(p)) return;
+    this.meat += p.meat;
+    this.fx.push(["+", p.l, r1(p.x), r1(p.y), `${p.meat} meat handed over`, "food"]);
+    this.news.push(`${p.name} brought in ${p.meat} raw meat`);
+    p.meat = 0;
+  }
   eat(p) {
     if (p.eat > 0 || p.hp >= p.max || this.food < 2) return;
     this.food -= 2;
@@ -377,7 +389,7 @@ export class World {
         else if (s.spark) consider({ s }, s.x, s.y, REACH, -80);
         else if (s.done < 1 || s.up) consider({ s }, s.x, s.y, reach, -30);
         else if (s.hp < s.max) consider({ s }, s.x, s.y, reach, -10 + 20 * (s.hp / s.max));
-        else if (s.k === "stove") { if (p.meat > 0) consider({ s }, s.x, s.y, REACH, -25); }
+        else if (s.k === "stove") { if (this.meat > 0) consider({ s }, s.x, s.y, REACH, -25); }
         else if (s.k === "garden") consider({ s }, s.x, s.y, REACH, s.grow >= 1 ? -25 : 25);
         else if (s.k === "wall" && p.fresh) consider({ s, up: true }, s.x, s.y, REACH, 15);
       } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
@@ -417,7 +429,7 @@ export class World {
     if (w.s) return this.workStruct(p, w.s, v);
     if (w.a) {
       p.act = [w.a.x, w.a.y];
-      if (p.meat >= MEAT_MAX) { p.prog = 0; if (!p.bot && this.rand() < 0.04) this.fx.push(["no", p.id, "Your pack is full. Cook that meat first"]); return; }
+      if (p.meat >= MEAT_MAX) { p.prog = 0; if (!p.bot && this.rand() < 0.04) this.fx.push(["no", p.id, "Your pack is full. Drop that meat at The Hatch"]); return; }
       w.a.cut += v / 1.3 * (role === "gunner" ? 1.6 : 1);
       p.prog = w.a.cut;
       if (w.a.cut >= 1) {
@@ -506,13 +518,14 @@ export class World {
       this.dirtyS.add(s);
       return;
     }
-    if (s.k === "stove" && p.meat > 0) {
+    if (s.k === "stove" && this.meat > 0) {
       s.grow += (v / 1.7) * (role === "farmer" ? 2 : 1);
       p.prog = s.grow;
       if (s.grow >= 1) {
         const got = Math.round(4 * this.mods.crop);
         s.grow = 0;
-        p.meat--;
+        this.meat--;
+        if (++this.stew === this.mealNeed) this.news.push("Crew meal ready! Everyone fights stronger next wave");
         this.food += got;
         p.stats.food += got;
         this.fx.push(["+", s.l, s.x, s.y, `+${got}`, "food"], ["cook", s.l, s.x, s.y]);
@@ -522,12 +535,12 @@ export class World {
     }
     if (s.k === "garden") {
       if (s.grow >= 1) {
-        const got = Math.round(3 * (role === "farmer" ? 2 : 1) * this.mods.crop);
+        const got = Math.round(CROP.food * (role === "farmer" ? 2 : 1) * this.mods.crop);
         s.grow = 0;
         this.food += got;
         p.stats.food += got;
         this.fx.push(["+", s.l, s.x, s.y, `+${got}`, "food"]);
-      } else s.grow = Math.min(1, s.grow + (v / 40) * skill);
+      } else s.grow = Math.min(1, s.grow + (v / CROP.tend) * skill);
       p.prog = s.grow;
       this.dirtyS.add(s);
     }
@@ -596,6 +609,7 @@ export class World {
       const step = Math.min(d, this.speedOf(p) * dt * 1.3);
       slide(this, p, (dx / d) * step, (dy / d) * step, PLAYER_R, false, p.air > 0 || onTop(this, p));
     }
+    this.dropMeat(p);
     p.aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     if (p.inp.work) this.work(p, dt);
     else { p.act = null; p.prog = 0; p.fresh = !p.bot; p.charge = 0; }
@@ -609,7 +623,7 @@ export class World {
     if (p.down || p.away) return;
     if (this.towerOf(p)) dmg *= 0.5;
     p.heal = Math.max(0, p.heal - dmg);
-    p.hp -= dmg * this.mods.vest;
+    p.hp -= dmg * this.mods.vest * (this.feast ? MEAL.hurt : 1);
     p.hurt = 5;
     this.fx.push(["ow", p.l, r1(p.x), r1(p.y), p.id]);
     if (p.hp <= 0) {
@@ -683,7 +697,7 @@ export class World {
       if (s.done < 1) continue;
       if (s.k === "garden" && s.grow < 1) {
         const was = Math.floor(s.grow * 10);
-        s.grow = Math.min(1, s.grow + dt / 80);
+        s.grow = Math.min(1, s.grow + dt / CROP.grow);
         if (Math.floor(s.grow * 10) !== was) this.dirtyS.add(s);
       } else if (s.k === "turret") {
         s.cd -= dt * juice;
@@ -969,6 +983,27 @@ export class World {
     if (e.mark && (e.mark.done < 1 || !this.structs.has(e.mark.id))) (e.mark = null), (e.look = 0.1);
     return e.mark;
   }
+  openBreach(cx, cy) {
+    this.setTerr(1, cy * W + cx, 0);
+    this.news.push("BREACH! Robots are tunneling in underground");
+    this.fx.push(["breach", 0, mid(cx), mid(cy)]);
+    return this.addStruct("breach", 2, cx, cy, true);
+  }
+  // The early breach: a few robots come up through the floor on the side the wave attacks from.
+  // Sealing it sends the rest round by the surface.
+  burrow(q) {
+    if (!this.hole) {
+      for (let k = 0; k < 80 && !this.hole; k++) {
+        const a = (q.dir - 1) * 1.571 + (this.rand() - 0.5) * (1 + k / 40), d = 9 + this.rand() * 2;
+        const cx = MID + Math.round(Math.cos(a) * d), cy = MID + Math.round(Math.sin(a) * d), i = cy * W + cx;
+        if (this.terr[0][i] || this.terr[1][i] === 3 || this.grid[0][i] || this.grid[1][i] || this.flow[1][i] === Infinity) continue;
+        this.hole = this.openBreach(cx, cy);
+      }
+    }
+    if (!this.hole || !this.structs.has(this.hole.id)) return false;
+    this.spawnRobot(q.k, 1, this.hole.x, this.hole.y);
+    return true;
+  }
   maybeDive(e, dt) {
     const d = dist(e.x, e.y, CENTER, CENTER);
     if (e.k === "driller") {
@@ -977,11 +1012,8 @@ export class World {
       if (e.dive < 2.2) { if (e.dive - dt <= 0) this.fx.push(["warn", 0, r1(e.x), r1(e.y), 30]); e.still = 0.1; return; }
       const i = at(e.x, e.y), cx = i % W, cy = (i / W) | 0;
       if (this.terr[1][i] === 3 || this.grid[0][i] || this.grid[1][i]) { e.dive = 1; e.still = 0; return; }
-      this.setTerr(1, i, 0);
-      this.addStruct("breach", 2, cx, cy, true);
+      this.openBreach(cx, cy);
       e.l = 1;
-      this.news.push("BREACH! Robots are tunneling in underground");
-      this.fx.push(["breach", 0, mid(cx), mid(cy)]);
       return;
     }
     if (e.hunt) return;
@@ -1024,6 +1056,9 @@ export class World {
     this.food = Math.max(0, this.food - need);
     for (const p of this.players.values()) { p.fed = ok; p.ready = false; }
     if (!ok) this.news.push("Not enough food! The crew is hungry: slower, and no healing");
+    const meal = this.mealNeed;
+    this.feast = this.stew >= meal;
+    if (this.feast) { this.stew = Math.min(this.stew - meal, meal); this.news.push(`The crew ate well. ${MEAL.text} this wave`); }
     let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded);
     const list = [];
     const turn = n / BOSS_EVERY - 1;
@@ -1039,11 +1074,21 @@ export class World {
     }
     const span = Math.min(44, 13 + n * 2.2);
     this.queue = list.map((k, j) => ({ k, at: BOTS[k].boss ? 5 : (j / list.length) * span + this.rand() * 2, dir: this.pick(this.dirs) })).sort((a, b) => a.at - b.at);
+    this.hole = null;
+    const dig = n === BREACH_WAVE && this.fielded > 1; // someone alone can't hold both layers this early
+    if (dig) {
+      // Taken out of the wave, not added to it.
+      const few = Math.min(8, 1 + Math.floor(this.fielded / 2));
+      this.queue.splice(0, few);
+      for (let j = 0; j < few; j++) this.queue.push({ k: "scuttler", at: 8 + j * 1.2, dir: this.dirs[0], below: true });
+      this.queue.sort((a, b) => a.at - b.at);
+    }
     this.phase = "wave";
     this.timer = 0;
     this.fx.push(["siren"]);
     const fresh = pool.find((k) => BOTS[k].from === n && n > 1);
     this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${n % BOSS_EVERY === 0 ? ". Something huge is coming" : fresh ? `. New robot: ${fresh}` : ""}`);
+    if (dig) this.news.push(`Something is digging underground, to the ${DIRS[this.dirs[0]]}`);
   }
   edgeSpot(dir) {
     for (let k = 0; ; k++) {
@@ -1054,6 +1099,7 @@ export class World {
   }
   endWave() {
     this.phase = "rest";
+    this.feast = false;
     this.timer = REST_TIME;
     this.event = null;
     for (const p of this.players.values()) if (p.down) p.down = Math.min(p.down, 0.1);
@@ -1147,7 +1193,9 @@ export class World {
     if (this.phase === "wave") {
       this.timer += dt;
       while (this.queue.length && this.queue[0].at <= this.timer && this.robots.size < 140) {
-        const q = this.queue.shift(), [x, y] = this.edgeSpot(q.dir);
+        const q = this.queue.shift();
+        if (q.below && this.burrow(q)) continue;
+        const [x, y] = this.edgeSpot(q.dir);
         this.spawnRobot(q.k, 0, x, y);
       }
       if (!this.queue.length && (!this.robots.size || this.timer > (this.wave % BOSS_EVERY ? 170 : 280))) this.endWave();
@@ -1173,7 +1221,7 @@ export class World {
   delta() {
     const d = {
       t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave,
-      sc: this.scrap, fo: this.food, pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
+      sc: this.scrap, fo: this.food, mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0), p.warp,
         p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
