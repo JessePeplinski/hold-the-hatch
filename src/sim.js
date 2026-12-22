@@ -154,7 +154,7 @@ export class World {
   addPlayer(id, name, role, bot = false) {
     const p = {
       id, name, role: ROLES[role] ? role : "builder", bot, l: 0, x: 0, y: 0, aim: 0, hp: 100, max: 100, warp: 0,
-      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "wrench", own: new Set(["wrench"]), took: false, nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
+      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "wrench", own: new Set(["wrench"]), took: false, nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
       inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false },
       stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
     };
@@ -208,7 +208,11 @@ export class World {
     else if (c === "g") this.craft(p, a);
     else if (c === "k") this.take(p, a);
     else if (c === "x") this.dismantle(p, a, b);
-    else if (c === "f") this.useHatch(p);
+    else if (c === "f") {
+      // The browser is a step ahead of us, so someone just reaching the hatch gets a moment to arrive.
+      p.hop = this.t + 0.3;
+      this.useHatch(p);
+    }
     else if (c === "q") this.eat(p);
   }
 
@@ -382,6 +386,7 @@ export class World {
       if (!best) return;
       [x, y] = best;
     }
+    p.hop = 0;
     p.l = l; p.x = p.inp.x = x; p.y = p.inp.y = y;
     p.warp++;
     this.fx.push(["hatch", l, x, y]);
@@ -647,6 +652,7 @@ export class World {
       const step = Math.min(d, this.speedOf(p) * dt * 1.3);
       slide(this, p, (dx / d) * step, (dy / d) * step, PLAYER_R, false, p.air > 0 || onTop(this, p));
     }
+    if (p.hop > this.t) this.useHatch(p);
     this.dropMeat(p);
     p.aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     if (p.inp.work) this.work(p, dt);

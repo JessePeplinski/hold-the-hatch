@@ -61,6 +61,16 @@ test("digging pays scrap and diggers are faster", () => {
   assert.ok(time("digger") * 2 < time("medic"));
 });
 
+test("pressing F while reaching the hatch works, but not from further away", () => {
+  const edge = T * 2.9, at = (d) => { const [g, p] = solo(); p.l = 0; p.x = p.inp.x = mid(MID) + d; p.y = p.inp.y = mid(MID); return [g, p]; };
+  let [g, p] = at(edge + 12); // the server is a few steps behind the browser, which is already in range
+  g.command(p, ["f"]); assert.equal(p.l, 0);
+  g.command(p, ["i", mid(MID) + edge - 1, p.y, 0, 0, 0]); run(g, 0.3); assert.equal(p.l, 1);
+  run(g, 1); assert.equal(p.l, 1, "one press, one trip");
+  [g, p] = at(edge + 12); g.command(p, ["f"]); run(g, 0.5);
+  g.command(p, ["i", mid(MID) + edge - 1, p.y, 0, 0, 0]); run(g, 0.5); assert.equal(p.l, 0, "an old press is forgotten");
+});
+
 test("the hatch swaps layers and downed friends can be revived", () => {
   const [g, p] = solo("medic");
   put(g, p, 0, MID, MID - 2);
