@@ -122,6 +122,7 @@ function receive(m) {
     warp = -1; pick(null); feedSeen = "";
     $("feed").replaceChildren();
     go("play");
+    setMood(V.phase === "wave" ? "fight" : "calm"); // someone can join, or reconnect, mid-wave
     if (m.over) finish(m.over);
   } else if (m.k === "d" && V.live && !demo) {
     const phase = V.phase, event = V.event;
