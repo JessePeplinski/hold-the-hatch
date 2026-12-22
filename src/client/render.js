@@ -441,6 +441,7 @@ export class Renderer {
     this.mood(v, L, dt);
     for (let i = 0; i < W * W; i++) { const t = v.terr[L][i]; if (t && (L ? t !== 1 && t !== 3 : true)) { const x = ((i % W) + 0.5) * T, y = (Math.floor(i / W) + 0.5) * T; if (vis(x, y)) this.prop(t, i, x, y); } }
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) this.struct(s, v, L, dt);
+    for (const o of v.strays) if (o.l === L && vis(o.x, o.y)) this.stray(o, v);
     for (const p of v.players.values()) if (p.l === L && vis(p.rx, p.ry)) this.player(p, p === me, v, dt);
     for (const e of v.robots.values()) if (e.l === L && vis(e.rx, e.ry)) this.robot(e, dt);
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
@@ -485,11 +486,19 @@ export class Renderer {
   }
 
   // ---------- things ----------
+  // A gun lying about. Buried ones only show as a glow through the dirt.
+  stray(o, v) {
+    const { x, y } = o, pulse = 0.5 + 0.5 * Math.sin(this.now / 380 + o.i);
+    if (v.terr[o.l][o.i]) { this.flat("pool", x, y, 37, 30 + pulse * 8, "#ffd24a", 0.5 + 0.35 * pulse); this.light(x, y, 46, 70, "#ffd24a", 0.5 + 0.3 * pulse); return; }
+    const a = this.now / 900 + o.i;
+    this.put(o.k, M(null, x - Math.cos(a) * 9, 13 + pulse * 4, y + Math.sin(a) * 9, a, 0, 0, 1.35));
+    this.flat("ring", x, y, 1.6, 17 + pulse * 5, "#ffd24a", 0.8); this.light(x, y, 30, 90, "#ffd98a", 0.8);
+    this.beam([x, 24, y], [x, 200, y], 8, "#ffc83a", 0.12 + 0.05 * pulse);
+  }
   // The weapon rack shows exactly what is left on it. It glows until you have a gun.
-  rack(x, y) {
-    this.put("rack", M(null, x, 0, y));
-    (this.guns || []).slice(0, 3).forEach((k, i) => this.put(k, M(null, x - (k === "sniper" ? 13 : 9), 39 - i * 8, y + 1)));
-    this.put("pistol", M(null, x - 14, 14, y + 1)); this.put("pistol", M(null, x + 3, 14, y + 1));
+  rack(m, x, y) {
+    (this.guns || []).slice(0, 3).forEach((k, i) => this.put(k, M(m, -(k === "sniper" ? 13 : 9), 39 - i * 8, 1)));
+    this.put("pistol", M(m, -14, 14, 1)); this.put("pistol", M(m, 3, 14, 1));
     this.light(x, y + 16, 40, 90, "#ffd98a", 0.8);
     if (this.beckon) { this.flat("ring", x, y, 1.6, 26 + (this.now / 40) % 24, "#ffd24a", 0.8); this.beam([x, 40, y], [x, 260, y], 13, "#ffc83a", 0.16 + 0.06 * Math.sin(this.now / 260)); }
   }
@@ -498,8 +507,7 @@ export class Renderer {
   }
   prop(t, i, x, y) {
     const now = this.now;
-    if (t === 10) this.rack(x, y);
-    else if (t === 6) this.put("tree", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.9 + hash(i, 2) * 0.4));
+    if (t === 6) this.put("tree", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.9 + hash(i, 2) * 0.4));
     else if (t === 7) this.put("boulder", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.95 + hash(i, 2) * 0.25));
     else if (t === 8) this.put("wreck", M(null, x, 0, y, hash(i) * 6, 0, rnd(0) + (hash(i, 3) - 0.5) * 0.12), ["#b0573d", "#5f908c", "#c0a65a", "#8a7290"][Math.floor(hash(i, 2) * 4)]);
     else if (t === 9) { this.put("crate", M(null, x, 0, y, 0.4)); this.beam([x, 24, y], [x, 330, y], 15, "#3fd8c0", 0.18 + 0.06 * Math.sin(now / 260)); this.flat("ring", x, y, 1.5, 26 + (now / 40) % 24, "#4fe0c8", 0.7); this.light(x, y, 40, 140, "#4fe0c8", 1); }
@@ -519,7 +527,7 @@ export class Renderer {
   struct(s, v, L, dt) {
     const { x, y } = s, now = this.now, rot = (-(s.rot || 0) * Math.PI) / 2, under = s.mnt && v.structs.get(v.grid[s.l][s.cy * W + s.cx]);
     const base = under ? (under.k === "tower" ? 74 : TOP[under.k] || 0) : 0;
-    s.top = base + ({ main: 58, tower: 62, tesla: 42, gate: 34, mine: 10, garden: 22 }[s.k] || 32);
+    s.top = base + ({ main: 58, tower: 62, tesla: 42, gate: 34, mine: 10, garden: 22, rack: 48 }[s.k] || 32);
     if (s.done < 1 && s.k !== "breach") {
       const m = M(null, x, base, y, rot);
       if (s.ruin) { if (!s.mnt) this.put("rubble", M(null, x, 0, y, s.id)); this.put("frame", m, WHITE, "#ff4a36", 0.8); if (Math.random() < dt * 2) this.puff(s.l === 2 ? L : s.l, x, y, 1, "#3f3833", 5, 1.4, 12, 8, 26); }
@@ -547,12 +555,14 @@ export class Renderer {
     } else if (s.k === "turret") {
       let d = s.aim - (s.look ??= s.aim); d = Math.atan2(Math.sin(d), Math.cos(d)); s.look += d * Math.min(1, dt * 16);
       const kick = Math.max(0, 1 - (now - (s.kick || 0)) / 90) * 4, a = s.look;
-      this.put("turret", m); this.put("gun", M(null, x - Math.cos(a) * kick, base + 19, y - Math.sin(a) * kick, -a)); this.light(x, y, base + 34, 66, "#4fc4e8", 0.45);
+      this.put("turret", m); this.put("gun", M(null, x - Math.cos(a) * kick, base + 19, y - Math.sin(a) * kick, -a)); if (!s.off) this.light(x, y, base + 34, 66, "#4fc4e8", 0.45);
     } else if (s.k === "breach") { this.put("breach", M(null, x, 0, y, 0, 0, 0, 0.5 + 0.5 * s.done), WHITE, WHITE, 0.7 + 0.5 * Math.sin(now / 130)); this.light(x, y, 20, 100, "#ff5a4a", 1); if (Math.random() < dt * 5) this.puff(l, x, y, 1, "#5f4430", 8, 0.9, 12, 3, 20); }
     else {
       this.build(s.k, m, s, v);
       if (s.up) { this.put("frame", m, WHITE, "#f7c12d", 0.75); if (s.grow > 0.02) this.build("steel", M(null, x, base, y, rot, 0, 0, 1.05, s.grow, 1.05), null, v); }
-      if (s.k === "tesla") { this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
+      if (s.off) { /* dark until it has power */ }
+      else if (s.k === "tesla") { this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
+      else if (s.k === "rack") this.rack(m, x, y);
       else if (s.k === "tower") this.light(x, y, 72, 130, "#ffe2a0", 0.7);
       else if (s.k === "gate") this.light(x, y, 32, 56, "#8dff6a", 0.4);
       else if (s.k === "garden") this.light(x, y, 40, s.grow >= 1 ? 96 : 74, s.grow >= 1 ? "#ff9ad0" : "#c46bff", 0.75);
@@ -672,7 +682,7 @@ export class Renderer {
       this.gl.render(sc, cam);
       const c = canvas(112, 112); c.getContext("2d").drawImage(this.el, 0, 0); this.pics[k] = c;
     };
-    for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "mine" ? 2 : 12);
+    for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "rack" ? 25 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "rack" ? 21 : k === "mine" ? 2 : 12);
     for (const k of GUNS) shoot(k, () => this.put(k, M(null, -10, 0, 0, 0.35, 0, 0, 1.15)), 14.5, 0);
     shoot("nade", () => this.put("nade", M(null, 0, -1, 0, 0, 0, 0.2)), 5.5, 0); shoot("band", () => this.put("band", M(null, 0, -4, 0, 0.4)), 11, 0);
     shoot("meat", () => { this.put("chunk", M(null, 0, 0, 0, 0.5, 0, 0.1, 15, 8, 11), "#c9433a"); this.put("chunk", M(null, 0, 4.4, 0, 0.5, 0, 0.1, 13, 1.4, 9), "#f0b8a0"); this.put("chunk", M(null, -9, 0, 4.4, 0.5, 0, 0.1, 9, 3, 3), "#f5edd8"); }, 9, 0);
@@ -692,6 +702,12 @@ export class Renderer {
     const label = (s, x, y, color, size) => { c.font = `700 ${size * z}px "Barlow Semi Condensed"`; c.lineWidth = 3.5; c.strokeStyle = "rgba(16,14,20,.85)"; c.strokeText(s, x, y); c.fillStyle = color; c.fillText(s, x, y); };
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) {
       const f = s.hp / s.max, main = s.k === "main";
+      if (s.off) {
+        // No power: a red bolt over anything that has gone dark.
+        const [x, y] = this.screen(s.x, s.y, (s.top || 30) + 16);
+        c.globalAlpha = 0.75 + 0.25 * Math.sin(now / 220); c.fillStyle = "rgba(24,14,16,.88)"; c.beginPath(); c.arc(x, y, 12 * z, 0, TAU); c.fill(); c.lineWidth = 2; c.strokeStyle = "#ff5a4a"; c.stroke();
+        icon(c, "gen", x, y, 0.6 * z, "#ff5a4a"); c.globalAlpha = 1;
+      }
       if (s.up) { const [x, y] = this.screen(s.x, s.y, s.top || 30); this.bar(x, y, 28 * z, s.grow, "#f7c12d"); continue; }
       if (s.done >= 1 && f > 0.99 && s.k !== "breach") continue;
       if (s.k !== "breach" && s.done <= 0) continue;
@@ -739,9 +755,8 @@ export class Renderer {
     const c = el.getContext("2d"), L = me ? me.l : this.cam.l, s = el.width / W;
     c.fillStyle = L ? "#1c1410" : "#55492f"; c.fillRect(0, 0, el.width, el.height);
     const colors = L ? { 0: "#8a6a4c", 2: "#c57f4b", 3: "#3b4252", 4: "#ffd75e", 5: "#5fe0c8" } : { 6: "#3d3026", 7: "#77726a", 8: "#a0604a", 9: "#5fe0c8" };
-    colors[10] = "#ffd24a";
     for (let i = 0; i < W * W; i++) { const k = colors[v.terr[L][i]]; if (k) { c.fillStyle = k; c.fillRect((i % W) * s, ((i / W) | 0) * s, s + 0.3, s + 0.3); } }
-    for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : q.k === "wall" || q.k === "steel" || q.k === "gate" ? "#e8dcc0" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
+    for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : q.k === "wall" || q.k === "steel" || q.k === "gate" ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }
     c.fillStyle = "#ff4a3a"; for (const e of v.robots.values()) if (e.l === L) { const b = BOTS[e.k].boss ? 9 : 3.4; c.fillRect((e.rx / T) * s - b / 2, (e.ry / T) * s - b / 2, b, b); }
     for (const p of v.players.values()) if (p.l === L) { c.fillStyle = ROLES[p.role].color; c.beginPath(); c.arc((p.rx / T) * s, (p.ry / T) * s, p === me ? 4 : 2.8, 0, TAU); c.fill(); if (p === me) { c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke(); } }
@@ -749,9 +764,9 @@ export class Renderer {
 }
 
 // Flat icons for the few things that are not models.
-export function icon(c, k, x, y, s = 1) {
+export function icon(c, k, x, y, s = 1, color = "#f7c12d") {
   c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = "round"; c.lineJoin = "round";
-  if (k === "gen") { c.fillStyle = "#f7c12d"; c.beginPath(); c.moveTo(4, -14); c.lineTo(-9, 3); c.lineTo(-1, 3); c.lineTo(-4, 14); c.lineTo(9, -3); c.lineTo(1, -3); c.fill(); }
+  if (k === "gen") { c.fillStyle = color; c.beginPath(); c.moveTo(4, -14); c.lineTo(-9, 3); c.lineTo(-1, 3); c.lineTo(-4, 14); c.lineTo(9, -3); c.lineTo(1, -3); c.fill(); }
   else if (k === "x") { c.strokeStyle = "#ff7a6a"; c.lineWidth = 5; c.beginPath(); c.moveTo(-9, -9); c.lineTo(9, 9); c.moveTo(9, -9); c.lineTo(-9, 9); c.stroke(); }
   c.restore();
 }

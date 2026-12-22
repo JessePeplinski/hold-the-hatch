@@ -1,5 +1,5 @@
 // Helper survivors. They fill empty seats, drive the title screen and double as the balance test.
-import { W, T, MID, BUILD, REACH, TERR, RACK } from "./defs.js";
+import { W, T, MID, BUILD, REACH, TERR } from "./defs.js";
 import { at, solid, outward } from "./grid.js";
 const mid = (c) => (c + 0.5) * T;
 const C = mid(MID);
@@ -79,17 +79,12 @@ export function think(g, p, dt) {
   if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
   if (p.hp < 45 && g.food > g.crew * 2) g.eat(p);
   if (p.hp < 60 && p.heal <= 0 && p.band && g.rand() < dt) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
-  // First things first: a gun. Better ones are left for real players until they have had their pick.
-  const pick = wantsRack(g, p);
-  if (pick) {
-    if (g.nearRack(p)) g.take(p, pick); else go(g, p, RACK.l, mid(RACK.cx), mid(RACK.cy), dt);
-    return;
-  }
-  if (g.wave > 0 && p.l === 0 && g.scrap > 260 && p.own.size < 3 && g.canCraft(p) && g.rand() < dt * 0.2) g.craft(p, ["rifle", "shotgun", "smg", "sniper"][Math.floor(g.rand() * 4)]);
+  if (armUp(g, p, dt)) return;
   const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
     inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = true;
+    if (p.gun === "wrench") { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
     if (p.nade > 0 && g.rand() < dt * 0.5) { let n = 0; for (const e of g.robots.values()) if (e.l === p.l && dist(e.x, e.y, foe.x, foe.y) < 70) n++; if (n > 4) g.toss(p); }
     if (g.t > p.jumped + 1 && g.rand() < dt * 2) for (const q of g.bullets) if (q.l === p.l && dist(q.x, q.y, p.x, p.y) < 45) { g.jump(p); break; }
     if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !g.towerOf(p)) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
@@ -102,8 +97,40 @@ export function think(g, p, dt) {
   b.job?.run(dt);
 }
 
-function wantsRack(g, p) {
-  const bare = p.own.has("wrench");
+// First things first: a gun. Off the rack if there is one, otherwise from whatever is lying about.
+// Returns true while it is busy with that.
+const CRAFTS = ["rifle", "shotgun", "smg", "sniper"];
+function armUp(g, p, dt) {
+  const b = p.brain, bare = p.own.has("wrench"), rack = g.rackUp(), busy = g.phase === "wave";
+  if (b.stuck > 1.5 && b.arming) { b.giveUp = g.t + 15; b.stuck = 0; }
+  b.arming = false;
+  if (b.giveUp > g.t) return false;
+  if (rack) {
+    const pick = wantsRack(g, p, bare), make = !pick && !busy && g.wave > 0 && g.scrap > 260 && p.own.size < 3;
+    if (!pick && !make) return false;
+    b.arming = true;
+    if (!g.nearRack(p)) go(g, p, rack.l, rack.x, rack.y, dt, p.role === "digger");
+    else if (pick) g.take(p, pick);
+    else g.craft(p, CRAFTS[Math.floor(g.rand() * 4)]);
+    return true;
+  }
+  if (!bare || busy) return false;
+  const far = (q, o) => dist(q.x, q.y, o.x, o.y) + (q.l === o.l ? 0 : 200);
+  let best = null, bd = 1e9;
+  for (const o of g.strays) {
+    if (!g.canLoot(p, o)) continue;
+    const d = far(p, o);
+    // Leave it to a closer helper who also needs one.
+    let mine = d < bd;
+    for (const q of g.players.values()) if (mine && q !== p && q.bot && q.own.has("wrench") && far(q, o) < d) mine = false;
+    if (mine) (bd = d), (best = o);
+  }
+  if (!best) return false;
+  b.arming = true;
+  workOn(g, p, best.l, best.x, best.y, dt, REACH * 0.8, true);
+  return true;
+}
+function wantsRack(g, p, bare) {
   if (g.rack.length && !p.took && (bare || (p.own.size < 2 && g.phase !== "wave"))) {
     let waiting = false;
     for (const q of g.players.values()) if (!q.bot && !q.away && (g.wave === 0 || !q.took)) waiting = true;
@@ -147,16 +174,25 @@ function choose(g, p) {
       if (p.l === 0 && dist(p.x, p.y, game.x, game.y) < 6.5 * T) { p.inp.ax = game.x; p.inp.ay = game.y; p.inp.fire = true; } else go(g, p, 0, game.x, game.y, dt);
     } };
   }
+  // The crew needs a rack. Real people get most of the opening to choose a spot before a helper does it.
+  const keen = [...g.players.values()].some((q) => q.bot && q.role === "builder") ? r === "builder" : r !== "digger";
+  if (keen && g.scrap >= BUILD.rack.cost && (!g.people || g.wave > 0 || g.timer < 45) && !all.some((s) => s.k === "rack")) {
+    const spot = [[3, -2], [-3, 2], [3, 2], [-3, -2]].map(([x, y]) => [MID + x, MID + y]).find(([x, y]) => !g.terr[0][y * W + x] && !g.grid[0][y * W + x]);
+    if (spot) return { ok: () => !g.grid[0][spot[1] * W + spot[0]], run: (dt) => {
+      if (p.l === 0 && dist(p.x, p.y, mid(spot[0]), mid(spot[1])) < T * 2.2) { g.place(p, "rack", ...spot, 0); p.brain.job = null; }
+      else go(g, p, 0, mid(spot[0]), mid(spot[1]), dt);
+    } };
+  }
   // Leave some scrap on the table so people always have something to spend.
   // With real players around they leave enough for a weapon and a few walls.
-  let humans = false;
-  for (const q of g.players.values()) if (!q.bot && !q.away) humans = true;
-  const spare = g.scrap - (humans ? 80 : g.wave ? 25 : 10);
+  const spare = g.scrap - (g.people ? 80 : g.wave ? 25 : 10);
+  let planned = 0; // power for everything placed so far, finished or not
+  for (const s of all) planned += BUILD[s.k]?.power || 0;
   if (r !== "digger") for (const [k, l, cx, cy, who, up] of PLAN) {
     if (!(who === "cook" && cook) && who !== r && !(who === "builder" && (r === "gunner" || r === "medic") && !fight)) continue;
     const s = g.structs.get(g.grid[l][cy * W + cx]);
     if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : k === "steel" ? s?.k !== "wall" || s.done < 1 || s.up : s) continue;
-    if (BUILD[k].power && g.demand + BUILD[k].power > g.supply) continue;
+    if (BUILD[k].power && planned + BUILD[k].power > g.supply) continue;
     if (spare < BUILD[k].cost + (k === "steel" ? 120 : 0)) break;
     if (g.terr[l][cy * W + cx]) return digJob(g, p, l, cy * W + cx);
     return { ok: () => up || !g.grid[l][cy * W + cx] || k === "steel", run: (dt) => {

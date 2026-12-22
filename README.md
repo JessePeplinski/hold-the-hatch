@@ -29,8 +29,9 @@ Anyone can do any job. The role only makes you faster at it.
 | Shoot, dig, place | Left click |
 | Jump, over walls, bullets and boss slams | Space |
 | Switch weapon | Number keys, mouse wheel or Z |
-| Take a gun from the weapon rack | E, at the rack |
-| Craft weapons, grenades and bandages | C, beside The Hatch or a workshop |
+| Pick up a gun | Hold E beside it, or E at the weapon rack |
+| Craft guns | C, at the weapon rack |
+| Craft grenades and bandages | C, at the rack, The Hatch or a workshop |
 | Throw a grenade | G |
 | Bandage yourself, or a friend you point at | H |
 | Turn a blueprint or a finished structure | R |
@@ -43,10 +44,11 @@ Phones get two thumbsticks and buttons for everything else.
 
 A few things worth knowing:
 
-- Everyone starts with a wrench. The weapon rack is on the surface, just east of the concrete around The Hatch. It has a pistol for everybody and one better gun for every three people. Take one better gun each, and agree who gets it. You can take another after each wave.
-- Wrecks, old-world caches and supply drops sometimes hide a gun. Spares, and whatever helper bots find, go on the rack.
+- Everyone starts with a wrench. At least four guns, or one for every two people, are scattered in new places each game. Half lie on the surface and half are buried a short dig from the shelter, glowing through the dirt. Most are pistols. You can pick up one before the first wave, and helper bots leave them for you until then.
+- A weapon rack costs 40 scrap, and a crew can have one. It has a pistol for everybody, holds spare guns and is the only place to craft new ones. Take one spare each, then another after each wave. If nobody has built it with 45 seconds left, a helper bot will.
+- Wrecks, old-world caches and supply drops sometimes hide a gun. Spares, and whatever helper bots find, go on the rack, or stay on the ground if there isn't one.
 - Wrecked defenses leave a frame. Hold E on it to rebuild at half price.
-- Too little power slows every turret. Generators spark and need fixing by hand.
+- Turrets, tesla coils, med bays and workshops only work with power, and only generators make it. Each generator makes 8. If there isn't enough, the newest devices switch off and show a red bolt. Generators spark and make nothing until somebody fixes them by hand.
 - Robots first dig into your tunnels on wave 2, from the side the wave attacks. From wave 4 drillers open more breaches. An open breach lets other robots in, so seal it.
 - A garden harvest is 6 food, or 12 for a Farmer, the same as a deer. Beds grow by themselves and faster if you tend them.
 - After each wave the crew votes on an upgrade and a supply drop lands outside the walls.

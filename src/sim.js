@@ -1,6 +1,6 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, RACK_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP, CROP, BREACH_WAVE, MEAL,
+  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP, CROP, BREACH_WAVE, MEAL,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -53,7 +53,7 @@ export class World {
     this.stew = 0; // meat cooked toward the next crew meal
     this.feast = false; // the crew ate one for this wave
     this.meat = 0; // raw meat the hunters have handed over, waiting to be cooked
-    this.supply = 6;
+    this.supply = 0; // only generators make power
     this.demand = 0;
     this.phase = "build";
     this.timer = BUILD_TIME;
@@ -66,6 +66,7 @@ export class World {
     this.vote = null;
     this.taken = {};
     this.rack = []; // better guns waiting on the weapon rack
+    this.strays = []; // guns lying in the world, some still under dirt
     this.mods = { ammo: 1, turret: 1, wall: 1, tool: 1, gen: 0, crop: 1, salvage: 1, boots: 1, vest: 1 };
     this.repairDebt = 0;
     this.generate();
@@ -110,7 +111,6 @@ export class World {
       const a = this.rand() * 6.28, d = 7 + this.rand() * 4;
       top[Math.round(MID + Math.sin(a) * d) * W + Math.round(MID + Math.cos(a) * d)] = 8;
     }
-    this.terr[RACK.l][RACK.cy * W + RACK.cx] = 10;
     this.main = this.addStruct("main", 2, MID, MID, true);
   }
 
@@ -223,9 +223,9 @@ export class World {
     if (dist(p.x, p.y, mid(cx), mid(cy)) > PLACE_REACH) return "Too far away";
     if (def.on === 0 && p.l !== 0) return "Surface only";
     if (def.on === 1 && p.l !== 1) return "Underground only";
+    if (k === "rack") for (const s of this.structs.values()) if (s.k === "rack") return "The crew already has a weapon rack";
     const i = cy * W + cx;
     for (const l of def.on === 3 ? [0, 1] : [p.l]) {
-      if (this.terr[l][i] === 10) return "The weapon rack is there";
       if (this.terr[l][i]) return def.on === 3 ? (l ? "Dig out the spot below first" : "Something is in the way up top") : "Clear the spot first";
       const s = this.structs.get(this.grid[l][i]);
       if (def.from) {
@@ -319,7 +319,36 @@ export class World {
     p.own.add(k);
     p.gun = k;
   }
-  nearRack(p) { return p.l === RACK.l && dist(p.x, p.y, mid(RACK.cx), mid(RACK.cy)) < REACH; }
+  rackUp() { for (const s of this.structs.values()) if (s.k === "rack" && s.done >= 1) return s; return null; }
+  nearRack(p) { const s = this.rackUp(); return !!s && p.l === s.l && dist(p.x, p.y, s.x, s.y) < REACH; }
+  get people() { for (const p of this.players.values()) if (!p.bot && !p.away) return true; return false; }
+  // Before the first wave everyone may pick up one gun, so the fastest runner can't have them all.
+  // Helper bots keep their hands off until then if real people are playing.
+  canLoot(p, o) { return !p.own.has(o.k) && (this.wave > 0 || !(p.took || (p.bot && this.people))); }
+  dropGun(k, l, i) { this.strays.push({ k, l, i, x: mid(i % W), y: mid(Math.floor(i / W)) }); }
+  scatter(n) {
+    const count = Math.max(LOOT.min, Math.ceil(n / LOOT.per)), better = Math.ceil(count / LOOT.better), bag = [];
+    // Only use spots somebody can walk or dig to.
+    const open = [0, 1].map((l) => {
+      const start = (MID + 3) * W + MID, seen = new Set([start]);
+      for (const i of seen) for (const j of [i + 1, i - 1, i + W, i - W]) if (j >= 0 && j < W * W && (!this.terr[l][j] || TERR[this.terr[l][j]].time)) seen.add(j);
+      return seen;
+    });
+    const turn = [this.rand() * 6.28, this.rand() * 6.28];
+    for (let n = 0; n < count; n++) {
+      const l = n % 2, each = Math.ceil((count - l) / 2), [near, far] = LOOT.out[l];
+      if (!bag.length) bag.push(...LOOT_GUNS);
+      const k = n < better ? bag.splice(Math.floor(this.rand() * bag.length), 1)[0] : "pistol";
+      for (let t = 0; t < 200; t++) {
+        // Spread them around the compass, loosening up if a spot is hard to find.
+        const a = turn[l] + ((n >> 1) / each) * 6.28 + (this.rand() - 0.5) * (0.6 + t * 0.05), d = near + this.rand() * (far - near);
+        const i = Math.round(MID + Math.sin(a) * d) * W + Math.round(MID + Math.cos(a) * d);
+        if (this.terr[l][i] !== l || this.grid[l][i] || !open[l].has(i) || this.strays.some((o) => o.l === l && o.i === i)) continue;
+        this.dropGun(k, l, i);
+        break;
+      }
+    }
+  }
   take(p, k) {
     if (p.own.has(k)) { p.gun = k; return; }
     const i = this.rack.indexOf(k);
@@ -334,23 +363,23 @@ export class World {
     this.arm(p, k);
     this.fx.push(["done", p.l, r1(p.x), r1(p.y)]);
   }
-  // Digging up a wreck, cache or supply drop sometimes turns up a gun. Spares go on the rack,
-  // and so does anything a helper bot finds while real people are playing.
-  find(p, code) {
+  // Digging up a wreck, cache or supply drop sometimes turns up a gun. Spares are for the crew, and so is
+  // anything a helper bot finds while real people are playing. They go on the rack, or stay on the ground without one.
+  find(p, code, i = at(p.x, p.y)) {
     const def = FINDS[code];
     if (!def || this.rand() >= def.odds) return;
     const k = this.pick(def.guns), name = WEAPONS[k].name;
-    const share = p.own.has(k) || (p.bot && [...this.players.values()].some((q) => !q.bot && !q.away));
-    if (share && this.rack.length >= RACK.max) return;
-    if (share) this.rack.push(k); else this.arm(p, k);
-    this.news.push(`${p.name} found a ${name.toLowerCase()}${share ? " and put it on the rack" : "!"}`);
+    const share = p.own.has(k) || (p.bot && this.people), rack = share && this.rackUp();
+    if (rack && this.rack.length >= RACK.max) return;
+    if (rack) this.rack.push(k); else if (share) this.dropGun(k, p.l, i); else this.arm(p, k);
+    this.news.push(`${p.name} found a ${name.toLowerCase()}${rack ? " and put it on the rack" : share ? " and left it for the crew" : "!"}`);
     this.fx.push(["+", p.l, p.x, p.y, name.toUpperCase() + "!", "scrap"]);
   }
   craft(p, k) {
     const gun = Object.hasOwn(WEAPONS, k) && WEAPONS[k], item = Object.hasOwn(GEAR, k) && GEAR[k];
     if (gun && p.own.has(k)) { p.gun = k; return; }
     if (!(gun || item)?.cost) return;
-    const no = !this.canCraft(p) ? "Craft beside The Hatch or a workshop" : this.scrap < (gun || item).cost ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
+    const no = gun && !this.nearRack(p) ? "Guns are crafted at the weapon rack" : !this.canCraft(p) ? "Craft beside The Hatch, the weapon rack or a workshop" : this.scrap < (gun || item).cost ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
     if (no) return void this.fx.push(["no", p.id, no]);
     this.scrap -= (gun || item).cost;
     if (gun) { this.arm(p, k); this.news.push(`${p.name} built a ${gun.name.toLowerCase()}`); } else p[k]++;
@@ -419,6 +448,7 @@ export class World {
     };
     for (const q of this.players.values()) if (q.down && q !== p && q.l === p.l) consider({ q }, q.x, q.y, REACH, -120);
     if (p.l === 0) for (const a of this.animals.values()) if (a.dead) consider({ a }, a.x, a.y, REACH, -20);
+    for (const o of this.strays) if (o.l === p.l && !this.terr[o.l][o.i] && this.canLoot(p, o)) consider({ g: o }, o.x, o.y, REACH, -60);
     const cx0 = Math.floor(p.x / T), cy0 = Math.floor(p.y / T), seen = new Set();
     for (let cy = cy0 - 2; cy <= cy0 + 2; cy++) for (let cx = cx0 - 2; cx <= cx0 + 2; cx++) {
       if (cx < 0 || cy < 0 || cx >= W || cy >= W) continue;
@@ -449,6 +479,15 @@ export class World {
       if ((p.charge += dt) < 0.35) return;
       p.fresh = false;
       this.place(p, "steel", w.s.cx, w.s.cy);
+      return;
+    }
+    if (w.g) {
+      this.strays.splice(this.strays.indexOf(w.g), 1);
+      if (!this.wave) p.took = true;
+      this.arm(p, w.g.k);
+      this.news.push(`${p.name} picked up a ${WEAPONS[w.g.k].name.toLowerCase()}`);
+      this.fx.push(["+", p.l, w.g.x, w.g.y, WEAPONS[w.g.k].name.toUpperCase() + "!", "scrap"]);
+      p.act = null; p.prog = 0; p.fresh = false;
       return;
     }
     p.fresh = false;
@@ -496,7 +535,7 @@ export class World {
       if (got > 1) this.fx.push(["+", p.l, p.act[0], p.act[1], `+${got}`, "scrap"]);
       if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food`);
       if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food`);
-      this.find(p, code);
+      this.find(p, code, i);
     }
   }
   workStruct(p, s, v) {
@@ -718,7 +757,7 @@ export class World {
     return true;
   }
   updateStructs(dt) {
-    let supply = 6, demand = 0, shops = 0;
+    let supply = 0, demand = 0, shops = 0;
     const fighting = this.phase === "wave", jam = [...this.robots.values()].filter((e) => e.k === "jammer");
     const jammed = (s) => { for (const e of jam) if (e.l === s.l && dist(e.x, e.y, s.x, s.y) < 4.5 * T) return true; return false; };
     for (const s of this.structs.values()) {
@@ -731,12 +770,16 @@ export class World {
           this.news.push("A generator is sparking! Hold E to fix it");
         }
       }
-      if (s.k === "shop") shops++;
-      demand += BUILD[s.k].power || 0;
     }
     if (this.event === "storm" && fighting) supply = Math.floor(supply / 2);
+        // Power goes to whatever was built first. Anything it cannot reach is dark until there is more.
+    for (const s of this.structs.values()) {
+      const need = s.done < 1 ? 0 : BUILD[s.k].power || 0, off = need > 0 && demand + need > supply;
+      demand += need;
+      if (!!s.off !== off) { s.off = off; this.dirtyS.add(s); }
+      if (s.k === "shop" && need && !off) shops++;
+    }
     this.supply = supply; this.demand = demand; this.shops = Math.min(3, shops);
-    const juice = demand > supply ? supply / demand : 1;
     for (const s of [...this.structs.values()]) {
       if (s.done < 1) continue;
       if (s.k === "garden" && s.grow < 1) {
@@ -744,8 +787,8 @@ export class World {
         s.grow = Math.min(1, s.grow + dt / CROP.grow);
         if (Math.floor(s.grow * 10) !== was) this.dirtyS.add(s);
       } else if (s.k === "turret") {
-        s.cd -= dt * juice;
-        if (s.cd > 0) continue;
+        s.cd -= dt;
+        if (s.off || s.cd > 0) continue;
         // Longest reach is out the front, so which way you face it matters.
         const high = s.mnt ? 1.5 * T : 0, front = (s.rot * Math.PI) / 2;
         let e = this.nearestRobot(s.l, s.x, s.y, 9.5 * T + high);
@@ -755,8 +798,8 @@ export class World {
         this.fx.push(["t", s.l, s.x, s.y, r1(e.x), r1(e.y), s.id]);
         this.hurtRobot(e, 9.5 * this.mods.turret, null, s.x, s.y);
       } else if (s.k === "tesla") {
-        s.cd -= dt * juice;
-        if (s.cd > 0 || jammed(s)) continue;
+        s.cd -= dt;
+        if (s.off || s.cd > 0 || jammed(s)) continue;
         const hit = new Set(), path = [s.x, s.y];
         let x = s.x, y = s.y;
         for (let k = 0; k < 6; k++) {
@@ -770,7 +813,7 @@ export class World {
         this.fx.push(["z", 0, path]);
         for (const e of hit) this.hurtRobot(e, 26 * this.mods.turret);
       } else if (s.k === "medbay") {
-        for (const p of this.players.values()) if (p.l === 1 && !p.down && p.hp < p.max && dist(p.x, p.y, s.x, s.y) < T * 2.6) p.hp = Math.min(p.max, p.hp + 14 * juice * dt);
+        if (!s.off) for (const p of this.players.values()) if (p.l === 1 && !p.down && p.hp < p.max && dist(p.x, p.y, s.x, s.y) < T * 2.6) p.hp = Math.min(p.max, p.hp + 14 * dt);
       } else if (s.k === "mine") {
         for (const e of this.robots.values()) if (e.l === s.l && !BOTS[e.k].fly && dist(e.x, e.y, s.x, s.y) < e.r + 13) {
           this.removeStruct(s);
@@ -1214,11 +1257,7 @@ export class World {
     const n = this.crew;
     this.scrap = 90 + 30 * n;
     this.food = 4 + n;
-    const bag = [];
-    for (let k = Math.max(1, Math.ceil(n / RACK.per)); k > 0; k--) {
-      if (!bag.length) bag.push(...RACK_GUNS);
-      this.rack.push(...bag.splice(Math.floor(this.rand() * bag.length), 1));
-    }
+    this.scatter(n);
   }
 
   step(dt) {
@@ -1261,7 +1300,7 @@ export class World {
 
   // ---------- wire format ----------
   packStruct(s) {
-    return [s.id, KINDS.indexOf(s.k), s.cx, s.cy, s.l, Math.ceil(s.hp), s.max, Math.round(s.done * 100), Math.round(s.grow * 100), (s.spark ? 1 : 0) | (s.ruin ? 2 : 0) | (s.mnt ? 4 : 0) | (s.up ? 8 : 0), s.rot];
+    return [s.id, KINDS.indexOf(s.k), s.cx, s.cy, s.l, Math.ceil(s.hp), s.max, Math.round(s.done * 100), Math.round(s.grow * 100), (s.spark ? 1 : 0) | (s.ruin ? 2 : 0) | (s.mnt ? 4 : 0) | (s.up ? 8 : 0) | (s.off ? 16 : 0), s.rot];
   }
   full() {
     return { terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
@@ -1270,7 +1309,7 @@ export class World {
   delta() {
     const d = {
       t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave,
-      sc: this.scrap, fo: this.food, mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rk: this.rack.map((k) => GUNS.indexOf(k)), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
+      sc: this.scrap, fo: this.food, mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rk: this.rack.map((k) => GUNS.indexOf(k)), lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0) | (p.took ? 128 : 0), p.warp,
         p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),

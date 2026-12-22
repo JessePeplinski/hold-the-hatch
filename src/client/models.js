@@ -102,7 +102,7 @@ export const MODELS = {
   rocket: () => ({ s: [cyl(3.4, 3.4, 26, 6, 2.4, 0, "#5e7350", 12, 0, 0, H), cyl(4.6, 3.4, 4, -8, 2.4, 0, dark, 12, 0, 0, H), cyl(3.8, 3.8, 2, 19, 2.4, 0, yellow, 12, 0, 0, H), box(2.6, 5, 2.4, 5, -2, 0, black)] }),
   pistol: () => ({ s: [box(11, 3, 2.6, 7, 0.6, 0, "#5b6870"), cyl(0.8, 0.8, 3, 13.5, 0.8, 0, black, 7, 0, 0, H)], m: [box(3, 6, 2.4, 2.4, -2.8, 0, wood, 0, 0, -0.2)] }),
   wrench: () => ({ s: [box(15, 2, 2.8, 7, 0, 0, "#a9b7bf"), cyl(3.6, 3.6, 2.4, 0, 0, 0, "#a9b7bf", 10), cyl(3.6, 3.6, 2.4, 14.5, 0, 0, "#a9b7bf", 10), ...pm.map((s) => box(6, 2.4, 2.4, 18.5, 0, s * 3, "#cbd4d9", 0, s * 0.25))], m: [box(8, 2.6, 3.4, 4, 0, 0, red)] }),
-  // Stands against The Hatch with its guns facing south, toward the camera.
+  // Unturned, its guns face south, toward the camera.
   rack: () => ({ m: [...pm.map((s) => box(3.6, 44, 5, s * 19, 22, -3, wood2)), box(42, 34, 2.4, 0, 24, -5, "#5e7350"), box(44, 4, 7, 0, 43, -3, wood), box(42, 6, 14, 0, 3, 0, wood), ...stripes(36, 6.6, 5, 3, 0.8)], s: each([14, 22, 30, 38], (y) => pm.map((s) => box(1.4, 1.6, 6, s * 9, y - 2.4, -1.5, steel))), g: [ball(1.8, -19, 46, -3, "#ffd24a"), ball(1.8, 19, 46, -3, "#ffd24a")] }),
   hammer: () => ({ m: [cyl(1, 1, 15, 8, 0, 0, wood, 7, 0, 0, H)], s: [box(4.6, 5, 10, 15, 0, 0, "#cbd4d9")] }),
   pick: () => ({ m: [cyl(1, 1, 17, 8, 0, 0, wood, 7, 0, 0, H)], s: [fin(new THREE.TorusGeometry(10, 1.4, 6, 10, 1.7), 7, 0, 0, "#cbd4d9", H, 0, -0.85)] }),

@@ -37,7 +37,7 @@ await a.keyboard.press("Escape"); await a.keyboard.down("KeyW"); await a.waitFor
 await a.screenshot({ path: "shots/5-surface.png" });
 await p.screenshot({ path: "shots/6-phone.png" });
 await p.tap("#buildBtn"); await p.waitForSelector("#build:not([hidden])"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6b-phone-build.png" }); await p.tap("#build .shut"); await p.waitForSelector("#gear", { state: "visible" }); step("phone build menu opens and closes");
-await p.tap("#craftBtn"); await p.waitForSelector("#rackList button"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6c-phone-rack.png" }); await p.tap("#craftShut"); step("phone weapon menu opens and closes");
+await p.tap("#craftBtn"); await p.waitForSelector("#craftList button"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6c-phone-rack.png" }); await p.tap("#craftShut"); step("phone weapon menu opens and closes");
 const box = await p.$eval("#moveStick", (n) => { const r = n.getBoundingClientRect(); return [r.x + 60, r.y + 60]; });
 const cdp = await p.context().newCDPSession(p); const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 const where = () => p.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; });
@@ -54,18 +54,37 @@ for (let n = 0; n < 12; n++) {
   const key = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW";
   await a.keyboard.down(key); await a.waitForTimeout(150); await a.keyboard.up(key);
 }
-// The rack: walk to it, open it with E and take the better gun.
+// Scavenge: walk to the nearest gun on the surface and hold E.
 if ((await mine()).gun !== "wrench") throw new Error("should start with a wrench");
 await a.screenshot({ path: "shots/4a-wrench.png" });
-const walkTo = async (x, y, near) => { for (let n = 0; n < 90; n++) { const m = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; }), dx = x - m.x, dy = y - m.y; if (Math.hypot(dx, dy) < near) return; const key = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW"; await a.keyboard.down(key); await a.waitForTimeout(90); await a.keyboard.up(key); } throw new Error("could not walk there"); };
-// Round The Hatch, then east to the rack.
-const px = (n) => MID_PX + n * T, s0 = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; });
-if (s0.x < px(1.6)) { const row = s0.y < MID_PX ? px(-3.1) : px(3.1); await walkTo(s0.x, row, 12); await walkTo(px(3.1), row, 12); }
-await walkTo(px(3.1), px(-1.3), 12); await walkTo(px(4.6), px(-1.3), 12);
+const walkTo = async (x, y, near, tries = 90) => { for (let n = 0; n < tries; n++) { const m = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; }), dx = x - m.x, dy = y - m.y; if (Math.hypot(dx, dy) < near) return; const key = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW"; await a.keyboard.down(key); await a.waitForTimeout(Math.min(90, Math.max(30, Math.max(Math.abs(dx), Math.abs(dy)) * 5))); await a.keyboard.up(key); } throw new Error("could not walk there"); };
+// Around whatever is in the way, tile by tile, turning only at corners.
+const route = async (tx, ty) => {
+  const path = await a.evaluate(([tx, ty, T]) => {
+    const { V, x, y } = window.__hatch(), W = 57, at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T), free = (i) => !V.terr[0][i] && !V.grid[0][i], start = at(x, y), goal = at(tx, ty), from = new Map([[start, -1]]);
+    for (const [i] of from) { if (i === goal) break; for (const j of [i + 1, i - 1, i + W, i - W]) if (!from.has(j) && (free(j) || j === goal)) from.set(j, i); }
+    const out = []; for (let i = goal; i !== undefined && i !== -1; i = from.get(i)) out.unshift(i);
+    return out.filter((i, k) => !k || k === out.length - 1 || out[k + 1] - i !== i - out[k - 1]).map((i) => [((i % W) + 0.5) * T, (Math.floor(i / W) + 0.5) * T]);
+  }, [tx, ty, T]);
+  for (const [x, y] of path) await walkTo(x, y, 9);
+};
+const gun = await a.evaluate(() => { const { V, x, y } = window.__hatch(); return V.strays.filter((o) => !o.l).sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0]; });
+await route(gun.x, gun.y - T); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-gun.png" });
+await a.keyboard.down("KeyE"); await a.waitForFunction((k) => window.__hatch().me.gun === k, gun.k); await a.keyboard.up("KeyE"); step("picked up a " + gun.k + " from the ground");
+// The rack: walk home, build one and take a pistol from it.
+const px = (n) => MID_PX + n * T;
+await route(px(5), px(-1)); await a.waitForTimeout(500);
+if (!(await a.evaluate(() => window.__hatch().V.rackUp()))) {
+  await a.keyboard.press("b"); await a.click('#build [data-k="rack"]');
+  const [sx, sy] = await a.evaluate(([x, y]) => { const { R } = window.__hatch(); let best = [0, 0], bd = 1e9; for (let sx = 300; sx < 1200; sx += 6) for (let sy = 120; sy < 680; sy += 6) { const [wx, wy] = R.toWorld(sx, sy), d = Math.hypot(wx - x, wy - y); if (d < bd) (bd = d), (best = [sx, sy]); } return best; }, [px(6), px(-2)]);
+  await a.mouse.move(sx, sy); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4a-rack-ghost.png" });
+  await a.mouse.down(); await a.waitForTimeout(80); await a.mouse.up(); await a.keyboard.press("Escape");
+  await a.keyboard.down("KeyE"); await a.waitForFunction(() => window.__hatch().V.rackUp()); await a.keyboard.up("KeyE"); step("built the weapon rack");
+}
 await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack.png" });
-if (await a.$eval("#craft", (n) => n.hidden)) await a.keyboard.press("e"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack-menu.png" });
-const special = await a.evaluate(() => window.__hatch().V.rack[0]); await a.click("#rackList button:nth-child(2)");
-await a.waitForFunction((k) => window.__hatch().me.gun === k, special); if (!(await a.$eval("#craft", (n) => n.hidden))) throw new Error("rack menu stayed open"); step("took the " + special + " from the rack");
+await a.keyboard.press("e"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack-menu.png" });
+if (gun.k !== "pistol") { await a.click("#rackList button:nth-child(1)"); await a.waitForFunction(() => window.__hatch().me.gun === "pistol"); step("took a pistol from the rack"); } else await a.click("#craftShut");
+const special = gun.k;
 await a.keyboard.press("c"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4b-craft.png" });
 const pickGun = special === "shotgun" ? ["Rifle", "rifle"] : ["Shotgun", "shotgun"];
 await a.click(`#craftList button:has(b:text-is("${pickGun[0]}"))`); await a.waitForFunction((k) => window.__hatch().me.gun === k, pickGun[1], { timeout: 4000 }); step("crafted a " + pickGun[1]); await a.keyboard.press("c");

@@ -14,8 +14,8 @@ export class View {
     this.robots = new Map();
     this.main = null;
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.meat = 0; this.meal = [0, 2, 0]; // cooked, needed, eaten for this wave
-    this.supply = 6; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
-    this.ready = null; this.rack = [];
+    this.supply = 0; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
+    this.ready = null; this.rack = []; this.strays = [];
     this.live = false;
     this.redraw = "all"; // terrain tiles the renderer still has to repaint
   }
@@ -43,7 +43,7 @@ export class View {
       if (s.k === "main") this.main = s;
     }
     if (hp < s.hp) s.flash = performance.now();
-    s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2; s.up = flags & 8;
+    s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2; s.up = flags & 8; s.off = flags & 16;
     if (s.k !== KINDS[k]) { s.k = KINDS[k]; s.doneAt = 0; } // a barricade became steel
     if (s.rot !== rot) { s.rot = rot; s.aim = (rot * Math.PI) / 2; }
   }
@@ -60,6 +60,7 @@ export class View {
     this.phase = m.ph; this.timer = m.tm; this.wave = m.w; this.scrap = m.sc; this.food = m.fo; this.meat = m.mt; this.meal = m.ml;
     [this.supply, this.demand] = m.pw;
     this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd; this.rack = m.rk.map((i) => GUNS[i]);
+    this.strays = m.lt.map(([k, l, i]) => ({ k: GUNS[k], l, i, x: ((i % W) + 0.5) * T, y: (Math.floor(i / W) + 0.5) * T }));
     [this.boots, this.queued] = m.md;
     for (const id of m.G || []) this.drop(id);
     for (const s of m.S || []) this.struct(s);
@@ -117,4 +118,4 @@ export class View {
 }
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
-View.prototype.nearRack = World.prototype.nearRack;
+for (const k of ["rackUp", "nearRack", "canLoot"]) View.prototype[k] = World.prototype[k];
