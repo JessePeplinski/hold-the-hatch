@@ -1,6 +1,6 @@
 # Hold the Hatch
 
-A top-down co-op bunker defense game for 1 to 16 players, in the browser. You get three minutes to dig, farm, wire and wall. Then waves of wind-up robots come for The Hatch, and they keep getting worse until it falls.
+A top-down co-op bunker defense game for 1 to 16 players, in the browser. You get two minutes to dig, farm, wire and wall. Then waves of wind-up robots come for The Hatch, and they keep getting worse until it falls.
 
 ![Hold the Hatch](public/og.jpg)
 
@@ -8,7 +8,7 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 Host a shelter, then share the link or the four-letter code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
-There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Gunners, Builders and Medics start up top. Diggers, Farmers and Sparkies start below. Everyone can move between the two.
+There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders and Medics mostly work up there, and Diggers, Farmers and Sparkies head below. Everyone can move between the two.
 
 Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, generators, med bays, workshops and escape hatches are underground builds. Barricades, turrets and mines work on both.
 
@@ -29,6 +29,7 @@ Anyone can do any job. The role only makes you faster at it.
 | Shoot, dig, place | Left click |
 | Jump, over walls, bullets and boss slams | Space |
 | Switch weapon | Number keys, mouse wheel or Z |
+| Take a gun from the weapon rack | E, at the rack |
 | Craft weapons, grenades and bandages | C, beside The Hatch or a workshop |
 | Throw a grenade | G |
 | Bandage yourself, or a friend you point at | H |
@@ -42,6 +43,8 @@ Phones get two thumbsticks and buttons for everything else.
 
 A few things worth knowing:
 
+- Everyone starts with a wrench. The weapon rack is on the surface, just east of the concrete around The Hatch. It has a pistol for everybody and one better gun for every three people. Take one better gun each, and agree who gets it. You can take another after each wave.
+- Wrecks, old-world caches and supply drops sometimes hide a gun. Spares, and whatever helper bots find, go on the rack.
 - Wrecked defenses leave a frame. Hold E on it to rebuild at half price.
 - Too little power slows every turret. Generators spark and need fixing by hand.
 - Robots first dig into your tunnels on wave 2, from the side the wave attacks. From wave 4 drillers open more breaches. An open breach lets other robots in, so seal it.

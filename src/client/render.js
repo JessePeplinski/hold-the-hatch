@@ -332,6 +332,7 @@ export class Renderer {
       if (f[6] !== meId) { const m = this.shot(v, l, x, y, f[4], f[5], f[8]); this.muzzle(l, m[0], m[1], m[2], m[3], f[8]); }
       if (f[7]) this.spray(l, f[4], f[5], 5, "#ffc86a", 130, 0.25, 4, 12, 60);
     } else if (k === "fl") { if (f[5] !== meId) this.spew(l, x, y, 14 + ground(v, l, x, y), f[4]); }
+    else if (k === "sw") { const p = v.players.get(f[5]); if (p && f[5] !== meId) { p.swungAt = now; this.swing(l, x, y, 16 + ground(v, l, x, y), f[4]); } }
     else if (k === "rk") { const a = Math.atan2(f[5] - y, f[4] - x), h = 17 + ground(v, l, x, y); this.flying.push({ k: "missile", l, x, y, x1: f[4], y1: f[5], h, h1: 6, arc: 0, t: 0, life: Math.max(0.05, f[6]), a }); this.muzzle(l, x + Math.cos(a) * 20, y + Math.sin(a) * 20, h, a, 5); this.puff(l, x - Math.cos(a) * 14, y - Math.sin(a) * 14, 5, "#b8b0a4", 30, 0.7, 12, h); }
     else if (k === "nade") this.flying.push({ k: "nade", l, x, y, x1: f[4], y1: f[5], h: 16 + ground(v, l, x, y), h1: 3, arc: 62, t: 0, life: f[6] });
     else if (k === "lob") { this.flying.push({ k: "shell", l, x, y, x1: f[4], y1: f[5], h: 34, h1: 4, arc: 150, t: 0, life: f[6] }); this.rings.push({ l, x: f[4], y: f[5], r: f[7], t: f[6], life: f[6], color: "#ff3a28", warn: true }); this.puff(l, x, y, 4, "#8f877c", 20, 0.6, 12, 34); }
@@ -484,9 +485,21 @@ export class Renderer {
   }
 
   // ---------- things ----------
+  // The weapon rack shows exactly what is left on it. It glows until you have a gun.
+  rack(x, y) {
+    this.put("rack", M(null, x, 0, y));
+    (this.guns || []).slice(0, 3).forEach((k, i) => this.put(k, M(null, x - (k === "sniper" ? 13 : 9), 39 - i * 8, y + 1)));
+    this.put("pistol", M(null, x - 14, 14, y + 1)); this.put("pistol", M(null, x + 3, 14, y + 1));
+    this.light(x, y + 16, 40, 90, "#ffd98a", 0.8);
+    if (this.beckon) { this.flat("ring", x, y, 1.6, 26 + (this.now / 40) % 24, "#ffd24a", 0.8); this.beam([x, 40, y], [x, 260, y], 13, "#ffc83a", 0.16 + 0.06 * Math.sin(this.now / 260)); }
+  }
+  swing(l, x, y, h, a) {
+    for (let k = -3; k <= 3; k++) { const b = a + k * 0.26; this.bit({ l, x: x + Math.cos(b) * 30, y: y + Math.sin(b) * 30, h, vx: Math.cos(b) * 60, vy: Math.sin(b) * 60, vh: 0, t: 0.14, c: C3("#f4f0e4"), size: 7, add: true, k: 0.8 }); }
+  }
   prop(t, i, x, y) {
     const now = this.now;
-    if (t === 6) this.put("tree", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.9 + hash(i, 2) * 0.4));
+    if (t === 10) this.rack(x, y);
+    else if (t === 6) this.put("tree", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.9 + hash(i, 2) * 0.4));
     else if (t === 7) this.put("boulder", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.95 + hash(i, 2) * 0.25));
     else if (t === 8) this.put("wreck", M(null, x, 0, y, hash(i) * 6, 0, rnd(0) + (hash(i, 3) - 0.5) * 0.12), ["#b0573d", "#5f908c", "#c0a65a", "#8a7290"][Math.floor(hash(i, 2) * 4)]);
     else if (t === 9) { this.put("crate", M(null, x, 0, y, 0.4)); this.beam([x, 24, y], [x, 330, y], 15, "#3fd8c0", 0.18 + 0.06 * Math.sin(now / 260)); this.flat("ring", x, y, 1.5, 26 + (now / 40) % 24, "#4fe0c8", 0.7); this.light(x, y, 40, 140, "#4fe0c8", 1); }
@@ -578,7 +591,8 @@ export class Renderer {
       this.put("arm", hand, tint); this.put(p.role === "digger" || p.l ? "pick" : "hammer", M(hand, 8, 0, 0, 0, 0, 0.7)); this.put("arm", M(b, 2, 2, -7, 0.3, 0, -0.5 - step * 0.4), tint);
     } else {
       this.put("arm", M(b, 1, 2.6, 7, 0.42), tint); this.put("arm", M(b, 1, 2.6, -7, -0.72, 0, 0, 1.12), tint);
-      this.put(p.gun || "rifle", M(b, 7, 2, 2.4, 0.02));
+      const sw = p.gun === "wrench" ? Math.min(1, (this.now - (p.swungAt || 0)) / 220) : 1; // the wrench sweeps right to left
+      this.put(p.gun || "wrench", M(b, 7, 2, 2.4, sw < 1 ? -1.2 + 2.4 * sw : p.gun === "wrench" ? -0.5 : 0.02));
     }
     this.ghosting = false; this.wash = null; this.hot = 1;
     if (mine) this.flat("ring", x, y, p.floor + 1.8, 15, "#ffffff", 0.75);
@@ -725,6 +739,7 @@ export class Renderer {
     const c = el.getContext("2d"), L = me ? me.l : this.cam.l, s = el.width / W;
     c.fillStyle = L ? "#1c1410" : "#55492f"; c.fillRect(0, 0, el.width, el.height);
     const colors = L ? { 0: "#8a6a4c", 2: "#c57f4b", 3: "#3b4252", 4: "#ffd75e", 5: "#5fe0c8" } : { 6: "#3d3026", 7: "#77726a", 8: "#a0604a", 9: "#5fe0c8" };
+    colors[10] = "#ffd24a";
     for (let i = 0; i < W * W; i++) { const k = colors[v.terr[L][i]]; if (k) { c.fillStyle = k; c.fillRect((i % W) * s, ((i / W) | 0) * s, s + 0.3, s + 0.3); } }
     for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : q.k === "wall" || q.k === "steel" || q.k === "gate" ? "#e8dcc0" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }

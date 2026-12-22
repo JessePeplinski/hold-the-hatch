@@ -1,5 +1,5 @@
 // Helper survivors. They fill empty seats, drive the title screen and double as the balance test.
-import { W, T, MID, BUILD, REACH, TERR } from "./defs.js";
+import { W, T, MID, BUILD, REACH, TERR, RACK } from "./defs.js";
 import { at, solid, outward } from "./grid.js";
 const mid = (c) => (c + 0.5) * T;
 const C = mid(MID);
@@ -79,7 +79,13 @@ export function think(g, p, dt) {
   if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
   if (p.hp < 45 && g.food > g.crew * 2) g.eat(p);
   if (p.hp < 60 && p.heal <= 0 && p.band && g.rand() < dt) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
-  if (p.l === 0 && g.scrap > 260 && p.own.size < 3 && g.canCraft(p) && g.rand() < dt * 0.2) g.craft(p, ["shotgun", "smg", "sniper"][Math.floor(g.rand() * 3)]);
+  // First things first: a gun. Better ones are left for real players until they have had their pick.
+  const pick = wantsRack(g, p);
+  if (pick) {
+    if (g.nearRack(p)) g.take(p, pick); else go(g, p, RACK.l, mid(RACK.cx), mid(RACK.cy), dt);
+    return;
+  }
+  if (g.wave > 0 && p.l === 0 && g.scrap > 260 && p.own.size < 3 && g.canCraft(p) && g.rand() < dt * 0.2) g.craft(p, ["rifle", "shotgun", "smg", "sniper"][Math.floor(g.rand() * 4)]);
   const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
@@ -94,6 +100,16 @@ export function think(g, p, dt) {
   if (b.next <= 0 || !b.job || !b.job.ok()) { b.next = 1.5 + g.rand(); b.job = choose(g, p); b.stuck = 0; }
   if (b.stuck > 1.5) (b.skip ||= new Set()).add(b.job?.id), (b.job = null), (b.stuck = 0);
   b.job?.run(dt);
+}
+
+function wantsRack(g, p) {
+  const bare = p.own.has("wrench");
+  if (g.rack.length && !p.took && (bare || (p.own.size < 2 && g.phase !== "wave"))) {
+    let waiting = false;
+    for (const q of g.players.values()) if (!q.bot && !q.away && (g.wave === 0 || !q.took)) waiting = true;
+    if (!waiting) return g.rack[0];
+  }
+  return bare ? "pistol" : null;
 }
 
 // One helper does the cooking: the farmer if there is one, otherwise whoever is most often below.

@@ -4,7 +4,7 @@ export const T = 32; // world units per tile
 export const MID = 28; // centre tile of the bunker
 export const SIZE = W * T;
 export const MAX_PLAYERS = 16;
-export const BUILD_TIME = 180;
+export const BUILD_TIME = 120;
 export const REST_TIME = 45;
 export const VOTE_TIME = 18;
 // Garden beds: food per harvest, seconds to grow alone, and seconds of tending that does the same job.
@@ -17,13 +17,14 @@ export const PLACE_REACH = 7 * T;
 export const PLAYER_R = 9;
 export const PLAYER_SPEED = 152;
 
+// below: this job mostly works underground. Everyone starts on the surface.
 export const ROLES = {
-  builder: { name: "Builder", color: "#f2a33a", perk: "Builds and repairs twice as fast", start: 0 },
-  gunner: { name: "Gunner", color: "#e8604c", perk: "50% more weapon damage, extra meat from hunting", start: 0 },
-  digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", start: 1 },
-  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, cooks twice as fast", start: 1 },
-  sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", start: 1 },
-  medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", start: 0 },
+  builder: { name: "Builder", color: "#f2a33a", perk: "Builds and repairs twice as fast", below: 0 },
+  gunner: { name: "Gunner", color: "#e8604c", perk: "50% more weapon damage, extra meat from hunting", below: 0 },
+  digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", below: 1 },
+  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, cooks twice as fast", below: 1 },
+  sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", below: 1 },
+  medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", below: 0 },
 };
 export const ROLE_IDS = Object.keys(ROLES);
 
@@ -59,6 +60,7 @@ export const TERR = {
   7: { name: "boulder" },
   8: { name: "wreck", time: 2.6, scrap: 14 },
   9: { name: "supply drop", time: 1.2, scrap: 60, food: 10 },
+  10: { name: "weapon rack" },
 };
 
 export const BOTS = {
@@ -112,14 +114,25 @@ export const BOSSES = ["watcher", "boss", "worm", "queen"];
 export const BOSS_EVERY = 3;
 
 export const WEAPONS = {
-  rifle: { name: "Rifle", cost: 0, dmg: 13, cd: 0.22, range: 9, tip: "Reliable at any range." },
+  rifle: { name: "Rifle", cost: 30, dmg: 13, cd: 0.22, range: 9, tip: "Reliable at any range." },
   shotgun: { name: "Shotgun", cost: 35, dmg: 9, cd: 0.75, range: 5.5, pellets: 7, spread: 0.4, tip: "Brutal up close." },
-  smg: { name: "Buzzgun", cost: 45, dmg: 7.5, cd: 0.1, range: 7.5, spread: 0.12, tip: "Sprays fast. Good for crowds." },
-  sniper: { name: "Long rifle", cost: 60, dmg: 75, cd: 1, range: 15, pierce: 4, tip: "Punches through a line of robots." },
-  flamer: { name: "Flamethrower", cost: 90, dmg: 5.5, cd: 0.1, range: 4.2, cone: 0.38, tip: "Burns everything in front of you." },
-  rocket: { name: "Rocket tube", cost: 140, dmg: 95, cd: 1.6, range: 11, blast: 64, tip: "Slow, loud, solves problems." },
+  smg: { name: "Buzzgun", cost: 50, dmg: 7.5, cd: 0.1, range: 7.5, spread: 0.12, tip: "Sprays fast. Good for crowds." },
+  sniper: { name: "Long rifle", cost: 75, dmg: 75, cd: 1, range: 15, pierce: 4, tip: "Punches through a line of robots." },
+  flamer: { name: "Flamethrower", cost: 120, dmg: 5.5, cd: 0.1, range: 4.2, cone: 0.38, tip: "Burns everything in front of you." },
+  rocket: { name: "Rocket tube", cost: 180, dmg: 95, cd: 1.6, range: 11, blast: 64, tip: "Slow, loud, solves problems." },
+  // No cost means it can't be crafted. Everyone starts with the wrench and trades it for their first gun.
+  pistol: { name: "Pistol", dmg: 11, cd: 0.32, range: 7.5, tip: "Better than a wrench. There's one for everybody." },
+  wrench: { name: "Wrench", dmg: 16, cd: 0.45, range: 1.7, cone: 0.9, melee: true, tip: "Swing it at whatever gets close." },
 };
 export const GUNS = Object.keys(WEAPONS);
+export const SLOTS = ["wrench", "pistol", ...GUNS.filter((k) => WEAPONS[k].cost)]; // the order they sit in your hands
+// The weapon rack stands on the surface, just off the east edge of the concrete. Pistols never run out. Better guns are shared:
+// one for every few people, and each person may take one per break.
+export const RACK = { cx: MID + 6, cy: MID - 2, l: 0, per: 3, max: 8 };
+const BASIC = ["rifle", "shotgun", "smg", "sniper"], FANCY = [...BASIC, "flamer", "rocket"];
+export const RACK_GUNS = BASIC;
+// Guns hidden in the world, by terrain code: how likely, and which ones.
+export const FINDS = { 5: { odds: 0.35, guns: FANCY }, 8: { odds: 0.15, guns: BASIC }, 9: { odds: 0.5, guns: FANCY } };
 export const GEAR = {
   nade: { name: "Grenade", cost: 12, max: 6, tip: "Throw with G." },
   band: { name: "Bandage", cost: 8, max: 6, tip: "Heal with H, or speed up a revive." },

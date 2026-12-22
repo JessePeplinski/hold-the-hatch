@@ -1,4 +1,4 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, RACK, BOTS } from "../defs.js";
 import { World } from "../sim.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
@@ -126,11 +126,12 @@ function receive(m) {
   } else if (m.k === "over") finish(m);
 }
 
-const GUNSHOT = ["shot", "shotgun", "smg", "sniper", "flame", "rocket"];
+const GUNSHOT = ["shot", "shotgun", "smg", "sniper", "flame", "rocket", "pistol", "swing"];
 function sound([k, l, x, y, a, b, c]) {
   const m = me(), near = (px, py) => (m && l === R.cam.l ? Math.max(0, 1 - Math.hypot(px - R.cam.x, py - R.cam.y) / 720) : 0);
   if (k === "s") { if (c !== room?.you) play(GUNSHOT[arguments[0][8]] || "shot", near(x, y) * 0.5); }
   else if (k === "fl") { if (b !== room?.you) play("flame", near(x, y) * 0.6); }
+  else if (k === "sw") { if (b !== room?.you) play("swing", near(x, y) * 0.6); }
   else if (k === "rk") play("rocket", near(x, y));
   else if (k === "nade" || k === "jump") play(k, near(x, y) * 0.7);
   else if (k === "lob") play("lob", near(x, y));
@@ -166,7 +167,7 @@ function go(name) {
 function closeDialogs() { for (const d of document.querySelectorAll("dialog[open]")) d.close(); }
 function roleButtons(box) {
   box.replaceChildren(...ROLE_IDS.map((id) => {
-    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("small", { textContent: ROLES[id].start ? "Below" : "Surface" }), el("span", { textContent: ROLES[id].perk }));
+    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("small", { textContent: ROLES[id].below ? "Works below" : "Works up top" }), el("span", { textContent: ROLES[id].perk }));
     b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
     b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
     return b;
@@ -311,6 +312,7 @@ function hud() {
     setText($("selfName"), `${m.name}, ${ROLES[m.role].name}`); $("selfName").style.color = ROLES[m.role].color;
     $("hpBar").style.transform = `scaleX(${Math.min(1, m.hp / m.max)})`; $("hpBar").parentNode.classList.toggle("low", m.hp < 35);
     gear(m);
+    R.beckon = unarmed(m);
     setText($("hpTxt"), m.down ? `Down, back in ${m.down}` : m.hungry ? `${m.hp} hungry` : String(m.hp));
     if (m.l !== barLayer) drawBar(m.l);
   }
@@ -330,7 +332,10 @@ $("craftBtn").querySelector("canvas").getContext("2d").drawImage(R.pics.shop, 0,
   const c = $("buildBtn").querySelector("canvas").getContext("2d");
   c.translate(36, 36); c.rotate(0.7); c.fillStyle = "#c98a4b"; c.fillRect(-5, -12, 10, 42); c.fillStyle = "#a3b3bd"; c.fillRect(-21, -27, 42, 17); c.fillStyle = "#d5dee3"; c.fillRect(-21, -27, 42, 5);
 }
+const rackX = (RACK.cx + 0.5) * T, rackY = (RACK.cy + 0.5) * T;
 let gunSeen = "", craftSig = "";
+const atRack = (m) => !m.down && World.prototype.nearRack.call(V, { x: body.x, y: body.y, l: m.l });
+const unarmed = (m) => m.own.includes("wrench");
 const canCraft = (m) => World.prototype.canCraft.call(V, { x: body.x, y: body.y, l: m.l });
 function gear(m) {
   for (const [id, n] of [["gNade", m.nade], ["gBand", m.band], ["gMeat", m.meat]]) { setText($(id).querySelector("b"), String(n)); $(id).classList.toggle("none", !n); }
@@ -345,11 +350,18 @@ function gear(m) {
     }));
   }
   if ($("craft").hidden) return;
-  const ok = canCraft(m), sig = [ok, m.gun, m.own.length, m.nade, m.band, ...[...GUNS, "nade", "band"].map((k) => V.scrap >= (WEAPONS[k] || GEAR[k]).cost)].join();
+  const ok = canCraft(m), close = atRack(m), sig = [ok, close, m.took, V.rack, m.gun, m.own.length, m.nade, m.band, ...[...GUNS, "nade", "band"].map((k) => V.scrap >= (WEAPONS[k] || GEAR[k]).cost)].join();
   if (sig === craftSig) return;
   craftSig = sig;
   setText($("craftNote"), ok ? "Paid from the crew's scrap." : "Stand by The Hatch or a workshop to craft.");
-  $("craftList").replaceChildren(...[...GUNS, "nade", "band"].map((k) => {
+  setText($("rackNote"), !close ? "The rack is on the surface, east of The Hatch. Walk up to it to take one." : m.took ? "You've had your pick. You can take another after the next wave." : V.rack.length ? "Take one better gun. Pistols are for everybody." : "Only pistols left. Wrecks, caches and supply drops sometimes hide better guns.");
+  $("rackList").replaceChildren(...["pistol", ...V.rack].map((k) => {
+    const own = m.own.includes(k), cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
+    const b = el("button", { type: "button", disabled: own || !close || (k !== "pistol" && !!m.took) }, cv, el("b", { textContent: WEAPONS[k].name }), el("em", { textContent: own ? "you have one" : "take it" }), el("span", { textContent: WEAPONS[k].tip }));
+    b.onclick = () => { play("ui"); send("k", k); toggleCraft(); };
+    return b;
+  }));
+  $("craftList").replaceChildren(...[...GUNS.filter((k) => WEAPONS[k].cost), "nade", "band"].map((k) => {
     const gun = WEAPONS[k], d = gun || GEAR[k], own = gun && m.own.includes(k), full = !gun && m[k] >= d.max;
     const cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
     const b = el("button", { type: "button", disabled: !own && (!ok || full || V.scrap < d.cost) }, cv, el("b", { textContent: d.name }), el("em", { textContent: own ? (m.gun === k ? "in hand" : "equip") : full ? "full" : `${d.cost} scrap` }), el("span", { textContent: d.tip }));
@@ -359,7 +371,7 @@ function gear(m) {
   }));
 }
 function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; m.gun = k; send("w", k); }
-function nextGun(d = 1) { const m = me(); if (!m || m.own.length < 2) return m && flashTip("Craft more weapons with C, beside The Hatch"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
+function nextGun(d = 1) { const m = me(); if (!m || m.own.length < 2) return m && flashTip(unarmed(m) ? "Grab a gun from the weapon rack, east of The Hatch" : "Find more guns in wrecks, or craft them with C beside The Hatch"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
 const toggleCraft = () => { craftSig = ""; const on = $("craft").hidden; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
 function bossBar() {
   const b = [...V.robots.values()].filter((e) => BOTS[e.k].boss);
@@ -383,6 +395,7 @@ function jobs(eaters) {
   for (const p of V.players.values()) if (p.down) down[p.l]++;
   for (const e of V.robots.values()) if (e.l === 1) low++;
   const hungry = V.food < eaters, carrying = me()?.meat;
+  if (me() && unarmed(me())) add(RACK.l, "Grab a gun from the weapon rack", 1);
   const [cooked, need] = V.meal;
   if (breach) add(1, n(breach, "Seal the breach", "Seal # breaches"), 1);
   if (low) add(1, n(low, "1 robot in the tunnels", "# robots in the tunnels"), 1);
@@ -453,10 +466,19 @@ addEventListener("keydown", (e) => {
   wake(); keys.add(e.code);
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
+  if (e.code === "KeyE") openRack();
   if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") turn(); else if (e.code === "Enter") send("r");
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
   else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
 });
+// E, the Work button or a click on the rack opens it, unless there is a job to do right here.
+function openRack(clicked) {
+  const m = me();
+  if (!m || building || !atRack(m)) return false;
+  if (!clicked && !unarmed(m) && World.prototype.findWork.call(V, { x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true })) return false;
+  toggleCraft(); play("ui");
+  return true;
+}
 let wheelAt = 0;
 canvasEl.addEventListener("wheel", (e) => { if (!playing() || typing() || performance.now() - wheelAt < 130 || Math.abs(e.deltaY) < 4) return; wheelAt = performance.now(); building && building !== "x" ? turn(e.deltaY > 0 ? 1 : -1) : nextGun(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 // Turns what you are about to build, or whatever finished thing you are pointing at.
@@ -483,6 +505,7 @@ canvasEl.addEventListener("pointerdown", (e) => {
   document.activeElement?.blur?.();
   mouse.x = e.clientX; mouse.y = e.clientY;
   if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
+  if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (Math.hypot(x - rackX, y - rackY) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
   if (e.button === 0) { mouse.left = true; painted = ""; } else if (e.button === 2) mouse.right = true;
 });
@@ -510,7 +533,7 @@ if (isTouch) {
     const end = (e) => { if (e.pointerId === pid) { pid = null; sticks[k] = [0, 0]; knob.style.transform = ""; } };
     n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
   }
-  $("tWork").addEventListener("pointerdown", (e) => { wake(); workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
+  $("tWork").addEventListener("pointerdown", (e) => { wake(); if (openRack()) return; workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
   for (const t of ["pointerup", "pointercancel"]) $("tWork").addEventListener(t, () => (workHeld = false));
 }
 
@@ -589,8 +612,9 @@ function shoot(m, ax, ay) {
   const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), up = s?.k === "tower" && s.done >= 1;
   const a = Math.atan2(ay - body.y, ax - body.x), ux = Math.cos(a), uy = Math.sin(a);
   const w = WEAPONS[m.gun], kind = GUNS.indexOf(m.gun);
-  if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6][kind]);
+  if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6, 1.4, 1.4][kind]);
   if (w.blast) return;
+  if (w.melee) { m.swungAt = performance.now(); return R.swing(m.l, body.x, body.y, 16 + (m.lift || 0), a); }
   if (w.cone) return R.spew(m.l, body.x, body.y, 14 + (m.lift || 0), a);
   if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? 1.6 : 1) * (0.8 + Math.random() * 0.2); R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, kind); } R.muzzle(m.l, body.x + ux * 22, body.y + uy * 22, 15 + (m.lift || 0), a, kind); return; }
   let reach = w.range * T * (up ? 1.6 : 1);
@@ -607,6 +631,7 @@ function hint(m, job, work) {
   const hatch = World.prototype.hatchNear.call(V, { x: body.x, y: body.y, l: m.l });
   if (isTouch) { show("tHatch", !!hatch && !m.down); setText($("tHatch"), m.l ? "Go up" : "Go down"); }
   if (m.down || work || building) return;
+  if (atRack(m) && (unarmed(m) || (!job && !m.took && V.rack.length && V.phase !== "wave"))) { if ($("craft").hidden) ui.hint = { s: `${isTouch ? "Tap Work" : "E"} to open the weapon rack`, x: rackX, y: rackY + 34 }; return; }
   // Mid-fight, only offer an upgrade for the wall you are pointing at.
   if (job && !(job.up && V.phase === "wave" && Math.hypot(m.inp.ax - job.s.x, m.inp.ay - job.s.y) > T)) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
@@ -644,6 +669,7 @@ function loop(now) {
     const c = (MID + 0.5) * T, a = now / 9000;
     R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > 760 ? 40 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60;
   }
+  R.guns = V.rack; if (!m) R.beckon = false;
   R.frame(V, m, ui, now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }

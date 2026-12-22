@@ -1,5 +1,5 @@
 // The browser's copy of the world, rebuilt from server messages.
-import { W, T, KINDS, BOT_KINDS, BOTS, ANIMAL_KINDS, GUNS } from "../defs.js";
+import { W, T, KINDS, BOT_KINDS, BOTS, ANIMAL_KINDS, GUNS, SLOTS } from "../defs.js";
 import { World } from "../sim.js";
 
 export class View {
@@ -15,7 +15,7 @@ export class View {
     this.main = null;
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.meat = 0; this.meal = [0, 2, 0]; // cooked, needed, eaten for this wave
     this.supply = 6; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
-    this.ready = null;
+    this.ready = null; this.rack = [];
     this.live = false;
     this.redraw = "all"; // terrain tiles the renderer still has to repaint
   }
@@ -59,7 +59,7 @@ export class View {
     const now = performance.now();
     this.phase = m.ph; this.timer = m.tm; this.wave = m.w; this.scrap = m.sc; this.food = m.fo; this.meat = m.mt; this.meal = m.ml;
     [this.supply, this.demand] = m.pw;
-    this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd;
+    this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd; this.rack = m.rk.map((i) => GUNS[i]);
     [this.boots, this.queued] = m.md;
     for (const id of m.G || []) this.drop(id);
     for (const s of m.S || []) this.struct(s);
@@ -72,7 +72,7 @@ export class View {
       if (hp < p.hp) p.flash = now;
       if (p.warp !== warp || p.l !== l) { p.rx = x; p.ry = y; }
       const c = crew.get(id);
-      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], nade, band, meat, own: GUNS.filter((_, i) => own & (1 << i)), air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", bot: c?.bot });
+      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), took: f & 128, air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", bot: c?.bot });
     }
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     seen.clear();
@@ -117,3 +117,4 @@ export class View {
 }
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
+View.prototype.nearRack = World.prototype.nearRack;
