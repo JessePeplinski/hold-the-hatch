@@ -13,7 +13,7 @@ const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const TOP = { wall: 22, steel: 26, tower: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
-const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band" };
+const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox" };
 // Where each gun sits against the body, and the spots on it that the right and left hands hold.
 const GRIP = {
   pistol: [[8, 2, 1.5], [2.2, -3, 0], [2.6, -4, -1.8]],
@@ -338,6 +338,18 @@ export class Renderer {
     for (let k = 0; k < 7; k++) { const b = a + rnd(0.3), v = 210 + Math.random() * 130; this.bit({ l, x: x + Math.cos(a) * 24, y: y + Math.sin(a) * 24, h, vx: Math.cos(b) * v, vy: Math.sin(b) * v, vh: rnd(14) - 4, t: 0.3 + Math.random() * 0.22, c: C3(["#ff8a1f", "#ffb83a", "#ff7414"][k % 3]), size: 9, grow: 44, drag: 1.4, add: true, k: 1.1 }); }
     this.lines.push({ l, flash: true, x: x + Math.cos(a) * 60, y: y + Math.sin(a) * 60, r: 170, t: 0.1, life: 0.1 });
   }
+  // A speech bubble over someone's head, wrapped to three short lines at most.
+  say(id, text) {
+    const lines = [""];
+    for (const word of text.split(" ").flatMap((w) => w.match(/.{1,24}/gu) || [])) {
+      const last = lines[lines.length - 1];
+      if (!last) lines[lines.length - 1] = word;
+      else if (last.length + word.length < 26) lines[lines.length - 1] += " " + word;
+      else lines.push(word);
+    }
+    if (lines.length > 3) { lines.length = 3; lines[2] += "..."; }
+    this.says.set(id, { lines, t: performance.now() + 3200 + text.length * 40 });
+  }
   effect(f, v, meId) {
     const [k, l, x, y] = f, now = performance.now();
     if (k === "s") {
@@ -381,7 +393,7 @@ export class Renderer {
     else if (k === "breach") { this.puff(0, x, y, 12, "#8a7552", 50, 1, 24); this.scrap(0, x, y, 12, ["#8a6446", "#5f4430"], 130, 6); this.shake = Math.min(12, this.shake + 5); }
     else if (k === "drop") { this.ringAt(l, x, y, 80, "#4fe0c8", 1); this.puff(l, x, y, 9, "#c9b790", 50, 0.9, 20); }
     else if (k === "+") { this.text.push({ l, x, y, h: 34, s: f[4], t: 1.1, color: { scrap: "#ffcf6b", food: "#b6f07b", heal: "#8ff0b0", power: "#7fe3ff" }[f[5]] || "#fff" }); if (f[5] === "heal") this.spray(l, x, y, 9, "#7dffa6", 40, 0.8, 5, 6, 80); }
-    else if (k === "say") this.says.set(l, { s: CALLOUTS[x], t: now + 3200 });
+    else if (k === "say") this.say(l, CALLOUTS[x]);
   }
   runEffects(L, dt, now) {
     const seen = (o) => o.l === L;
@@ -580,6 +592,7 @@ export class Renderer {
       else if (s.k === "garden") this.light(x, y, 40, s.grow >= 1 ? 96 : 74, s.grow >= 1 ? "#ff9ad0" : "#c46bff", 0.75);
       else if (s.k === "gen") { this.put("lamp", M(m, 9, 18, 7, 0, 0, 0, 0.9), WHITE, s.spark ? "#ff4a36" : "#8dff6a", 1.2); this.light(x, y, 38, 94, s.spark ? "#ff5a4a" : "#ffcf6b", 0.7); if (s.spark) { if (Math.random() < dt * 18) this.spray(l, x + rnd(10), y + rnd(8), 5, "#8fe8ff", 130, 0.3, 4, 20, 110); if (Math.random() < dt * 5) this.puff(l, x, y, 1, "#39332e", 5, 1, 13, 20, 30); } else if (Math.random() < dt * 4) this.puff(l, x + 10, y - 6, 1, "#7c746a", 3, 0.9, 7, 29, 22); }
       else if (s.k === "stove") { this.light(x, y, 30, 130 + Math.sin(now / 80 + s.id) * 10, "#ff9a4a", 1); if (Math.random() < dt * 30) this.flame(l, x, y, 5, 1, 11, 6); if (Math.random() < dt * 3) this.puff(l, x, y, 1, "#8f877c", 3, 1.6, 8, 22, 30); if (Math.random() < dt * 3) this.bit({ l, x, y, h: 10, vx: rnd(14), vy: rnd(14), vh: 60, t: 1, c: C3("#ffb04a"), size: 3, add: true, k: 2 }); }
+      else if (s.k === "press") { this.light(x, y + 6, 34, 95, "#ffcf6b", 0.8); if (s.grow > 0.02 && s.grow !== s.pressed) { s.pressed = s.grow; this.spray(l, x - 6, y, 14, "#ffcf6b", 90, 0.3, 4, 24); } }
       else if (s.k === "medbay") { this.flat("ring", x, y, 1.2, T * 2.6, "#4fe08a", 0.35); this.light(x, y, 44, 125, "#c8ffd8", 0.85); }
       else if (s.k === "shop") { this.light(x, y + 6, 40, 95, "#ffcf6b", 0.8); if (Math.random() < dt * 1.4) this.spray(l, x - 6, y, 6, "#ffcf6b", 80, 0.3, 3, 20); }
       else if (s.k === "ladder") this.light(x, y, 40, 86, "#ffe2a0", 0.7);
@@ -737,10 +750,11 @@ export class Renderer {
       this.gl.render(sc, cam);
       const c = canvas(112, 112); c.getContext("2d").drawImage(this.el, 0, 0); this.pics[k] = c;
     };
-    for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "rack" ? 25 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "rack" ? 21 : k === "mine" ? 2 : 12);
+    for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "rack" ? 25 : k === "press" ? 25 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "rack" ? 21 : k === "press" ? 19 : k === "mine" ? 2 : 12);
     for (const k of GUNS) shoot(k, () => this.put(k, M(null, -10, 0, 0, 0.35, 0, 0, 1.15)), 14.5, 0);
     shoot("nade", () => this.put("nade", M(null, 0, -1, 0, 0, 0, 0.2)), 5.5, 0); shoot("band", () => this.put("band", M(null, 0, -4, 0, 0.4)), 11, 0);
     for (const k of ["hammer", "pick", "wrench"]) shoot(k, () => this.put(k, M(null, -6, -5, 0, 0.5, 0, 0.75)), 9.5, 0);
+    shoot("ammobox", () => this.put("ammobox", M(null, 0, -5, 0, 0.4)), 11.5, 0);
     shoot("basket", () => this.put("basket", M(null, 0, 0, 0)), 9, 1);
     shoot("meat", () => { this.put("chunk", M(null, 0, 0, 0, 0.5, 0, 0.1, 15, 8, 11), "#c9433a"); this.put("chunk", M(null, 0, 4.4, 0, 0.5, 0, 0.1, 13, 1.4, 9), "#f0b8a0"); this.put("chunk", M(null, -9, 0, 4.4, 0.5, 0, 0.1, 9, 3, 3), "#f5edd8"); }, 9, 0);
     for (const b of this.batches.values()) b.mesh?.dispose();
@@ -780,13 +794,17 @@ export class Renderer {
       if (p !== me || p.down) label(p.name + (p.away ? " (away)" : ""), x, y - 6, p.bot ? "#d9d2c0" : ROLES[p.role].color, 12.5);
       if (p.down) { label(`DOWN ${p.down}`, x, y - 22, "#ff7a6a", 15); continue; }
       if (p.hp < p.max && p !== me) this.bar(x, y - 1, 24 * z, p.hp / p.max, "#a6e06b");
+      if (p.load) {
+        this.bar(x, y + 5, (p === me ? 40 : 26) * z, p.load, v.quick(p) ? ROLES.armorer.color : "#f7c12d", p === me ? 6 : 4);
+        if (p === me) label("Reloading", x, y - 6, "#fff3d0", 13);
+      }
       if (p.act) {
         const [ax, ay] = this.screen(p.act[0], p.act[1], 12), [px, py] = this.screen(p.rx, p.ry, (p.lift || 0) + 16);
         c.strokeStyle = ROLES[p.role].color; c.globalAlpha = 0.5; c.lineWidth = 2; c.setLineDash([3, 5]); c.lineDashOffset = -now / 40; c.beginPath(); c.moveTo(px, py); c.lineTo(ax, ay); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
         if (p === me) { c.lineWidth = 6; c.strokeStyle = "rgba(16,14,20,.7)"; c.beginPath(); c.arc(ax, ay, 17, 0, TAU); c.stroke(); c.strokeStyle = "#f7c12d"; c.lineWidth = 4; c.beginPath(); c.arc(ax, ay, 17, -Math.PI / 2, -Math.PI / 2 + TAU * p.prog); c.stroke(); }
       }
       const say = this.says.get(p.id);
-      if (say) { if (say.t < now) this.says.delete(p.id); else { c.font = `700 ${14 * z}px "Barlow Semi Condensed"`; const w = c.measureText(say.s).width + 18; c.fillStyle = "#f3e7c9"; c.beginPath(); c.roundRect(x - w / 2, y - 48, w, 24, 6); c.moveTo(x - 5, y - 25); c.lineTo(x, y - 18); c.lineTo(x + 5, y - 25); c.fill(); c.fillStyle = "#1a1612"; c.fillText(say.s, x, y - 31); } }
+      if (say) { if (say.t < now) this.says.delete(p.id); else { c.font = `700 ${14 * z}px "Barlow Semi Condensed"`; const w = Math.max(...say.lines.map((s) => c.measureText(s).width)) + 18, gap = 17 * z, up = (say.lines.length - 1) * gap; c.fillStyle = "#f3e7c9"; c.beginPath(); c.roundRect(x - w / 2, y - 48 - up, w, 24 + up, 6); c.moveTo(x - 5, y - 25); c.lineTo(x, y - 18); c.lineTo(x + 5, y - 25); c.fill(); c.fillStyle = "#1a1612"; say.lines.forEach((s, n) => c.fillText(s, x, y - 31 - up + n * gap)); } }
     }
     this.text = this.text.filter((t) => { t.t -= dt; t.h += dt * 30; if (t.l === L && t.t > 0) { const [x, y] = this.screen(t.x, t.y, t.h); c.globalAlpha = Math.min(1, t.t * 2); label(t.s, x, y, t.color, 16); c.globalAlpha = 1; } return t.t > 0; });
     if (ui.hint) { const [x, y] = this.screen(ui.hint.x, ui.hint.y); label(ui.hint.s, x, y + 8, "#fff3d0", 15); }
@@ -901,7 +919,7 @@ export class Stage {
     const held = HELD[role];
     if (waving) this.limb(M(b, 0, 2.4, -7.2, -0.25 - waving * 0.9, 0, -1.15 + waving * (2.2 + Math.sin(now / 85) * 0.3)), tint);
     if (GRIP[held]) this.hold(b, held, tint, !waving);
-    else if (role === "farmer" || role === "medic") {
+    else if (role === "farmer" || role === "medic" || role === "armorer") {
       // Carried in front, a hand on each side.
       const farm = role === "farmer", x = farm ? 13 : 12.5;
       this.put(held, farm ? M(b, x, 0.5, 0) : M(b, x, -3.5, 0, 0, 0, 0, 0.8));

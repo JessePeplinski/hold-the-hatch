@@ -1,5 +1,6 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
+import { suggest } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
@@ -40,7 +41,7 @@ let demo = null;
 function startDemo() {
   demo = new World(Math.floor(Math.random() * 1e6));
   const names = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Mabel", "Fuse", "Duke", "Moss"];
-  names.forEach((n, i) => demo.addPlayer("d" + i, n, ROLE_IDS[i % 6], true));
+  names.forEach((n, i) => demo.addPlayer("d" + i, n, ROLE_IDS[i % ROLE_IDS.length], true));
   demo.begin();
   for (let k = 0; k < 3000; k++) demo.step(0.05);
   demo.timer = Math.min(demo.timer, 12);
@@ -77,7 +78,7 @@ function connect(c) {
   wake();
   store.set("hatch-name", $("name").value.trim());
   store.set("hatch-role", role);
-  code = c; dead = false;
+  code = c; dead = false; $("chatLog").replaceChildren();
   history.replaceState(null, "", BASE + c);
   open();
 }
@@ -128,7 +129,8 @@ function receive(m) {
     for (const f of m.F || []) { R.effect(f, V, room?.you); sound(f); }
     for (const n of m.N || []) feed(n);
     if (V.phase !== phase) phaseChanged(phase, event);
-  } else if (m.k === "over") finish(m);
+  } else if (m.k === "chat") heard(m);
+  else if (m.k === "over") finish(m);
 }
 
 const GUNSHOT = ["shot", "shotgun", "smg", "sniper", "flame", "rocket", "pistol", "swing"];
@@ -208,7 +210,7 @@ for (const id of ["lobbyRoles", "playRoles"]) roleButtons($(id));
 // ---------- your survivor, on the title screen ----------
 let stage = null;
 try { stage = new Stage($("stage"), calm); } catch { show("stage", false); } // the game itself still runs without it
-const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band" };
+const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox" };
 $("homeRoles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
   const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
   const b = el("button", { type: "button" }, cv, el("b", { textContent: ROLES[id].name }));
@@ -296,6 +298,7 @@ $("ownRoom").onclick = () => { invited = null; history.replaceState(null, "", BA
 // ---------- HUD ----------
 const stockIcon = (id, draw) => { const c = $(id).querySelector("canvas").getContext("2d"); c.translate(22, 22); draw(c); };
 stockIcon("scrap", (c) => { c.fillStyle = "#dd9a5e"; c.beginPath(); for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283, r = k % 4 < 2 ? 17 : 12.5; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.fill(); c.fillStyle = "#14171f"; c.beginPath(); c.arc(0, 0, 6, 0, 7); c.fill(); });
+stockIcon("ammo", (c) => { for (const x of [-11, 0, 11]) { c.fillStyle = "#e0b04a"; c.fillRect(x - 4, -3, 8, 18); c.fillStyle = "#b8862f"; c.fillRect(x - 4, 11, 8, 4); c.fillStyle = "#d0703a"; c.beginPath(); c.moveTo(x - 4, -4); c.quadraticCurveTo(x - 3, -14, x, -17); c.quadraticCurveTo(x + 3, -14, x + 4, -4); c.fill(); } });
 stockIcon("food", (c) => { c.fillStyle = "#ff5a3c"; c.beginPath(); c.arc(0, 3, 14, 0, 7); c.fill(); c.fillStyle = "#8fce5a"; for (let k = 0; k < 5; k++) { c.save(); c.translate(0, -8); c.rotate((k - 2) * 0.75); c.beginPath(); c.ellipse(0, -5, 3, 8, 0, 0, 7); c.fill(); c.restore(); } });
 stockIcon("power", (c) => icon(c, "gen", 0, 0, 1.25));
 
@@ -365,9 +368,9 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 let lastTick = 0;
 function hud() {
   const m = me();
-  setText($("scrap").querySelector("b"), String(V.scrap)); setText($("food").querySelector("b"), String(V.food)); setText($("larder").querySelector("b"), String(V.meat)); show("larder", V.meat > 0); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
+  setText($("scrap").querySelector("b"), String(V.scrap)); setText($("ammo").querySelector("b"), String(V.ammo)); setText($("food").querySelector("b"), String(V.food)); setText($("larder").querySelector("b"), String(V.meat)); show("larder", V.meat > 0); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
   const eaters = [...V.players.values()].filter((p) => !p.away).length * 2;
-  $("food").classList.toggle("bad", V.food < eaters); $("power").classList.toggle("bad", V.demand > V.supply);
+  $("food").classList.toggle("bad", V.food < eaters); $("ammo").classList.toggle("bad", V.ammo < eaters * 6); $("power").classList.toggle("bad", V.demand > V.supply);
   const wave = V.phase === "wave";
   setText($("phase"), wave ? `Wave ${V.wave}` : V.wave ? `Next: wave ${V.wave + 1}` : "Build!");
   const left = V.robots.size + V.queued;
@@ -404,7 +407,10 @@ $("craftBtn").querySelector("canvas").getContext("2d").drawImage(R.pics.shop, 0,
   const c = $("buildBtn").querySelector("canvas").getContext("2d");
   c.translate(36, 36); c.rotate(0.7); c.fillStyle = "#c98a4b"; c.fillRect(-5, -12, 10, 42); c.fillStyle = "#a3b3bd"; c.fillRect(-21, -27, 42, 17); c.fillStyle = "#d5dee3"; c.fillRect(-21, -27, 42, 5);
 }
-let gunSeen = "", craftSig = "";
+let gunSeen = "", craftSig = "", loading = "";
+const reload = () => send("l");
+// Empty, with nothing in the pool to load: it is only good for hitting things with.
+const dry = (m) => { const w = WEAPONS[m.gun]; return !!w.mag && m.mag < 1 && V.ammo < w.use; };
 const atRack = (m) => !m.down && World.prototype.nearRack.call(V, { x: body.x, y: body.y, l: m.l });
 // What findWork needs to know about you, using the position on screen.
 const doing = (m) => ({ x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true, took: m.took, own: new Set(m.own) });
@@ -412,20 +418,25 @@ const unarmed = (m) => m.own.includes("fists");
 const canCraft = (m) => World.prototype.canCraft.call(V, { x: body.x, y: body.y, l: m.l });
 function gear(m) {
   for (const [id, n] of [["gNade", m.nade], ["gBand", m.band], ["gMeat", m.meat]]) { setText($(id).querySelector("b"), String(n)); $(id).classList.toggle("none", !n); }
-  const held = m.gun + m.own;
+  const held = m.gun + m.own, max = WEAPONS[m.gun].mag;
   if (gunSeen !== held) {
     gunSeen = held;
     $("guns").replaceChildren(...m.own.map((k, i) => {
       const cv = el("canvas", { width: 72, height: 72 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 72, 72);
-      const b = el("button", { type: "button", title: WEAPONS[k].tip, onclick: () => { equip(k); play("ui"); } }, el("u", { textContent: i + 1 }), cv, el("span", { textContent: { flamer: "Flamer", rocket: "Rockets" }[k] || WEAPONS[k].name }));
+      const b = el("button", { type: "button", title: WEAPONS[k].tip, onclick: () => { me()?.gun === k ? reload() : (equip(k), play("ui")); } }, el("u", { textContent: i + 1 }), cv, el("span", { textContent: { flamer: "Flamer", rocket: "Rockets" }[k] || WEAPONS[k].name }), ...(m.gun === k && max ? [el("b")] : []));
       b.setAttribute("aria-pressed", m.gun === k);
       return b;
     }));
   }
+  const left = $("guns").querySelector("b");
+  if (left) { setText(left, m.load ? "..." : String(m.mag)); left.classList.toggle("low", m.mag <= max * 0.25); }
+  if (isTouch) show("tLoad", !!max && m.mag < max && !m.load && !m.down && !building && (V.ammo >= WEAPONS[m.gun].use));
+  if (m.load && !loading) play("reload"); else if (!m.load && loading === m.gun && m.mag) play("loaded");
+  loading = m.load ? m.gun : "";
   if ($("craft").hidden) return;
   const ok = canCraft(m), close = atRack(m), up = V.rackUp();
   if (craftAt === "rack" && !close) return show("craft", false); // you walked away from it
-  const sig = [craftAt, ok, m.took, V.rack, m.gun, m.own.length, m.nade, m.band, ...[...GUNS, "nade", "band"].map((k) => V.scrap >= (WEAPONS[k] || GEAR[k]).cost)].join();
+  const sig = [craftAt, ok, m.took, V.rack, m.gun, m.own.length, m.nade, m.band, ...[...GUNS, "nade", "band"].map((k) => V.scrap >= priceOf(k, m.role)), m.role].join();
   if (sig === craftSig) return;
   craftSig = sig;
   const rack = craftAt === "rack", trade = rack && V.handsFull({ own: new Set(m.own) }) ? ` You can carry two guns, so a new one replaces the ${WEAPONS[m.gun].name.toLowerCase()} in your hand.` : "";
@@ -442,13 +453,13 @@ function gear(m) {
   $("craftList").replaceChildren(...(rack ? [...GUNS.filter((k) => WEAPONS[k].cost), "nade"] : ["band"]).map((k) => {
     const gun = WEAPONS[k], d = gun || GEAR[k], own = gun && m.own.includes(k), full = !gun && m[k] >= d.max;
     const cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
-    const b = el("button", { type: "button", disabled: !own && (!(rack || ok) || full || V.scrap < d.cost) }, cv, el("b", { textContent: d.name }), el("em", { textContent: own ? (m.gun === k ? "in hand" : "equip") : full ? "full" : `${d.cost} scrap` }), el("span", { textContent: d.tip }));
+    const b = el("button", { type: "button", disabled: !own && (!(rack || ok) || full || V.scrap < priceOf(k, m.role)) }, cv, el("b", { textContent: d.name }), el("em", { textContent: own ? (m.gun === k ? "in hand" : "equip") : full ? "full" : `${priceOf(k, m.role)} scrap` }), el("span", { textContent: d.tip }));
     b.setAttribute("aria-pressed", m.gun === k);
     b.onclick = () => { play("ui"); own ? equip(k) : send("g", k); };
     return b;
   }));
 }
-function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; m.gun = k; send("w", k); }
+function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; if (m.gun !== k) { m.mag = WEAPONS[k].mag || 0; m.load = 0; } m.gun = k; send("w", k); }
 function nextGun(d = 1) { const m = me(); if (!m || m.own.length < 2) return m && flashTip(unarmed(m) ? "Find a glowing gun, or build a weapon rack" : "Find more guns in wrecks, or craft them at the weapon rack"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
 // Guns and grenades are made at the rack, which opens with E. C only makes bandages.
 let craftAt = "kit";
@@ -462,55 +473,72 @@ function bossBar() {
   $("bossFill").style.transform = `scaleX(${f})`; $("boss").classList.toggle("rage", b.some((e) => e.hp < 50));
 }
 // Each layer gets its own list. Urgent trouble on the other layer still shows, marked with where it is.
+// Each task names whoever suits it best. It is only a suggestion: anyone can do anything.
 function jobs(eaters) {
   const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
-  const add = (l, text, hot) => out.push({ l, text, hot });
-  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0;
+  const add = (key, l, text, hot) => out.push({ key, l, text, hot }); // no key: only you have to do it
+  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, presses = 0;
   const broken = [0, 0], frames = [0, 0], hurt = [0, 0], down = [0, 0];
   for (const s of V.structs.values()) {
     const l = s.l === 2 ? here : s.l;
     if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) (s.ruin ? broken : frames)[l]++; else if (s.k !== "main" && s.hp < s.max * 0.6) hurt[l]++;
-    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove" && s.done >= 1) stoves++;
+    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove" && s.done >= 1) stoves++; if (s.k === "press") presses++;
   }
   for (const p of V.players.values()) if (p.down) down[p.l]++;
   for (const e of V.robots.values()) if (e.l === 1) low++;
   const hungry = V.food < eaters, carrying = me()?.meat;
+  let packed = 0; // raw meat in everybody's packs
+  for (const p of V.players.values()) packed += p.meat || 0;
   const m = me(), rack = V.rackUp();
   if (m && unarmed(m)) {
-    if (rack) add(rack.l, "Grab a gun from the weapon rack", 1);
-    else for (const l of [0, 1]) { const c = V.strays.filter((o) => o.l === l && V.canLoot(doing(m), o)).length; if (c) add(l, l ? n(c, "Dig up the buried gun", "Dig up a gun, # are buried nearby") : n(c, "Find the gun lying around", "Find a gun, # are lying around"), 1); }
+    if (rack) add("", rack.l, "Grab a gun from the weapon rack", 1);
+    else for (const l of [0, 1]) { const c = V.strays.filter((o) => o.l === l && V.canLoot(doing(m), o)).length; if (c) add("", l, l ? n(c, "Dig up the buried gun", "Dig up a gun, # are buried nearby") : n(c, "Find the gun lying around", "Find a gun, # are lying around"), 1); }
   }
-  if (!rack && ![...V.structs.values()].some((s) => s.k === "rack")) add(here, "Build a weapon rack");
+  if (!rack && ![...V.structs.values()].some((s) => s.k === "rack")) add("rack", here, "Build a weapon rack");
   const [cooked, need] = V.meal;
-  if (breach) add(1, n(breach, "Seal the breach", "Seal # breaches"), 1);
-  if (low) add(1, n(low, "1 robot in the tunnels", "# robots in the tunnels"), 1);
-  for (const l of [0, 1]) if (down[l]) add(l, n(down[l], "Someone is down, go help", "# people are down, go help"), 1);
-  if (V.main && V.main.hp < V.main.max * 0.5) add(here, "Weld The Hatch back together", 1);
-  if (sparks) add(1, n(sparks, "Fix the sparking generator", "Fix # sparking generators"), 1);
-  if (V.demand > V.supply) add(1, dark ? n(dark, "A turret or coil has no power, build a generator", "# turrets and coils have no power, build a generator") : "Not enough power, build a generator", 1);
-  if (carrying) add(here, `Take your ${carrying} raw meat to The Hatch`);
-  if (V.meat) add(1, stoves ? cooked < need ? `Cook the crew meal, ${cooked} of ${need} meat done` : `Cook ${V.meat} raw meat for food` : `Build a cookfire, ${V.meat} raw meat is waiting`);
+  if (!presses) add("press", 1, "Build an ammo press", V.ammo < eaters * 6); else if (V.ammo < eaters * 15) add(V.scrap < AMMO.floor + AMMO.scrap ? "dig" : "ammo", 1, V.scrap < AMMO.floor + AMMO.scrap ? `Dig up scrap for the ammo press, ${V.ammo} ammo left` : `Speed up the ammo press, ${V.ammo} left`, V.ammo < eaters * 6);
+  if (breach) add("breach", 1, n(breach, "Seal the breach", "Seal # breaches"), 1);
+  if (low) add("tunnels", 1, n(low, "1 robot in the tunnels", "# robots in the tunnels"), 1);
+  for (const l of [0, 1]) if (down[l]) add("down" + l, l, n(down[l], "Someone is down, go help", "# people are down, go help"), 1);
+  if (V.main && V.main.hp < V.main.max * 0.5) add("weld", here, "Weld The Hatch back together", 1);
+  if (sparks) add("spark", 1, n(sparks, "Fix the sparking generator", "Fix # sparking generators"), 1);
+  if (V.demand > V.supply) add("gen", 1, dark ? n(dark, "A turret or coil has no power, build a generator", "# turrets and coils have no power, build a generator") : "Not enough power, build a generator", 1);
+  if (carrying) add("", here, `Take your ${carrying} raw meat to The Hatch`);
+  if (V.meat) add("cook", 1, stoves ? cooked < need ? `Cook the crew meal, ${cooked} of ${need} meat done` : `Cook ${V.meat} raw meat for food` : `Build a cookfire, ${V.meat} raw meat is waiting`);
   for (const l of [0, 1]) {
-    if (broken[l]) add(l, n(broken[l], "Rebuild 1 wrecked defense", "Rebuild # wrecked defenses"));
-    if (frames[l]) add(l, n(frames[l], "Finish 1 blueprint", "Finish # blueprints"));
+    if (broken[l]) add("broken" + l, l, n(broken[l], "Rebuild 1 wrecked defense", "Rebuild # wrecked defenses"));
+    if (frames[l]) add("frames" + l, l, n(frames[l], "Finish 1 blueprint", "Finish # blueprints"));
   }
-  if (ripe) add(1, n(ripe, "Harvest a garden bed", "Harvest # garden beds"));
-  for (const l of [0, 1]) if (hurt[l]) add(l, n(hurt[l], "Repair 1 damaged defense", "Repair # damaged defenses"));
-  if (!beds) add(1, "Plant a garden bed"); else if (hungry) add(1, `Grow food, ${V.food} of ${eaters} for the next wave`);
-  if (cooked + V.meat + (carrying || 0) < need && V.phase !== "wave" && V.animals.size) add(0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
-  else if (hungry && !carrying && V.phase !== "wave" && V.animals.size) add(0, "Hunt deer for food");
-  if (V.scrap < 30) { add(1, "Dig up more scrap"); add(0, "Salvage wrecks for scrap"); }
-  if (!gens) add(1, "Build a generator to power turrets"); else if (!guns) add(0, "Wire up some turrets");
-  for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { add(0, "Grab the supply drop"); break; }
-  const mine = out.filter((o) => o.l === here), away = out.filter((o) => o.l !== here).map((o) => ({ hot: o.hot, text: `${o.l ? "Below" : "Above"}: ${o.text[0].toLowerCase()}${o.text.slice(1)}` }));
-  const list = [...mine.filter((o) => o.hot), ...away.filter((o) => o.hot), ...mine.filter((o) => !o.hot)].slice(0, 4);
-  if (!list.length && away.length) list.push(away[0]); // nothing to do here, so point at the crew that needs hands
+  if (ripe) add("harvest", 1, n(ripe, "Harvest a garden bed", "Harvest # garden beds"));
+  for (const l of [0, 1]) if (hurt[l]) add("hurt" + l, l, n(hurt[l], "Repair 1 damaged defense", "Repair # damaged defenses"));
+  if (!beds) add("beds", 1, "Plant a garden bed"); else if (hungry) add("grow", 1, `Grow food, ${V.food} of ${eaters} for the next wave`);
+  if (cooked + V.meat + packed < need && V.phase !== "wave" && V.animals.size) add("hunt", 0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
+  else if (hungry && !packed && V.phase !== "wave" && V.animals.size) add("hunt", 0, "Hunt deer for food");
+  if (V.scrap < 30) { if (!out.some((o) => o.key === "dig")) add("dig", 1, "Dig up more scrap"); add("salvage", 0, "Salvage wrecks for scrap"); }
+  if (!gens && !out.some((o) => o.key === "gen")) add("gen", 1, "Build a generator to power turrets"); else if (gens && !guns) add("guns", 0, "Wire up some turrets");
+  for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { add("drop", 0, "Grab the supply drop"); break; }
+  const shared = out.filter((o) => o.key), crewNow = [...V.players.values()].filter((p) => !p.down && !p.away);
+  const picks = suggest([...shared.filter((o) => o.hot), ...shared.filter((o) => !o.hot)].map((o) => o.key), crewNow);
+  for (const o of out) {
+    o.who = o.key ? V.players.get(picks.get(o.key)) : m;
+    o.you = !!m && o.who === m;
+    if (o.l !== here) o.text = `${o.l ? "Below" : "Above"}: ${o.text[0].toLowerCase()}${o.text.slice(1)}`;
+  }
+  // Yours first, wherever they are. Then trouble anywhere, then what the others could do around here.
+  const mine = out.filter((o) => o.you), rest = out.filter((o) => !o.you);
+  const list = [...mine.filter((o) => o.hot), ...mine.filter((o) => !o.hot)].slice(0, 3);
+  list.push(...[...rest.filter((o) => o.hot), ...rest.filter((o) => !o.hot && o.l === here)].slice(0, 5 - list.length));
+  if (!list.length && rest.length) list.push(rest[0]); // nothing to do here, so point at the crew that needs hands
   setText($("jobs").querySelector("h2"), here ? "Needs doing down here" : "Needs doing up here");
-  const ul = $("jobs").querySelector("ul"), sig = list.map((o) => o.text).join("|");
+  const ul = $("jobs").querySelector("ul"), sig = list.map((o) => [o.text, o.hot, o.you, o.who?.name, o.who?.role].join()).join("|");
   show("jobs", list.length > 0);
   if (ul.dataset.sig === sig) return;
   ul.dataset.sig = sig;
-  ul.replaceChildren(...list.map((o) => el("li", { textContent: o.text, className: o.hot ? "hot" : "" })));
+  ul.replaceChildren(...list.map((o) => {
+    const li = el("li", { className: `${o.hot ? "hot" : ""} ${o.you ? "mine" : ""}` }, el("span", { textContent: o.text }));
+    if (o.who) { const tag = el("em", { textContent: o.you ? "You" : o.who.name, title: o.you ? "Suggested for you. Anyone can do it" : `Suggested for ${o.who.name}, the ${ROLES[o.who.role].name}. Anyone can do it` }); tag.style.setProperty("--c", ROLES[o.who.role].color); li.append(tag); }
+    return li;
+  }));
 }
 let voteSig = "", myVote = -1;
 function drawVote() {
@@ -543,21 +571,62 @@ const keys = new Set();
 let tapped = 0; // a quick tap of E counts for this long, so the server always hears it
 const mouse = { x: innerWidth / 2, y: innerHeight / 2, left: false, right: false };
 const typing = () => /INPUT|TEXTAREA/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]");
+// ---------- typed chat ----------
+let saidAt = 0;
+function heard({ id, name, role, text }) {
+  const who = el("b", { textContent: name + " " }), li = el("li", {}, who, text), log = $("chatLog");
+  who.style.color = ROLES[role]?.color || "";
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  log.append(li);
+  while (log.children.length > 50) log.firstChild.remove();
+  if (atEnd || !chatting() || id === room?.you) log.scrollTop = log.scrollHeight;
+  setTimeout(() => li.classList.add("old"), 14000); // old messages only show while the box is open
+  R.say(id, text);
+  if (id !== room?.you) play("say");
+}
+const chatting = () => $("chat").classList.contains("open");
+function openChat() {
+  if (!room?.you) return;
+  show("shout", false); keys.clear(); mouse.left = mouse.right = false;
+  $("chat").classList.add("open"); show("chatForm", true); $("chatText").focus();
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+}
+function closeChat() {
+  if (!chatting()) return;
+  $("chat").classList.remove("open"); $("chatText").blur(); show("chatForm", false);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+}
+$("chatText").maxLength = CHAT_MAX;
+$("chatForm").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("chatText").value.trim();
+  if (text) {
+    // Keep what they wrote if it cannot go out right now.
+    if (ws?.readyState !== 1) return flashTip("Not connected. Try again in a moment");
+    if (performance.now() - saidAt < 1000) return flashTip("One message a second");
+    saidAt = performance.now(); send("say", text);
+  }
+  $("chatText").value = ""; closeChat();
+};
+$("chatText").addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); $("chatText").value = ""; closeChat(); } });
+$("chatText").addEventListener("blur", () => { if (document.hasFocus()) closeChat(); }); // a click back into the game closes it and keeps the draft
+$("chatBtn").onclick = openChat;
+
 const callout = (i) => { if (CALLOUTS[i]) send("c", i); show("shout", false); };
 $("shout").append(...CALLOUTS.map((s, i) => el("button", { type: "button", textContent: `${isTouch ? "" : i + 1 + "  "}${s}`, onclick: () => callout(i) })));
 addEventListener("keydown", (e) => {
   if (!playing() || typing() || e.ctrlKey || e.metaKey || e.altKey) return;
   const enter = e.code === "Enter" || e.code === "NumpadEnter";
-  // Enter opens the shouts, so it must not also press whichever button was clicked last.
+  // Enter opens the chat, so it must not also press whichever button was clicked last.
   if (enter || e.code === "Space" || e.code.startsWith("Arrow") || e.code === "Tab") e.preventDefault();
   if (e.repeat) return;
   wake(); keys.add(e.code);
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
-  if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") turn();
+  if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
-  else if (enter || e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
+  else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
 });
 // E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
 function rackFirst(m, job) {
@@ -609,7 +678,7 @@ addEventListener("pointercancel", () => (mouse.left = mouse.right = false));
 const toggleMute = () => { wake(); setMuted(!isMuted()); setText($("mute"), isMuted() ? "Muted" : "Sound"); };
 $("mute").onclick = toggleMute; setText($("mute"), isMuted() ? "Muted" : "Sound");
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
-$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn();
+$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn(); $("tLoad").onclick = reload;
 for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("eat").onclick = () => send("q"); $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
@@ -650,7 +719,7 @@ function placeAt(sx, sy) {
 }
 
 // ---------- own movement: predicted here, checked by the server ----------
-let warp = -1, sentAt = 0, shotAt = 0, hammerAt = 0;
+let dryAt = -9999, warp = -1, sentAt = 0, shotAt = 0, hammerAt = 0;
 const body = { x: 0, y: 0, l: 0, air: 0, next: 0 };
 function control(dt, now) {
   const m = me();
@@ -695,17 +764,20 @@ function control(dt, now) {
     if (!close && Math.hypot(ax - o.x, ay - o.y) < T * (job.s?.k === "main" ? 1.8 : 1.1)) work = true;
   }
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
-  if (fire && !work && !m.down && now - shotAt > WEAPONS[m.gun].cd * 1000 && V.phase !== "over") {
-    shotAt = now; if (m.gun !== "rocket") play(GUNSHOT[GUNS.indexOf(m.gun)], 0.8); shoot(m, ax, ay);
+  const club = dry(m), gun = club ? "fists" : m.gun, w = WEAPONS[gun];
+  if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * 1000 && V.phase !== "over") {
+    shotAt = now; if (gun !== "rocket") play(GUNSHOT[GUNS.indexOf(gun)], 0.8); shoot(m, ax, ay, gun);
+    if (w.mag) m.mag--; // the server's count replaces this in a moment
+    if (club && now - dryAt > 5000) { dryAt = now; play("empty"); flashTip("Out of ammo! Speed up the ammo press underground"); }
   }
   if (work && m.act && now - hammerAt > 240) { hammerAt = now; play(m.act && V.terr[m.l][Math.floor(m.act[1] / T) * W + Math.floor(m.act[0] / T)] ? "dig" : "hammer", 0.8); }
   hint(m, job, work);
 }
-function shoot(m, ax, ay) {
+function shoot(m, ax, ay, gun) {
   // Tracer only. The server decides what was hit.
   const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), up = s?.k === "tower" && s.done >= 1;
   const a = Math.atan2(ay - body.y, ax - body.x), ux = Math.cos(a), uy = Math.sin(a);
-  const w = WEAPONS[m.gun], kind = GUNS.indexOf(m.gun);
+  const w = WEAPONS[gun], kind = GUNS.indexOf(gun);
   if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6, 1.4, 1.4][kind]);
   if (w.blast) return;
   if (w.melee) { m.swungAt = performance.now(); return R.swing(m.l, body.x, body.y, 16 + (m.lift || 0), a); }
@@ -731,7 +803,7 @@ function hint(m, job, work) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const buried = job.i !== undefined && V.strays.some((o) => o.l === m.l && o.i === job.i);
     const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
-      : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.grow >= 1 ? "harvest" : "tend the plants";
+      : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.k === "press" ? "speed up the ammo press" : s.grow >= 1 ? "harvest" : "tend the plants";
     const x = job.g ? job.g.x : job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.g ? job.g.y : job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
     if (s || job.g || job.q || job.a || buried || V.terr[m.l][job.i] !== 1 || V.wave === 0) ui.hint = { s: `${job.swap && !isTouch ? "Press E" : key} to ${verb}`, x, y: y + (s?.k === "main" ? 66 : 32), name };

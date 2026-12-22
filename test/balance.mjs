@@ -7,7 +7,7 @@ for (const n of process.argv[3] ? [+process.argv[3]] : [1, 4, 8, 16]) {
   let worst = 0, total = 0, steps = 0, bytes = 0, note = "";
   for (let s = 0; s < runs; s++) {
     const g = new World(s * 77 + n);
-    for (let i = 0; i < n; i++) g.addPlayer("b" + i, "Bot " + i, ROLE_IDS[i % 6], true);
+    for (let i = 0; i < n; i++) g.addPlayer("b" + i, "Bot " + i, ROLE_IDS[i % ROLE_IDS.length], true);
     g.begin();
     let w = 0;
     while (g.phase !== "over" && g.wave < 25 && g.t < 7200) {

@@ -14,9 +14,9 @@ for (const [name, w, h, touch] of [["desktop", 1440, 810], ["laptop", 1100, 680]
 // Every hat, face and pack, front and back.
 const p = await open({ viewport: { width: 1440, height: 810 } });
 await p.click("#tabLook");
-const next = (k) => p.click(`[data-look=${k}] .stepper button:last-child`), stage = p.locator("#stage"), jobs = ["builder", "gunner", "digger", "farmer", "sparky", "medic"];
+const next = (k) => p.click(`[data-look=${k}] .stepper button:last-child`), stage = p.locator("#stage"), jobs = ["builder", "gunner", "digger", "farmer", "sparky", "medic", "armorer"];
 for (let i = 0; i < 7; i++) {
-  await p.click("#tabJob"); await p.click(`#homeRoles [data-role=${jobs[i % 6]}]`); await p.click("#tabLook");
+  await p.click("#tabJob"); await p.click(`#homeRoles [data-role=${jobs[i % 7]}]`); await p.click("#tabLook");
   await next("face"); await next("hat"); await p.waitForTimeout(1500); await stage.screenshot({ path: `shots/look-front-${i}.png` });
   await next("pack"); await p.waitForTimeout(1300); await stage.screenshot({ path: `shots/look-back-${i}.png` });
 }

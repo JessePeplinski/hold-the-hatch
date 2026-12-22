@@ -1,5 +1,5 @@
 // Helper survivors. They fill empty seats, drive the title screen and double as the balance test.
-import { W, T, MID, BUILD, REACH, TERR } from "./defs.js";
+import { W, T, MID, BUILD, REACH, TERR, WEAPONS, AMMO } from "./defs.js";
 import { at, solid, outward } from "./grid.js";
 const mid = (c) => (c + 0.5) * T;
 const C = mid(MID);
@@ -14,7 +14,7 @@ const ring = (r, k) => {
 };
 for (const [x, y] of [[-2, -4], [2, -4], [0, -4]]) PLAN.push(["garden", 1, MID + x, MID + y, "farmer"]);
 for (const [x, y] of [[-4, -2], [4, 2], [-4, 2], [4, -2]]) PLAN.push(["gen", 1, MID + x, MID + y, "sparky"]);
-PLAN.push(["stove", 1, MID + 4, MID, "cook"]);
+PLAN.push(["press", 1, MID - 4, MID, "press"], ["stove", 1, MID + 4, MID, "cook"]);
 for (const [x, y] of [[-4, -4], [4, 4], [4, -4], [-4, 4]]) PLAN.push(["tower", 0, MID + x, MID + y, "gunner"]);
 for (const [x, y] of [[0, -5], [5, 1], [0, 5], [-5, -1], [-5, 3], [5, -3], [3, 5], [-3, -5]]) PLAN.push(["turret", 0, MID + x, MID + y, "sparky"]);
 ring(7, "wall");
@@ -80,10 +80,18 @@ export function think(g, p, dt) {
   if (p.hp < 45 && g.food > g.crew * 2) g.eat(p);
   if (p.hp < 60 && p.heal <= 0 && p.band && g.rand() < dt) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
   if (armUp(g, p, dt)) return;
+  // Nothing left to load: fall back on the pistol, which never runs out. Top up between fights.
+  if (g.dry(p) && p.own.has("pistol")) p.gun = "pistol";
+  else if (p.gun === "pistol" && p.own.size > 1 && g.ammo > g.crew * 6) p.gun = [...p.own].find((k) => k !== "pistol");
+  // Whoever makes the ammo leaves the fight for it when the crew runs low.
+  if (g.phase === "wave" && !g.nearestRobot(1, p.x, p.y, p.l ? 5 * T : 0) && p.role === pressRole(g, cookRole(g))) {
+    b.pressing = g.scrap >= AMMO.scrap && g.ammo < g.crew * (b.pressing ? 35 : 18);
+    if (b.pressing) for (const s of g.structs.values()) if (s.k === "press" && s.done >= 1) return workOn(g, p, 1, s.x, s.y, dt);
+  }
   const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
-    inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = true;
+    inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T * (g.towerOf(p) ? 1.6 : 1) + foe.r;
     if (p.gun === "fists") { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
     if (p.nade > 0 && g.rand() < dt * 0.5) { let n = 0; for (const e of g.robots.values()) if (e.l === p.l && dist(e.x, e.y, foe.x, foe.y) < 70) n++; if (n > 4) g.toss(p); }
     if (g.t > p.jumped + 1 && g.rand() < dt * 2) for (const q of g.bullets) if (q.l === p.l && dist(q.x, q.y, p.x, p.y) < 45) { g.jump(p); break; }
@@ -91,6 +99,7 @@ export function think(g, p, dt) {
     if (p.role !== "builder" || g.main.hp > g.main.max * 0.5) return;
     inp.fire = false;
   }
+  if (!foe && g.clip(p) < WEAPONS[p.gun].mag * 0.5) g.reload(p);
   b.next -= dt;
   if (b.next <= 0 || !b.job || !b.job.ok()) { b.next = 1.5 + g.rand(); b.job = choose(g, p); b.stuck = 0; }
   if (b.stuck > 1.5) (b.skip ||= new Set()).add(b.job?.id), (b.job = null), (b.stuck = 0);
@@ -140,15 +149,21 @@ function wantsRack(g, p, bare) {
 }
 
 // One helper does the cooking: the farmer if there is one, otherwise whoever is most often below.
-const COOKS = ["farmer", "sparky", "medic", "builder", "gunner", "digger"];
+const COOKS = ["farmer", "sparky", "medic", "builder", "armorer", "gunner", "digger"];
 function cookRole(g) {
   let best = COOKS.length;
   for (const p of g.players.values()) if (p.bot) best = Math.min(best, COOKS.indexOf(p.role));
   return COOKS[best];
 }
+// Another makes the ammo, unless there is nobody else.
+const PRESSERS = ["armorer", "sparky", "medic", "builder", "digger", "farmer", "gunner"];
+function pressRole(g, cook) {
+  const have = new Set([...g.players.values()].filter((p) => p.bot).map((p) => p.role));
+  return PRESSERS.find((r) => have.has(r) && r !== cook) || cook;
+}
 function choose(g, p) {
   if (g.rand() < 0.01) p.brain.skip = null; // walls come and go, so try again now and then
-  const fight = g.phase === "wave", r = p.role, cook = r === cookRole(g);
+  const fight = g.phase === "wave", r = p.role, cook = r === cookRole(g), press = r === pressRole(g, cookRole(g));
   const structJob = (s, l = s.l === 2 ? p.l : s.l) => ({ id: s.id, ok: () => g.structs.has(s.id), run: (dt) => workOn(g, p, l, s.x, s.y, dt, s.k === "main" ? T * 2.7 : REACH * 0.8) });
   const near = (list, f) => list.reduce((a, s) => { if (p.brain.skip?.has(s.id)) return a; const d = dist(s.x, s.y, p.x, p.y) + (s.l !== 2 && s.l !== p.l ? 300 : 0) + (f ? f(s) : 0); return !a || d < a[0] ? [d, s] : a; }, null)?.[1];
   for (const q of g.players.values()) if (q.down && q.l === p.l && dist(p.x, p.y, q.x, q.y) < (r === "medic" ? 20 : 7) * T)
@@ -161,6 +176,7 @@ function choose(g, p) {
   if (r === "sparky" || r === "farmer") { const s = near(all.filter((q) => q.spark)); if (s) return structJob(s); }
   if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1 && q.grow >= 1)); if (s) return structJob(s); }
   if (cook && g.meat > 0) { const s = near(all.filter((q) => q.k === "stove" && q.done >= 1)); if (s) return structJob(s); }
+  if (press && g.ammo < g.crew * (fight ? 15 : 45) && g.scrap >= AMMO.scrap + (g.people ? 40 : 10)) { const s = near(all.filter((q) => q.k === "press" && q.done >= 1)); if (s) return structJob(s); }
   if (r !== "digger" && !(fight && (r === "farmer" || r === "gunner"))) {
     const mine = near(all.filter((s) => s.up || (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
     if (mine) return structJob(mine);
@@ -189,7 +205,7 @@ function choose(g, p) {
   let planned = 0; // power for everything placed so far, finished or not
   for (const s of all) planned += BUILD[s.k]?.power || 0;
   if (r !== "digger") for (const [k, l, cx, cy, who, up] of PLAN) {
-    if (!(who === "cook" && cook) && who !== r && !(who === "builder" && (r === "gunner" || r === "medic") && !fight)) continue;
+    if (!(who === "cook" && cook) && !(who === "press" && press) && who !== r && !(who === "builder" && (r === "gunner" || r === "medic" || r === "armorer") && !fight)) continue;
     const s = g.structs.get(g.grid[l][cy * W + cx]);
     if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : k === "steel" ? s?.k !== "wall" || s.done < 1 || s.up : s) continue;
     if (BUILD[k].power && planned + BUILD[k].power > g.supply) continue;

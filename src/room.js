@@ -1,13 +1,16 @@
 // One shelter: seats, lobby, host controls and the game loop. No Cloudflare code in here,
 // so tests can drive a full 16-player room in plain Node.
 import { World } from "./sim.js";
-import { MAX_PLAYERS, ROLES, ROLE_IDS, CALLOUTS, cleanLook, lookFor } from "./defs.js";
+import { MAX_PLAYERS, ROLES, ROLE_IDS, CALLOUTS, CHAT_MAX, AMMO, cleanLook, lookFor } from "./defs.js";
 
 const HELPERS = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Sprocket", "Biscuit", "Mabel", "Fuse", "Clementine", "Duke", "Penny", "Moss", "Walt", "Beans"];
 const SEAT_HOLD = 45000; // how long a dropped player keeps their seat
 const MAX_CONNS = 80;
 
 export const cleanName = (v) => String(v ?? "").normalize("NFKC").replace(/[^\p{L}\p{N} _.\-!?]/gu, "").replace(/\s+/g, " ").trim().slice(0, 14);
+
+// Any language and emoji are fine. Control and text-direction characters, and stacks of accents, are not.
+export const cleanChat = (v) => [...(typeof v === "string" ? v : "").replace(/[\p{Cc}\p{Zl}\p{Zp}\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/gu, " ").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/\s+/g, " ").trim()].slice(0, CHAT_MAX).join("").trim();
 
 export class Room {
   constructor(code, seed = 1, now = Date.now) {
@@ -75,6 +78,15 @@ export class Room {
     if (host && m[0] === "crew" && Number.isInteger(m[1])) { this.target = Math.max(0, Math.min(MAX_PLAYERS, m[1])); this.syncBots(); return this.syncRoom(); }
     if (host && m[0] === "kick" && m[1] !== seat.id) return this.kick(m[1]);
     if (this.state !== "play" || !p) return;
+    if (m[0] === "say") {
+      const text = cleanChat(m[1]);
+      // Five quick messages, then one a second.
+      seat.chat = Math.min(5, (seat.chat ?? 5) + (t - (seat.chatAt ?? t)) / 1000);
+      seat.chatAt = t;
+      if (!text || seat.chat < 1) return;
+      seat.chat--;
+      return this.broadcast(JSON.stringify({ k: "chat", id: seat.id, name: seat.name, role: seat.role, text }));
+    }
     if (m[0] === "c") {
       if (CALLOUTS[m[1]] && t - (seat.called || 0) > 1500) { seat.called = t; this.world.fx.push(["say", p.id, m[1]]); }
       return;
@@ -116,6 +128,7 @@ export class Room {
       this.syncBots();
       this.world.addPlayer(id, seat.name, seat.role);
       this.world.scrap += 20;
+      this.world.ammo += AMMO.late;
       this.world.news.push(`${seat.name} joined the shelter`);
     }
     return seat;
@@ -154,7 +167,7 @@ export class Room {
   nextHelper(crew) {
     const count = Object.fromEntries(ROLE_IDS.map((r) => [r, 0]));
     for (const p of crew) count[p.role]++;
-    const role = ["digger", "builder", "gunner", "sparky", "farmer", "medic"].reduce((a, r) => (count[r] < count[a] ? r : a));
+    const role = ["digger", "builder", "gunner", "sparky", "farmer", "medic", "armorer"].reduce((a, r) => (count[r] < count[a] ? r : a));
     return { name: HELPERS.find((n) => !crew.some((p) => p.name === n)) || "Helper", role };
   }
   // The helper bots that would come along if the host started right now, for the lobby to show.

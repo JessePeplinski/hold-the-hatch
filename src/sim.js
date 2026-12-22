@@ -1,6 +1,6 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP, CROP, BREACH_WAVE, MEAL,
+  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, priceOf, JUMP, CROP, BREACH_WAVE, MEAL,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -50,6 +50,7 @@ export class World {
     this.news = [];
     this.scrap = 0;
     this.food = 0;
+    this.ammo = 0; // shared by every gun but the pistol
     this.stew = 0; // meat cooked toward the next crew meal
     this.feast = false; // the crew ate one for this wave
     this.meat = 0; // raw meat the hunters have handed over, waiting to be cooked
@@ -154,7 +155,7 @@ export class World {
   addPlayer(id, name, role, bot = false) {
     const p = {
       id, name, role: ROLES[role] ? role : "builder", bot, l: 0, x: 0, y: 0, aim: 0, hp: 100, max: 100, warp: 0,
-      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "fists", own: new Set(["fists"]), took: false, nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
+      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "fists", mag: {}, load: 0, loading: null, own: new Set(["fists"]), took: false, nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
       inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false },
       stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
     };
@@ -202,6 +203,7 @@ export class World {
     if (c === "b") this.place(p, a, b, d, m[4]);
     else if (c === "o") this.rotate(p, a, b);
     else if (c === "j") this.jump(p);
+    else if (c === "l") this.reload(p, true);
     else if (c === "n") this.toss(p);
     else if (c === "h") this.bandage(p);
     else if (c === "w") { if (p.own.has(a)) p.gun = a; }
@@ -313,6 +315,33 @@ export class World {
     for (const s of this.structs.values()) if (s.k === "shop" && s.done >= 1 && s.l === p.l && dist(p.x, p.y, s.x, s.y) < T * 2.5) return true;
     return false;
   }
+  // ---------- ammo ----------
+  get ammoMax() { return AMMO.cap * Math.max(1, this.crew); }
+  // Shots left in the gun in hand. A gun you have never held comes loaded.
+  clip(p) { const w = WEAPONS[p.gun]; return w.mag ? p.mag[p.gun] ?? w.mag : 0; }
+  canLoad(p) { const w = WEAPONS[p.gun]; return !!w.mag && this.clip(p) < w.mag && this.ammo >= w.use; }
+  // Empty, and nothing in the pool to load: the gun is only good for hitting things with.
+  dry(p) { return !!WEAPONS[p.gun].mag && this.clip(p) < 1 && !this.canLoad(p); }
+  reload(p, asked) {
+    const w = WEAPONS[p.gun];
+    if (p.load > 0 || !w.mag || this.clip(p) >= w.mag) return;
+    if (this.canLoad(p)) { p.load = w.load; p.loading = p.gun; }
+    else if (asked) this.fx.push(["no", p.id, "Out of ammo. Speed up the ammo press underground"]);
+  }
+  // An armorer on their feet speeds up reloading for everybody close by, themselves included.
+  quick(p) { for (const q of this.players.values()) if (q.role === "armorer" && !q.down && !q.away && q.l === p.l && dist(p.x, p.y, q.x, q.y) < ARMORER.near) return true; return false; }
+  updateLoad(p, dt) {
+    if (p.load > 0 && this.quick(p)) dt *= ARMORER.load;
+    if (p.load > 0) {
+      if (p.loading !== p.gun) p.load = 0; // switched guns halfway
+      else if ((p.load -= dt) <= 0) {
+        const w = WEAPONS[p.gun], n = Math.min(w.mag - this.clip(p), w.use ? Math.floor(this.ammo / w.use) : w.mag);
+        p.load = 0;
+        this.ammo -= n * w.use;
+        p.mag[p.gun] = this.clip(p) + n;
+      }
+    } else if (WEAPONS[p.gun].mag && this.clip(p) < 1) this.reload(p);
+  }
   // ---------- guns ----------
   // Puts a gun in somebody's hand. The one they held goes on their back, or if that is taken, comes back from here
   // so it can be put down somewhere.
@@ -393,9 +422,9 @@ export class World {
     const gun = Object.hasOwn(WEAPONS, k) && WEAPONS[k], item = Object.hasOwn(GEAR, k) && GEAR[k];
     if (gun && p.own.has(k)) { p.gun = k; return; }
     if (!(gun || item)?.cost) return;
-    const no = (gun || k === "nade") && !this.nearRack(p) ? "Guns and grenades are crafted at the weapon rack" : !this.canCraft(p) ? "Craft beside The Hatch, the weapon rack or a workshop" : this.scrap < (gun || item).cost ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
+    const no = (gun || k === "nade") && !this.nearRack(p) ? "Guns and grenades are crafted at the weapon rack" : !this.canCraft(p) ? "Craft beside The Hatch, the weapon rack or a workshop" : this.scrap < priceOf(k, p.role) ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
     if (no) return void this.fx.push(["no", p.id, no]);
-    this.scrap -= (gun || item).cost;
+    this.scrap -= priceOf(k, p.role);
     if (gun) { this.putDown(p, this.arm(p, k)); this.news.push(`${p.name} built a ${gun.name.toLowerCase()}`); } else p[k]++;
     this.fx.push(["done", p.l, r1(p.x), r1(p.y)]);
   }
@@ -480,6 +509,7 @@ export class World {
         else if (s.done < 1 || s.up) consider({ s }, s.x, s.y, reach, -30);
         else if (s.hp < s.max) consider({ s }, s.x, s.y, reach, -10 + 20 * (s.hp / s.max));
         else if (s.k === "stove") { if (this.meat > 0) consider({ s }, s.x, s.y, REACH, -25); }
+        else if (s.k === "press") { if (this.ammo < this.ammoMax) consider({ s }, s.x, s.y, REACH, -25); }
         else if (s.k === "garden") consider({ s }, s.x, s.y, REACH, s.grow >= 1 ? -25 : 25);
         else if (s.k === "wall" && p.fresh) consider({ s, up: true }, s.x, s.y, REACH, dist(ax, ay, s.x, s.y) < T / 2 ? 5 : 15);
       } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
@@ -557,10 +587,11 @@ export class World {
       this.scrap += got;
       p.stats.dug += got;
       if (def.food) this.food += def.food;
+      if (def.ammo) this.ammo += def.ammo;
       this.fx.push(["dig", p.l, p.act[0], p.act[1], code]);
       if (got > 1) this.fx.push(["+", p.l, p.act[0], p.act[1], `+${got}`, "scrap"]);
-      if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food`);
-      if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food`);
+      if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food, +${def.ammo} ammo`);
+      if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food, +${def.ammo} ammo`);
       this.find(p, code, i);
     }
   }
@@ -641,6 +672,14 @@ export class World {
       this.dirtyS.add(s);
       return;
     }
+    if (s.k === "press" && this.ammo < this.ammoMax) {
+      if (this.scrap < AMMO.scrap) { p.prog = 0; if (!p.bot && this.rand() < 0.05) this.fx.push(["no", p.id, `Needs ${AMMO.scrap} scrap to make ammo`]); return; }
+      s.grow += (v / AMMO.time) * (role === "armorer" ? ARMORER.press : 1);
+      p.prog = s.grow;
+      this.pressed(s);
+      this.dirtyS.add(s);
+      return;
+    }
     if (s.k === "garden") {
       if (s.grow >= 1) {
         const got = Math.round(CROP.food * (role === "farmer" ? 2 : 1) * this.mods.crop);
@@ -654,13 +693,21 @@ export class World {
     }
   }
 
+  // A batch is paid for when it comes out.
+  pressed(s) {
+    if (s.grow < 1) return;
+    s.grow = 0;
+    this.scrap -= AMMO.scrap;
+    this.ammo += AMMO.make;
+    this.fx.push(["+", s.l, s.x, s.y, `+${AMMO.make} ammo`, "scrap"]);
+  }
   towerOf(p) {
     const s = this.structs.get(this.grid[p.l][at(p.x, p.y)]);
     return s && s.k === "tower" && s.done >= 1 ? s : null;
   }
   // Everything a trigger pull can do, by weapon. Terrain stops shots underground.
-  shoot(p) {
-    const w = WEAPONS[p.gun], tower = !w.melee && this.towerOf(p), kind = GUNS.indexOf(p.gun);
+  shoot(p, k = p.gun) {
+    const w = WEAPONS[k], tower = !w.melee && this.towerOf(p), kind = GUNS.indexOf(k);
     const range = w.range * T * (tower ? 1.6 : 1), dmg = w.dmg * this.power(p) * (tower ? 1.6 : 1);
     const aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     const herd = p.l === 0 ? [...this.animals.values()].filter((a) => !a.dead) : [];
@@ -701,7 +748,7 @@ export class World {
   updatePlayer(p, dt) {
     p.cd -= dt; p.eat -= dt; p.hurt -= dt; p.air -= dt;
     if (p.down) {
-      p.act = null;
+      p.act = null; p.load = 0;
       p.down -= dt;
       // Downed players can drag themselves toward help.
       const cx = p.inp.x - p.x, cy = p.inp.y - p.y, c = Math.hypot(cx, cy);
@@ -722,7 +769,13 @@ export class World {
     p.aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     if (p.inp.work) this.work(p, dt);
     else { p.act = null; p.prog = 0; p.fresh = !p.bot; p.charge = 0; }
-    if (p.inp.fire && !p.inp.work && p.cd <= 0) { p.cd = Math.max(p.cd, -dt) + WEAPONS[p.gun].cd; this.shoot(p); }
+    this.updateLoad(p, dt);
+    if (p.inp.fire && !p.inp.work && p.cd <= 0 && p.load <= 0) {
+      const k = this.dry(p) ? "fists" : p.gun;
+      p.cd = Math.max(p.cd, -dt) + WEAPONS[k].cd;
+      this.shoot(p, k);
+      if (WEAPONS[k].mag) { p.mag[k] = this.clip(p) - 1; if (p.mag[k] < 1) this.reload(p); }
+    }
     if (p.heal > 0) { const h = Math.min(p.heal, 24 * dt); p.heal -= h; p.hp = Math.min(p.max, p.hp + h); if (p.hp >= p.max) p.heal = 0; }
     if (p.fed && p.hurt <= 0 && p.hp < p.max) p.hp = Math.min(p.max, p.hp + 3 * dt);
     if (p.role === "medic") for (const q of this.players.values())
@@ -812,6 +865,12 @@ export class World {
         const was = Math.floor(s.grow * 10);
         s.grow = Math.min(1, s.grow + dt / CROP.grow);
         if (Math.floor(s.grow * 10) !== was) this.dirtyS.add(s);
+      } else if (s.k === "press") {
+        if (this.ammo >= AMMO.idle * this.crew || this.scrap < AMMO.floor + AMMO.scrap) continue;
+        const was = Math.floor(s.grow * 5);
+        s.grow += dt / AMMO.auto;
+        this.pressed(s);
+        if (Math.floor(s.grow * 5) !== was) this.dirtyS.add(s);
       } else if (s.k === "turret") {
         s.cd -= dt;
         if (s.off || s.cd > 0) continue;
@@ -1289,6 +1348,7 @@ export class World {
     const n = this.crew;
     this.scrap = 90 + 30 * n;
     this.food = 4 + n;
+    this.ammo = AMMO.start * n;
     this.scatter(n);
   }
 
@@ -1341,10 +1401,10 @@ export class World {
   delta() {
     const d = {
       t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave,
-      sc: this.scrap, fo: this.food, mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rk: this.rack.map((k) => GUNS.indexOf(k)), lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
+      sc: this.scrap, fo: this.food, am: [this.ammo, this.ammoMax], mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rk: this.rack.map((k) => GUNS.indexOf(k)), lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0) | (p.took ? 128 : 0), p.warp,
-        p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
+        p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, this.clip(p), p.load > 0 ? Math.max(1, Math.round((1 - p.load / WEAPONS[p.gun].load) * 100)) : 0, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
       E: [...this.robots.values()].map((e) => [e.id, BOT_KINDS.indexOf(e.k), Math.round(e.x), Math.round(e.y), Math.max(1, Math.round((e.hp / e.max) * 100)), e.l]),
     };
     if (this.animals.size) d.A = [...this.animals.values()].map((a) => [a.id, ANIMAL_KINDS.indexOf(a.k), Math.round(a.x), Math.round(a.y), a.dead ? 1 : 0]);

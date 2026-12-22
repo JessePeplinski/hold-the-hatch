@@ -3,7 +3,7 @@ const base = process.argv[2] || "http://localhost:8787", secs = +process.argv[3]
 const { code } = await (await fetch(base + "/api/room", { method: "POST" })).json();
 const ws = (i) => new Promise((ok, no) => {
   const s = new WebSocket(`${base.replace("http", "ws")}/api/room/${code}`), c = { s, gaps: [], bytes: 0, last: 0, x: 0, y: 0 };
-  s.onopen = () => s.send(JSON.stringify(["hi", `load-${i}-${crypto.randomUUID()}`.slice(0, 40), "Load " + i, ["digger", "builder", "gunner", "sparky", "farmer", "medic"][i % 6]]));
+  s.onopen = () => s.send(JSON.stringify(["hi", `load-${i}-${crypto.randomUUID()}`.slice(0, 40), "Load " + i, ["digger", "builder", "gunner", "sparky", "farmer", "medic", "armorer"][i % 7]]));
   s.onerror = () => no(new Error("socket failed"));
   s.onmessage = (e) => { const m = JSON.parse(e.data); c.bytes += e.data.length; if (m.k === "room") { c.id = m.you; c.room = m; ok(c); } if (m.k === "err") no(new Error(m.text)); if (m.k === "d") { const t = performance.now(); if (c.last) c.gaps.push(t - c.last); c.last = t; c.d = m; const p = m.P.find((q) => q[0] === c.id); if (p) (c.x = p[1]), (c.y = p[2]); } };
 });

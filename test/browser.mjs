@@ -102,6 +102,27 @@ await a.keyboard.press("g"); await a.waitForTimeout(450); await a.screenshot({ p
 await a.waitForTimeout(420); await a.screenshot({ path: "shots/4d-boom.png" });
 await a.keyboard.press("z"); await a.waitForTimeout(250); if ((await mine()).gun === pickGun[1]) throw new Error("weapon did not switch"); step("switched weapon");
 await a.keyboard.press("1"); await a.waitForTimeout(200); if (!(await a.evaluate(() => { const { me } = window.__hatch(); return me.gun === me.own[0] && me.own.length === 2; }))) throw new Error("number key did not switch weapon, or not two guns"); await a.keyboard.press("2"); await a.waitForTimeout(200);
+// The task list says who should do what. Both browsers agree, and each has something of their own.
+{
+  const list = (q) => q.$$eval("#jobs li", (ns) => ns.map((n) => [n.querySelector("span").textContent.replace(/^(Above|Below): /, "").toLowerCase(), n.querySelector("em")?.textContent]));
+  await a.waitForTimeout(400); const [mine, theirs] = await Promise.all([list(a), list(p)]);
+  for (const [l, me, other] of [[mine, "Jesse", theirs], [theirs, "Phone Pal", mine]]) {
+    if (!l.some(([, w]) => w === "You")) throw new Error(`nothing suggested for ${me}: ${JSON.stringify(l)}`);
+    for (const [t, w] of l) if (w === (me === "Jesse" ? "Phone Pal" : "Jesse") && other.some(([u, v]) => u === t && v !== "You")) throw new Error("the lists disagree about: " + t);
+  }
+  await a.screenshot({ path: "shots/4j-tasks.png" }); await p.screenshot({ path: "shots/4k-phone-tasks.png" }); step("tasks suggested: " + mine.map(([t, w]) => `${w}: ${t}`).join(" | "));
+}
+// Shoot, then reload with R.
+{
+  const clip = () => a.evaluate(() => { const { me, V } = window.__hatch(); return { mag: me.mag, load: me.load, gun: me.gun, ammo: V.ammo, shown: document.querySelector("#ammo b").textContent, held: document.querySelector('#guns [aria-pressed="true"] b').textContent }; });
+  await a.waitForFunction(() => !window.__hatch().me.load); const full = await clip();
+  await a.mouse.move(1000, 420); await a.mouse.down(); await a.waitForTimeout(900); await a.mouse.up(); await a.waitForTimeout(300); const shot = await clip();
+  if (shot.mag >= full.mag) throw new Error("shooting did not use the magazine: " + JSON.stringify([full, shot]));
+  await a.keyboard.press("r"); await a.waitForFunction(() => window.__hatch().me.load > 0.3); await a.screenshot({ path: "shots/4i-reload.png" });
+  await a.waitForFunction(() => !window.__hatch().me.load); await a.waitForTimeout(150); const again = await clip();
+  if (again.mag <= shot.mag || again.shown !== String(again.ammo) || again.held !== String(again.mag)) throw new Error("reload went wrong: " + JSON.stringify([shot, again]));
+  step(`shot a ${full.gun} from ${full.mag} to ${shot.mag}, R reloaded it to ${again.mag}, pool ${again.ammo}`);
+}
 // The other player sees both guns, one in hand and one on the back.
 const seen = () => p.evaluate(() => { const q = [...window.__hatch().V.players.values()].find((q) => q.name === "Jesse"); return [q.gun, ...q.own.filter((k) => k !== q.gun)].join(); });
 const held = () => a.evaluate(() => { const { me } = window.__hatch(); return [me.gun, ...me.own.filter((k) => k !== me.gun)].join(); });
@@ -116,11 +137,23 @@ if (other) {
   await route(px(5), px(-1));
 } else step("no different gun left to swap");
 await a.keyboard.press("b"); await a.keyboard.press("4"); await a.mouse.move(900, 330); await a.keyboard.press("r"); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4e-turret.png" }); await a.keyboard.press("Escape");
-for (const key of ["Enter", "t"]) { await a.keyboard.press(key); await a.waitForSelector("#shout:not([hidden])"); await a.keyboard.press(key); await a.waitForSelector("#shout", { state: "hidden" }); }
+await a.keyboard.press("t"); await a.waitForSelector("#shout:not([hidden])"); await a.keyboard.press("t"); await a.waitForSelector("#shout", { state: "hidden" }); step("T opens the shouts");
+// Typed chat. The words are full of game keys, which must do nothing while typing.
+const calmly = () => a.evaluate(() => { const h = window.__hatch(); return [Math.round(h.x), Math.round(h.y), h.me.gun, h.me.nade, document.querySelector("#build").hidden, document.querySelector("#craft").hidden].join(); });
+const still = await calmly(), words = "brb, digging <b>west</b> 12 gz";
+await a.keyboard.press("Enter"); await a.waitForSelector("#chatText:focus"); await a.keyboard.type(words, { delay: 15 }); await a.waitForTimeout(150);
+if ((await calmly()) !== still) throw new Error("typing played the game: " + still + " -> " + (await calmly()));
+await a.keyboard.press("Enter"); await a.waitForSelector("#chatForm", { state: "hidden" });
+for (const q of [a, p]) await q.waitForFunction((w) => document.querySelector("#chatLog li:last-child")?.textContent === "Jesse " + w, words);
+await a.screenshot({ path: "shots/6d-chat.png" }); await p.screenshot({ path: "shots/6e-phone-chat.png" });
+await p.tap("#chatBtn"); await p.waitForSelector("#chatText:focus"); await p.keyboard.type("on my way"); await p.screenshot({ path: "shots/6f-phone-typing.png" }); await p.keyboard.press("Enter");
+await a.waitForFunction(() => document.querySelector("#chatLog li:last-child").textContent === "Phone Pal on my way"); step("typed chat goes both ways");
+await a.keyboard.press("Enter"); await a.keyboard.type("never mind"); await a.keyboard.press("Escape"); await a.waitForSelector("#chatForm", { state: "hidden" }); await a.waitForTimeout(200);
+if ((await a.$$("#chatLog li")).length !== 2) throw new Error("Escape sent the message"); step("Esc cancels a message");
 const isReady = () => a.evaluate(() => !!window.__hatch().me.ready);
-if (await isReady()) throw new Error("a key readied up"); step("Enter and T open the shouts");
+if (await isReady()) throw new Error("a key readied up"); 
 await a.click("#ready"); await a.waitForFunction(() => window.__hatch().me.ready);
-await a.keyboard.press("Enter"); await a.keyboard.press("Enter"); await a.waitForTimeout(300); if (!(await isReady())) throw new Error("Enter pressed the ready button"); step("only a click readies up");
+await a.keyboard.press("Enter"); await a.keyboard.press("Escape"); await a.waitForTimeout(300); if (!(await isReady())) throw new Error("Enter pressed the ready button"); step("only a click readies up");
 await p.tap("#ready");
 await a.waitForFunction(() => /^Wave 1/.test(document.querySelector("#phase").textContent), null, { timeout: 15000 });
 step("both readied up, wave 1 started"); await a.waitForTimeout(1200); await a.screenshot({ path: "shots/7-wave.png" });

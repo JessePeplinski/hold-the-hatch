@@ -8,7 +8,7 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 Host a shelter, then share the link or the four-letter code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
-There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders and Medics mostly work up there, and Diggers, Farmers and Sparkies head below. Everyone can move between the two.
+There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers and Sparkies head below. Everyone can move between the two.
 
 Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, generators, med bays, workshops and escape hatches are underground builds. Barricades, turrets and mines work on both.
 
@@ -20,8 +20,9 @@ Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, 
 | Farmer | Harvests and cooking. Food is what the whole crew eats at the start of each wave |
 | Sparky | Generators, turrets and tesla coils |
 | Medic | Reviving and healing |
+| Armorer | Faster reloads for everyone nearby, cheaper guns and grenades, and the ammo press |
 
-Anyone can do any job. The role only makes you faster at it.
+Anyone can do any job. The role only makes you faster at it. The "Needs doing" list suggests who should take each task, based on jobs, with yours first. Those are only suggestions.
 
 The Look tab on the title screen dresses your survivor: hat, face, pack, color, skin and hair. It is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
 
@@ -34,14 +35,17 @@ The Look tab on the title screen dresses your survivor: hat, face, pack, color, 
 | Pick up a gun | Hold E beside it, or E at the weapon rack |
 | Craft guns and grenades | E, at the weapon rack |
 | Craft bandages | C, at the rack, The Hatch or a workshop |
+| Reload | R. An empty gun reloads by itself |
+| Speed up the ammo press | Hold E at it |
 | Throw a grenade | G |
 | Bandage yourself, or a friend you point at | H |
-| Turn a blueprint or a finished structure | R |
+| Turn a blueprint, or a finished structure | R, with the build menu open |
 | Build, repair, farm, revive | Hold E or right click |
 | Go up or down | F beside The Hatch or an escape hatch |
 | Build menu | B to open or close, then number keys to pick, X to dismantle |
 | Eat to heal | Q |
-| Shout | Enter or T, then a number |
+| Chat | Enter, type, Enter to send, Esc to cancel |
+| Shout a preset line | T, then a number |
 | Ready up | Click the button at the top |
 
 Phones get two thumbsticks and buttons for everything else.
@@ -51,6 +55,7 @@ A few things worth knowing:
 - Everyone starts unarmed and can only punch. At least four guns, or one for every two people, are scattered in new places each game. Half lie on the surface and half are buried a short dig from the shelter, glowing through the dirt. Most are pistols. Helper bots leave them for you until the first wave.
 - You can carry two guns: one in your hand and one on your back, where everybody can see it. A new gun goes in your hand and the old one on your back. Once you have two, pressing E by a gun on the ground swaps it with the one in your hand. Taking or crafting a third at the rack leaves the one in your hand there.
 - A weapon rack costs 40 scrap, and a crew can have one. It has a pistol for everybody, holds spare guns and is the only place to craft new ones, or grenades. Take one spare each, then another after each wave. If nobody has built it with 45 seconds left, a helper bot will.
+- Every gun but the pistol reloads from one shared pool of ammo. The crew starts with 25 each. An ammo press (30 scrap, underground) turns 4 scrap into 30 ammo every 8 seconds by itself, or about five times faster while someone works it. By itself it stops at 50 a person and leaves the last 40 scrap alone. Caches and supply drops hold some too. Working the press fills the pool up to 100 a person. Shotgun shots cost 2, long rifle 3 and rockets 10. With no ammo at all, your gun is only good for hitting things with. A helper bot works the press when the crew runs low. Helper bots fill the Armorer job last, so the default crew of six has one only if somebody picks it.
 - Wrecks, old-world caches and supply drops sometimes hide a gun. Spares, and whatever helper bots find, go on the rack, or stay on the ground if there isn't one.
 - Wrecked defenses leave a frame. Hold E on it to rebuild at half price.
 - Turrets, tesla coils, med bays and workshops only work with power, and only generators make it. Each generator makes 8. If there isn't enough, the newest devices switch off and show a red bolt. Generators spark and make nothing until somebody fixes them by hand.
