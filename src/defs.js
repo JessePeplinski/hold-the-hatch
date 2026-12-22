@@ -45,7 +45,7 @@ export const BUILD = {
   medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone standing close. Needs 1 power." },
   shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Everyone's guns hit 15% harder. Up to 3 count. Needs 2 power." },
   ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "New way up or down. Dig under the spot first." },
-  rack: { name: "Weapon rack", cost: 40, hp: 260, time: 4, solid: 2, on: 2, tip: "Where guns are crafted and shared, with a pistol for everybody. One per crew." },
+  rack: { name: "Weapon rack", cost: 40, hp: 260, time: 4, solid: 2, on: 2, tip: "Where guns and grenades are crafted and guns are shared, with a pistol for everybody. One per crew." },
   breach: { name: "Breach", hp: 100, solid: 0, on: 3 },
 };
 export const KINDS = Object.keys(BUILD);
@@ -120,14 +120,15 @@ export const WEAPONS = {
   sniper: { name: "Long rifle", cost: 75, dmg: 75, cd: 1, range: 15, pierce: 4, tip: "Punches through a line of robots." },
   flamer: { name: "Flamethrower", cost: 120, dmg: 5.5, cd: 0.1, range: 4.2, cone: 0.38, tip: "Burns everything in front of you." },
   rocket: { name: "Rocket tube", cost: 180, dmg: 95, cd: 1.6, range: 11, blast: 64, tip: "Slow, loud, solves problems." },
-  // No cost means it can't be crafted. Everyone starts with the wrench and trades it for their first gun.
-  pistol: { name: "Pistol", dmg: 11, cd: 0.32, range: 7.5, tip: "Better than a wrench. There's one for everybody." },
-  wrench: { name: "Wrench", dmg: 16, cd: 0.45, range: 1.7, cone: 0.9, melee: true, tip: "Swing it at whatever gets close." },
+  // No cost means it can't be crafted. Everyone starts with bare fists, until they find their first gun.
+  pistol: { name: "Pistol", dmg: 11, cd: 0.32, range: 7.5, tip: "Better than your fists. There's one for everybody." },
+  fists: { name: "Fists", dmg: 9, cd: 0.4, range: 1.5, cone: 0.8, melee: true, tip: "All you have until you find a gun." },
 };
 export const GUNS = Object.keys(WEAPONS);
-export const SLOTS = ["wrench", "pistol", ...GUNS.filter((k) => WEAPONS[k].cost)]; // the order they sit in your hands
+export const SLOTS = ["fists", "pistol", ...GUNS.filter((k) => WEAPONS[k].cost)]; // the order they sit in your hands
 // The crew builds the weapon rack. Pistols on it never run out. Better guns are shared: each person may take one per break.
 export const RACK = { max: 8 };
+export const HANDS = 2; // guns one person can carry: one in hand, one on their back
 // Guns lying about when the game starts, half on the surface and half buried around the shelter. Distances are in tiles.
 export const LOOT = { per: 2, min: 4, better: 3, out: [[9, 15], [7, 10]] };
 const BASIC = ["rifle", "shotgun", "smg", "sniper"], FANCY = [...BASIC, "flamer", "rocket"];

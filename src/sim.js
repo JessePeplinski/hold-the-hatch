@@ -1,6 +1,6 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP, CROP, BREACH_WAVE, MEAL,
+  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP, CROP, BREACH_WAVE, MEAL,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -154,7 +154,7 @@ export class World {
   addPlayer(id, name, role, bot = false) {
     const p = {
       id, name, role: ROLES[role] ? role : "builder", bot, l: 0, x: 0, y: 0, aim: 0, hp: 100, max: 100, warp: 0,
-      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "wrench", own: new Set(["wrench"]), took: false, nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
+      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "fists", own: new Set(["fists"]), took: false, nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
       inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false },
       stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
     };
@@ -314,17 +314,31 @@ export class World {
     return false;
   }
   // ---------- guns ----------
+  // Puts a gun in somebody's hand. The one they held goes on their back, or if that is taken, comes back from here
+  // so it can be put down somewhere.
   arm(p, k) {
-    p.own.delete("wrench");
+    const old = this.handsFull(p) && !p.own.has(k) ? p.gun : null;
+    p.own.delete("fists");
+    p.own.delete(old);
     p.own.add(k);
     p.gun = k;
+    return old;
+  }
+  handsFull(p) { return p.own.size >= HANDS; }
+  // Leaves a gun for the crew: on the rack if they are beside it, otherwise at their feet.
+  putDown(p, k) {
+    if (!k) return;
+    if (!this.nearRack(p) || (k !== "pistol" && this.rack.length >= RACK.max)) this.dropGun(k, p.l, at(p.x, p.y));
+    else if (k !== "pistol") this.rack.push(k); // it never runs out of pistols
   }
   rackUp() { for (const s of this.structs.values()) if (s.k === "rack" && s.done >= 1) return s; return null; }
   nearRack(p) { const s = this.rackUp(); return !!s && p.l === s.l && dist(p.x, p.y, s.x, s.y) < REACH; }
   get people() { for (const p of this.players.values()) if (!p.bot && !p.away) return true; return false; }
-  // Before the first wave everyone may pick up one gun, so the fastest runner can't have them all.
-  // Helper bots keep their hands off until then if real people are playing.
-  canLoot(p, o) { return !p.own.has(o.k) && (this.wave > 0 || !(p.took || (p.bot && this.people))); }
+  // With a place free, a gun on the ground goes in your hand and the one you held goes on your back.
+  // Helper bots keep their hands off until the first wave if real people are playing.
+  canLoot(p, o) { return !p.own.has(o.k) && !this.handsFull(p) && (this.wave > 0 || !(p.bot && this.people)); }
+  // With both places taken, it trades with the one in your hand.
+  canSwap(p, o) { return !p.bot && !p.own.has(o.k) && this.handsFull(p); }
   dropGun(k, l, i) { this.strays.push({ k, l, i, x: mid(i % W), y: mid(Math.floor(i / W)) }); }
   scatter(n) {
     const count = Math.max(LOOT.min, Math.ceil(n / LOOT.per)), better = Math.ceil(count / LOOT.better), bag = [];
@@ -357,10 +371,10 @@ export class World {
     if (k !== "pistol") {
       this.rack.splice(i, 1);
       p.took = true;
-      this.arm(p, "pistol"); // a sidearm comes with it
+      if (p.own.has("fists")) this.arm(p, "pistol"); // a sidearm comes with it
       this.news.push(`${p.name} took the ${WEAPONS[k].name.toLowerCase()} from the rack`);
     }
-    this.arm(p, k);
+    this.putDown(p, this.arm(p, k));
     this.fx.push(["done", p.l, r1(p.x), r1(p.y)]);
   }
   // Digging up a wreck, cache or supply drop sometimes turns up a gun. Spares are for the crew, and so is
@@ -369,7 +383,7 @@ export class World {
     const def = FINDS[code];
     if (!def || this.rand() >= def.odds) return;
     const k = this.pick(def.guns), name = WEAPONS[k].name;
-    const share = p.own.has(k) || (p.bot && this.people), rack = share && this.rackUp();
+    const share = p.own.has(k) || this.handsFull(p) || (p.bot && this.people), rack = share && this.rackUp();
     if (rack && this.rack.length >= RACK.max) return;
     if (rack) this.rack.push(k); else if (share) this.dropGun(k, p.l, i); else this.arm(p, k);
     this.news.push(`${p.name} found a ${name.toLowerCase()}${rack ? " and put it on the rack" : share ? " and left it for the crew" : "!"}`);
@@ -379,10 +393,10 @@ export class World {
     const gun = Object.hasOwn(WEAPONS, k) && WEAPONS[k], item = Object.hasOwn(GEAR, k) && GEAR[k];
     if (gun && p.own.has(k)) { p.gun = k; return; }
     if (!(gun || item)?.cost) return;
-    const no = gun && !this.nearRack(p) ? "Guns are crafted at the weapon rack" : !this.canCraft(p) ? "Craft beside The Hatch, the weapon rack or a workshop" : this.scrap < (gun || item).cost ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
+    const no = (gun || k === "nade") && !this.nearRack(p) ? "Guns and grenades are crafted at the weapon rack" : !this.canCraft(p) ? "Craft beside The Hatch, the weapon rack or a workshop" : this.scrap < (gun || item).cost ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
     if (no) return void this.fx.push(["no", p.id, no]);
     this.scrap -= (gun || item).cost;
-    if (gun) { this.arm(p, k); this.news.push(`${p.name} built a ${gun.name.toLowerCase()}`); } else p[k]++;
+    if (gun) { this.putDown(p, this.arm(p, k)); this.news.push(`${p.name} built a ${gun.name.toLowerCase()}`); } else p[k]++;
     this.fx.push(["done", p.l, r1(p.x), r1(p.y)]);
   }
   dismantle(p, cx, cy) {
@@ -448,7 +462,11 @@ export class World {
     };
     for (const q of this.players.values()) if (q.down && q !== p && q.l === p.l) consider({ q }, q.x, q.y, REACH, -120);
     if (p.l === 0) for (const a of this.animals.values()) if (a.dead) consider({ a }, a.x, a.y, REACH, -20);
-    for (const o of this.strays) if (o.l === p.l && !this.terr[o.l][o.i] && this.canLoot(p, o)) consider({ g: o }, o.x, o.y, REACH, -60);
+    for (const o of this.strays) if (o.l === p.l && !this.terr[o.l][o.i]) {
+      // Trading takes a fresh press, or holding E would pass two guns back and forth.
+      if (this.canSwap(p, o)) p.fresh && consider({ g: o, swap: true }, o.x, o.y, REACH, 10);
+      else if (this.canLoot(p, o)) consider({ g: o }, o.x, o.y, REACH, -60);
+    }
     const cx0 = Math.floor(p.x / T), cy0 = Math.floor(p.y / T), seen = new Set();
     for (let cy = cy0 - 2; cy <= cy0 + 2; cy++) for (let cx = cx0 - 2; cx <= cx0 + 2; cx++) {
       if (cx < 0 || cy < 0 || cx >= W || cy >= W) continue;
@@ -483,9 +501,9 @@ export class World {
     }
     if (w.g) {
       this.strays.splice(this.strays.indexOf(w.g), 1);
-      if (!this.wave) p.took = true;
-      this.arm(p, w.g.k);
-      this.news.push(`${p.name} picked up a ${WEAPONS[w.g.k].name.toLowerCase()}`);
+      const old = this.arm(p, w.g.k);
+      if (old) this.dropGun(old, w.g.l, w.g.i);
+      else this.news.push(`${p.name} picked up a ${WEAPONS[w.g.k].name.toLowerCase()}`);
       this.fx.push(["+", p.l, w.g.x, w.g.y, WEAPONS[w.g.k].name.toUpperCase() + "!", "scrap"]);
       p.act = null; p.prog = 0; p.fresh = false;
       return;
@@ -892,7 +910,13 @@ export class World {
       p.hp = p.down ? p.hp : p.max;
       p.nade = Math.min(GEAR.nade.max, p.nade + 2);
       p.band = Math.min(GEAR.band.max, p.band + 2);
-      if (next.length) { const k = this.pick(next); const held = p.gun; this.arm(p, k); if (!p.bot && held !== "wrench") p.gun = held; this.fx.push(["+", p.l, p.x, p.y, WEAPONS[k].name.toUpperCase() + "!", "scrap"]); }
+      if (next.length) {
+        const k = this.pick(next), held = p.gun;
+        // Hands full: a person finds it at their feet, a helper bot just swaps.
+        if (!p.bot && this.handsFull(p)) this.dropGun(k, p.l, at(p.x, p.y)); else this.arm(p, k);
+        if (!p.bot && held !== "fists") p.gun = held;
+        this.fx.push(["+", p.l, p.x, p.y, WEAPONS[k].name.toUpperCase() + "!", "scrap"]);
+      }
     }
   }
   // Slow glowing bullets that can be sidestepped or jumped.

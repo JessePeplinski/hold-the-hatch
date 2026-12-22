@@ -118,4 +118,4 @@ export class View {
 }
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
-for (const k of ["rackUp", "nearRack", "canLoot"]) View.prototype[k] = World.prototype[k];
+for (const k of ["rackUp", "nearRack", "canLoot", "canSwap", "handsFull"]) View.prototype[k] = World.prototype[k];

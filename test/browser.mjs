@@ -37,7 +37,7 @@ await a.keyboard.press("Escape"); await a.keyboard.down("KeyW"); await a.waitFor
 await a.screenshot({ path: "shots/5-surface.png" });
 await p.screenshot({ path: "shots/6-phone.png" });
 await p.tap("#buildBtn"); await p.waitForSelector("#build:not([hidden])"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6b-phone-build.png" }); await p.tap("#build .shut"); await p.waitForSelector("#gear", { state: "visible" }); step("phone build menu opens and closes");
-await p.tap("#craftBtn"); await p.waitForSelector("#craftList button"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6c-phone-rack.png" }); await p.tap("#craftShut"); step("phone weapon menu opens and closes");
+await p.tap("#craftBtn"); await p.waitForSelector("#craftList button"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6c-phone-rack.png" }); await p.tap("#craftShut"); step("phone craft menu opens and closes");
 const box = await p.$eval("#moveStick", (n) => { const r = n.getBoundingClientRect(); return [r.x + 60, r.y + 60]; });
 const cdp = await p.context().newCDPSession(p); const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 const where = () => p.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; });
@@ -55,18 +55,20 @@ for (let n = 0; n < 12; n++) {
   await a.keyboard.down(key); await a.waitForTimeout(150); await a.keyboard.up(key);
 }
 // Scavenge: walk to the nearest gun on the surface and hold E.
-if ((await mine()).gun !== "wrench") throw new Error("should start with a wrench");
-await a.screenshot({ path: "shots/4a-wrench.png" });
+if ((await mine()).gun !== "fists") throw new Error("should start unarmed");
+await a.screenshot({ path: "shots/4a-fists.png" });
 const walkTo = async (x, y, near, tries = 90) => { for (let n = 0; n < tries; n++) { const m = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; }), dx = x - m.x, dy = y - m.y; if (Math.hypot(dx, dy) < near) return; const key = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW"; await a.keyboard.down(key); await a.waitForTimeout(Math.min(90, Math.max(30, Math.max(Math.abs(dx), Math.abs(dy)) * 5))); await a.keyboard.up(key); } throw new Error("could not walk there"); };
 // Around whatever is in the way, tile by tile, turning only at corners.
-const route = async (tx, ty) => {
+const route = async (tx, ty, again = 4) => {
   const path = await a.evaluate(([tx, ty, T]) => {
-    const { V, x, y } = window.__hatch(), W = 57, at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T), free = (i) => !V.terr[0][i] && !V.grid[0][i], start = at(x, y), goal = at(tx, ty), from = new Map([[start, -1]]);
-    for (const [i] of from) { if (i === goal) break; for (const j of [i + 1, i - 1, i + W, i - W]) if (!from.has(j) && (free(j) || j === goal)) from.set(j, i); }
+    const { V, x, y } = window.__hatch(), W = 57, at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T), free = (i) => i >= 0 && i < W * W && !V.terr[0][i] && !V.grid[0][i], start = at(x, y), want = at(tx, ty), from = new Map([[start, -1]]);
+    for (const [i] of from) for (const j of [i + 1, i - 1, i + W, i - W]) if (!from.has(j) && free(j)) from.set(j, i);
+    const goal = [want, want + W, want + 1, want - 1, want - W].find((i) => from.has(i)); // the spot itself may be taken
     const out = []; for (let i = goal; i !== undefined && i !== -1; i = from.get(i)) out.unshift(i);
     return out.filter((i, k) => !k || k === out.length - 1 || out[k + 1] - i !== i - out[k - 1]).map((i) => [((i % W) + 0.5) * T, (Math.floor(i / W) + 0.5) * T]);
   }, [tx, ty, T]);
-  for (const [x, y] of path) await walkTo(x, y, 9);
+  // Snagged on a corner, or somebody built in the way: plan again from here.
+  try { for (const [x, y] of path) await walkTo(x, y, 9, 45); } catch (e) { if (!again) throw e; await route(tx, ty, again - 1); }
 };
 const gun = await a.evaluate(() => { const { V, x, y } = window.__hatch(); return V.strays.filter((o) => !o.l).sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0]; });
 await route(gun.x, gun.y - T); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-gun.png" });
@@ -85,14 +87,33 @@ await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack.png" });
 await a.keyboard.press("e"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack-menu.png" });
 if (gun.k !== "pistol") { await a.click("#rackList button:nth-child(1)"); await a.waitForFunction(() => window.__hatch().me.gun === "pistol"); step("took a pistol from the rack"); } else await a.click("#craftShut");
 const special = gun.k;
+const stock = () => a.$$eval("#craftList button b", (ns) => ns.map((n) => n.textContent).join());
 await a.keyboard.press("c"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4b-craft.png" });
+if ((await stock()) !== "Bandage" || (await a.isVisible("#rackList"))) throw new Error("C should only offer bandages"); step("C only offers bandages");
+await a.keyboard.press("e"); await a.waitForTimeout(300); if (!(await stock()).endsWith("Rocket tube,Grenade")) throw new Error("the rack should offer guns and grenades"); step("E at the rack offers guns and grenades");
 const pickGun = special === "shotgun" ? ["Rifle", "rifle"] : ["Shotgun", "shotgun"];
-await a.click(`#craftList button:has(b:text-is("${pickGun[0]}"))`); await a.waitForFunction((k) => window.__hatch().me.gun === k, pickGun[1], { timeout: 4000 }); step("crafted a " + pickGun[1]); await a.keyboard.press("c");
+await a.click(`#craftList button:has(b:text-is("${pickGun[0]}"))`, { timeout: 40000 }); // helpers may have spent the scrap
+ await a.waitForFunction((k) => window.__hatch().me.gun === k, pickGun[1], { timeout: 4000 }); step("crafted a " + pickGun[1]); await a.keyboard.press("e"); await a.waitForSelector("#craft", { state: "hidden" });
+await a.keyboard.press("e"); await a.waitForSelector("#craft:not([hidden])"); await a.keyboard.down("KeyA"); await a.waitForSelector("#craft", { state: "hidden" }); await a.keyboard.up("KeyA"); await a.keyboard.press("e"); await a.waitForTimeout(200);
+if (await a.isVisible("#craft")) throw new Error("the rack opened from too far away"); step("walking away closes the rack, and E does nothing there");
 await a.mouse.move(900, 200); await a.keyboard.press("Space"); if (!(await mine()).air) throw new Error("jump did nothing");
 await a.keyboard.press("g"); await a.waitForTimeout(450); await a.screenshot({ path: "shots/4c-grenade.png" }); if ((await mine()).nade !== 1) throw new Error("grenade not thrown"); step("jumped and threw a grenade");
 await a.waitForTimeout(420); await a.screenshot({ path: "shots/4d-boom.png" });
 await a.keyboard.press("z"); await a.waitForTimeout(250); if ((await mine()).gun === pickGun[1]) throw new Error("weapon did not switch"); step("switched weapon");
-await a.keyboard.press("1"); await a.waitForTimeout(200); if ((await mine()).gun !== "pistol") throw new Error("number key did not switch weapon"); await a.keyboard.press("2"); await a.waitForTimeout(200);
+await a.keyboard.press("1"); await a.waitForTimeout(200); if (!(await a.evaluate(() => { const { me } = window.__hatch(); return me.gun === me.own[0] && me.own.length === 2; }))) throw new Error("number key did not switch weapon, or not two guns"); await a.keyboard.press("2"); await a.waitForTimeout(200);
+// The other player sees both guns, one in hand and one on the back.
+const seen = () => p.evaluate(() => { const q = [...window.__hatch().V.players.values()].find((q) => q.name === "Jesse"); return [q.gun, ...q.own.filter((k) => k !== q.gun)].join(); });
+const held = () => a.evaluate(() => { const { me } = window.__hatch(); return [me.gun, ...me.own.filter((k) => k !== me.gun)].join(); });
+if ((await seen()) !== (await held())) throw new Error("the other player sees different guns"); step("the other player sees " + (await seen()));
+for (const [n, x, y] of [["back", 720, 160], ["side", 1100, 420], ["front", 720, 700]]) { await a.mouse.move(x, y); await a.waitForTimeout(250); await a.screenshot({ path: `shots/4f-${n}.png` }); } await p.screenshot({ path: "shots/4f-phone.png" });
+// A gun on the ground trades with the one in hand, and the old one stays there.
+const other = await a.evaluate(() => { const { V, me } = window.__hatch(); return V.strays.find((o) => !o.l && !me.own.includes(o.k)); });
+if (other) {
+  await route(other.x, other.y - T); const was = (await mine()).gun; const [ox, oy] = await a.evaluate(([x, y]) => { const { R } = window.__hatch(); return R.screen(x, y, 0); }, [other.x, other.y]); await a.mouse.move(ox, oy); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4g-swap.png" });
+  await a.keyboard.press("e", { delay: 10 }); await a.waitForFunction((k) => window.__hatch().me.gun === k, other.k).catch(async (e) => { console.log(await a.evaluate(() => { const { me, V, x, y } = window.__hatch(); return JSON.stringify({ gun: me.gun, own: me.own, took: me.took, x, y, inp: me.inp, act: me.act, strays: V.strays }); })); throw e; }); await a.waitForTimeout(500);
+  if (!(await a.evaluate(([k, i]) => window.__hatch().V.strays.some((o) => o.k === k && o.i === i), [was, other.i]))) throw new Error("the old gun is not on the ground"); step(`swapped a ${was} for the ${other.k} on the ground`); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4h-swapped.png" });
+  await route(px(5), px(-1));
+} else step("no different gun left to swap");
 await a.keyboard.press("b"); await a.keyboard.press("4"); await a.mouse.move(900, 330); await a.keyboard.press("r"); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4e-turret.png" }); await a.keyboard.press("Escape");
 await a.keyboard.press("Enter");
 await p.tap("#ready");

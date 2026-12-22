@@ -84,7 +84,7 @@ export function think(g, p, dt) {
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
     inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = true;
-    if (p.gun === "wrench") { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
+    if (p.gun === "fists") { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
     if (p.nade > 0 && g.rand() < dt * 0.5) { let n = 0; for (const e of g.robots.values()) if (e.l === p.l && dist(e.x, e.y, foe.x, foe.y) < 70) n++; if (n > 4) g.toss(p); }
     if (g.t > p.jumped + 1 && g.rand() < dt * 2) for (const q of g.bullets) if (q.l === p.l && dist(q.x, q.y, p.x, p.y) < 45) { g.jump(p); break; }
     if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !g.towerOf(p)) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
@@ -101,12 +101,12 @@ export function think(g, p, dt) {
 // Returns true while it is busy with that.
 const CRAFTS = ["rifle", "shotgun", "smg", "sniper"];
 function armUp(g, p, dt) {
-  const b = p.brain, bare = p.own.has("wrench"), rack = g.rackUp(), busy = g.phase === "wave";
+  const b = p.brain, bare = p.own.has("fists"), rack = g.rackUp(), busy = g.phase === "wave";
   if (b.stuck > 1.5 && b.arming) { b.giveUp = g.t + 15; b.stuck = 0; }
   b.arming = false;
   if (b.giveUp > g.t) return false;
   if (rack) {
-    const pick = wantsRack(g, p, bare), make = !pick && !busy && g.wave > 0 && g.scrap > 260 && p.own.size < 3;
+    const pick = wantsRack(g, p, bare), make = !pick && !busy && g.wave > 0 && g.scrap > 260 && !g.handsFull(p);
     if (!pick && !make) return false;
     b.arming = true;
     if (!g.nearRack(p)) go(g, p, rack.l, rack.x, rack.y, dt, p.role === "digger");
@@ -122,7 +122,7 @@ function armUp(g, p, dt) {
     const d = far(p, o);
     // Leave it to a closer helper who also needs one.
     let mine = d < bd;
-    for (const q of g.players.values()) if (mine && q !== p && q.bot && q.own.has("wrench") && far(q, o) < d) mine = false;
+    for (const q of g.players.values()) if (mine && q !== p && q.bot && q.own.has("fists") && far(q, o) < d) mine = false;
     if (mine) (bd = d), (best = o);
   }
   if (!best) return false;

@@ -302,26 +302,34 @@ test("guns are scattered on both levels, within reach, more for bigger crews", (
   }
 });
 
-test("you can pick up one gun before the first wave, and dig out buried ones", () => {
+test("a second gun goes in your hand and the first on your back, even before the first wave", () => {
   const g = new World(4), p = g.addPlayer("a", "Ann", "builder"); g.begin();
   const up = g.strays.filter((o) => o.l === 0), low = g.strays.find((o) => o.l === 1);
-  hold(g, p, up[0]); assert.equal(p.gun, up[0].k); assert.ok(!p.own.has("wrench")); assert.equal(g.strays.length, 3);
-  p.own.delete(up[1].k); hold(g, p, up[1]); assert.ok(g.strays.includes(up[1]), "one each for now"); assert.ok(!p.own.has(up[1].k));
-  g.wave = 1; hold(g, p, up[1]); assert.ok(p.own.has(up[1].k), "free for all once the robots come");
+  hold(g, p, up[0]); assert.equal(p.gun, up[0].k); assert.ok(!p.own.has("fists")); assert.equal(g.strays.length, 3);
+  const first = p.gun === "rifle" ? "smg" : "rifle"; p.own = new Set([first]); p.gun = first; run(g, 0.1); hold(g, p, up[1]);
+  assert.equal(p.gun, up[1].k, "a second goes in your hand"); assert.deepEqual([...p.own], [first, up[1].k], "and the first on your back"); assert.equal(g.strays.length, 2, "nothing is left behind");
   g.wave = 0; const q = g.addPlayer("b", "Bo", "medic");
-  hold(g, q, low, 0.3); assert.equal(q.gun, "wrench", "still under the dirt"); hold(g, q, low, 1.5); assert.equal(q.gun, low.k);
+  hold(g, q, low, 0.3); assert.equal(q.gun, "fists", "still under the dirt"); hold(g, q, low, 1.5); assert.equal(q.gun, low.k);
+});
+
+test("everybody starts unarmed, with fists that only reach what is close", () => {
+  const g = new World(4), p = g.addPlayer("a", "Ann", "builder"); g.begin(); g.animals.clear();
+  assert.equal(p.gun, "fists"); assert.deepEqual([...p.own], ["fists"]); put(g, p, 0, MID, MID - 12);
+  const punch = (far) => { const e = g.spawnRobot("brute", 0, p.x, p.y - far); e.still = 99; p.cd = 0; aim(g, p, e.x, e.y, 1); g.step(0.05); aim(g, p, e.x, e.y, 0); const hit = e.max - e.hp; g.robots.delete(e.id); return hit; };
+  assert.ok(punch(40) > 0); assert.equal(punch(110), 0);
 });
 
 test("the crew builds one weapon rack, on either level, and guns are only crafted there", () => {
   const [g, p] = solo(), q = g.addPlayer("b", "Bo", "medic"); g.scrap = 500; g.rack = ["sniper", "smg"];
   put(g, p, 0, MID, MID - 3); put(g, q, 0, MID + 1, MID - 3);
-  g.command(q, ["k", "pistol"]); g.command(q, ["g", "shotgun"]); assert.equal(q.gun, "wrench", "no rack, no guns"); g.command(q, ["g", "band"]); assert.equal(q.band, 3, "bandages are still made at the hatch");
+  g.command(q, ["k", "pistol"]); g.command(q, ["g", "shotgun"]); assert.equal(q.gun, "fists", "no rack, no guns"); g.command(q, ["g", "band"]); assert.equal(q.band, 3, "bandages are still made at the hatch"); g.command(q, ["g", "nade"]); assert.equal(q.nade, 2, "grenades are not");
   g.command(p, ["b", "rack", MID, MID - 4, 0]); const s = g.structs.get(g.grid[0][(MID - 4) * W + MID]); assert.equal(s.k, "rack");
-  g.command(q, ["k", "pistol"]); assert.equal(q.gun, "wrench", "not until it is finished");
+  g.command(q, ["k", "pistol"]); assert.equal(q.gun, "fists", "not until it is finished");
   aim(g, p, s.x, s.y, 2); run(g, 3); assert.equal(s.done, 1);
   assert.match(g.canPlace(p, "rack", MID + 2, MID - 4), /already/);
   g.command(q, ["k", "sniper"]); assert.equal(q.gun, "sniper"); assert.deepEqual([...q.own].sort(), ["pistol", "sniper"]); assert.deepEqual(g.rack, ["smg"]);
   g.command(q, ["k", "smg"]); assert.ok(!q.own.has("smg"), "one spare each"); g.command(q, ["k", "__proto__"]); g.command(q, ["g", "shotgun"]); assert.equal(q.gun, "shotgun");
+  g.command(q, ["g", "nade"]); assert.equal(q.nade, 3, "grenades are made at the rack");
   g.phase = "wave"; g.endWave(); g.command(q, ["k", "smg"]); assert.equal(q.gun, "smg", "another pick after a wave");
   put(g, q, 1, MID, MID - 4); assert.ok(!g.nearRack(q), "not through the floor");
   g.command(p, ["x", MID, MID - 4]); assert.equal(g.rackUp(), null); put(g, p, 1, MID, MID - 3); assert.equal(g.canPlace(p, "rack", MID, MID - 4), null, "it can go underground instead");
@@ -335,12 +343,23 @@ test("found guns go to whoever dug them up, spares and bot finds are left for th
   g.find(p, 1); g.rand = () => 0.99; g.find(p, 8); assert.equal(g.rack.length, 2); assert.ok(FINDS[8].odds < 0.99);
 });
 
+test("you carry two guns, and a third swaps with the one in your hand", () => {
+  const [g, p] = solo(); g.wave = 1; g.scrap = 500; put(g, p, 0, MID, MID - 9); const i = (MID - 9) * W + MID + 1; g.terr[0][i] = 0;
+  g.arm(p, "pistol"); g.dropGun("smg", 0, i); const o = g.strays[0]; p.x = p.inp.x = o.x - 20; p.y = p.inp.y = o.y;
+  run(g, 0.1); aim(g, p, o.x, o.y, 2); run(g, 2); assert.deepEqual([...p.own].sort(), ["rifle", "smg"]); assert.equal(p.gun, "smg"); assert.deepEqual(g.strays.map((s) => s.k), ["pistol"], "holding E swaps only once");
+  aim(g, p, o.x, o.y, 0); run(g, 0.1); g.command(p, ["w", "rifle"]); aim(g, p, o.x, o.y, 2); run(g, 0.2); assert.deepEqual([...p.own].sort(), ["pistol", "smg"], "swaps whichever is in your hand"); assert.deepEqual(g.strays.map((s) => s.k), ["rifle"]);
+  aim(g, p, o.x, o.y, 0); g.addStruct("rack", 0, MID, MID - 4, true); put(g, p, 0, MID, MID - 3); g.command(p, ["w", "smg"]);
+  g.command(p, ["g", "sniper"]); assert.deepEqual([...p.own].sort(), ["pistol", "sniper"]); assert.deepEqual(g.rack, ["smg"], "at the rack, the old one goes on it");
+  g.rand = () => 0; g.find(p, 9); assert.equal(p.own.size, 2); assert.equal(g.rack.length, 2, "a found gun is left for the crew");
+  const n = g.strays.length; g.loot({ k: "boss", l: 0, x: 0, y: 0 }); assert.equal(p.own.size, 2); assert.equal(g.strays.length, n + 1, "boss loot lands at your feet");
+});
+
 test("helper bots leave scattered guns for people and build the rack if nobody has", () => {
   const g = new World(4); const p = g.addPlayer("a", "Ann", "builder"); for (let k = 0; k < 5; k++) g.addPlayer("b" + k, "B" + k, ROLE_IDS[k], true);
   g.begin(); const had = [...g.strays]; run(g, 70); assert.ok(had.every((o) => g.strays.includes(o))); assert.ok(![...g.structs.values()].some((s) => s.k === "rack"), "the first choice is yours");
   run(g, 45); assert.ok(g.rackUp());
   for (const q of g.players.values()) if (q !== p) assert.ok(q.own.has("pistol"), q.role + " got a gun");
-  assert.ok(had.every((o) => g.strays.includes(o))); assert.equal(p.gun, "wrench");
+  assert.ok(had.every((o) => g.strays.includes(o))); assert.equal(p.gun, "fists");
 });
 
 test("grenades hurt groups and bandages heal you or a friend", () => {

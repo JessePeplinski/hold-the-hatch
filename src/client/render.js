@@ -596,13 +596,22 @@ export class Renderer {
     if (p.away) { this.ghosting = true; this.wash = "#cfd3d8"; }
     this.put("torso", b, tint); this.put("pack", b); this.put("head", M(b, 0.8, 11.2, 0), skin); this.put("helmet", M(b, 0.8, 12.2, 0), tint);
     for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.7 * s : step * s * 0.75));
+    // The other gun hangs across their back, where everybody can see it.
+    const spare = p.own?.find((k) => k !== p.gun && k !== "fists");
+    if (spare) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, M(b, -12.4, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
     if (p.busy) {
       const sw = Math.sin(now / 75) * 0.75, hand = M(b, 3, 3, 6, 0.25, 0, 0.45 + sw);
       this.put("arm", hand, tint); this.put(p.role === "digger" || p.l ? "pick" : "hammer", M(hand, 8, 0, 0, 0, 0, 0.7)); this.put("arm", M(b, 2, 2, -7, 0.3, 0, -0.5 - step * 0.4), tint);
     } else {
-      this.put("arm", M(b, 1, 2.6, 7, 0.42), tint); this.put("arm", M(b, 1, 2.6, -7, -0.72, 0, 0, 1.12), tint);
-      const sw = p.gun === "wrench" ? Math.min(1, (this.now - (p.swungAt || 0)) / 220) : 1; // the wrench sweeps right to left
-      this.put(p.gun || "wrench", M(b, 7, 2, 2.4, sw < 1 ? -1.2 + 2.4 * sw : p.gun === "wrench" ? -0.5 : 0.02));
+      if (!p.gun || p.gun === "fists") {
+        // Guard up, and a jab with the left then the right.
+        if (p.swungAt !== p.jabbed) { p.jabbed = p.swungAt; p.lead = -(p.lead || -1); }
+        const t = (now - (p.swungAt || -9e9)) / 220, jab = t < 1 ? Math.sin(t * Math.PI) : 0;
+        for (const s of [-1, 1]) { const j = s === p.lead ? jab : 0; this.put("arm", M(b, 1 + j * 8, 2.6 + j, s * (7 - j * 3), s * 0.3 * (1 - j), 0, 0.35 * (1 - j)), tint); }
+      } else {
+        this.put("arm", M(b, 1, 2.6, 7, 0.42), tint); this.put("arm", M(b, 1, 2.6, -7, -0.72, 0, 0, 1.12), tint);
+        this.put(p.gun, M(b, 7, 2, 2.4, 0.02));
+      }
     }
     this.ghosting = false; this.wash = null; this.hot = 1;
     if (mine) this.flat("ring", x, y, p.floor + 1.8, 15, "#ffffff", 0.75);
