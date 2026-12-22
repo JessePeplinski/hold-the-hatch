@@ -5,6 +5,8 @@ import { View } from "./view.js";
 import { Renderer, icon } from "./render.js";
 import { play, wake, setMuted, isMuted, setMood } from "./audio.js";
 
+// Where the game is served from: "/" on its own domain, "/hold-the-hatch/" on games.peptech.dev.
+const BASE = new URL("./", import.meta.url).pathname;
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
@@ -61,7 +63,7 @@ let retry = 0, retryTimer = 0, dead = false;
 async function host() {
   $("enter").disabled = true; $("err").textContent = "";
   try {
-    const r = await fetch("/api/room", { method: "POST" });
+    const r = await fetch(BASE + "api/room", { method: "POST" });
     const j = await r.json();
     if (!j.code) throw new Error(j.error);
     connect(j.code);
@@ -73,12 +75,12 @@ function connect(c) {
   store.set("hatch-name", $("name").value.trim());
   store.set("hatch-role", role);
   code = c; dead = false;
-  history.replaceState(null, "", "/" + c);
+  history.replaceState(null, "", BASE + c);
   open();
 }
 function open() {
   clearTimeout(retryTimer);
-  const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/room/${code}`);
+  const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}api/room/${code}`);
   ws = sock;
   sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role])); };
   sock.onmessage = (e) => { if (ws === sock) receive(JSON.parse(e.data)); };
@@ -93,7 +95,7 @@ function open() {
 function leave(why) {
   dead = true; ws?.close(); ws = null; room = null;
   show("lost", false); closeDialogs();
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", BASE);
   invited = null;
   startDemo(); go("home");
   $("err").textContent = why || "";
@@ -176,7 +178,7 @@ function roleButtons(box) {
 function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); }
 for (const id of ["homeRoles", "lobbyRoles", "playRoles"]) roleButtons($(id));
 markRoles();
-const inviteUrl = () => `${location.origin}/${code}`;
+const inviteUrl = () => `${location.origin}${BASE}${code}`;
 function crewItems(kick) {
   const list = room.crew.map((c) => {
     const li = el("li", {}, el("i"), el("b", { textContent: c.name }));
@@ -215,11 +217,11 @@ $("again").onclick = () => send("again");
 $("less").onclick = () => send("crew", Math.max(0, room.target - 1));
 $("more").onclick = () => send("crew", Math.min(MAX_PLAYERS, room.target + 1));
 $("name").value = store.get("hatch-name") || "";
-let invited = /^\/([A-Za-z]{4})$/.exec(location.pathname)?.[1].toUpperCase() || null;
+let invited = /^([A-Za-z]{4})$/.exec(location.pathname.slice(BASE.length))?.[1].toUpperCase() || null;
 $("join").onsubmit = (e) => { e.preventDefault(); if (document.activeElement === $("code") && $("code").value) return joinTyped(); invited ? connect(invited) : host(); };
 const joinTyped = () => { const c = $("code").value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) connect(c); else $("err").textContent = "Codes are four letters."; };
 $("joinCode").onclick = joinTyped;
-$("ownRoom").onclick = () => { invited = null; history.replaceState(null, "", "/"); go("home"); };
+$("ownRoom").onclick = () => { invited = null; history.replaceState(null, "", BASE); go("home"); };
 
 // ---------- HUD ----------
 const stockIcon = (id, draw) => { const c = $(id).querySelector("canvas").getContext("2d"); c.translate(22, 22); draw(c); };

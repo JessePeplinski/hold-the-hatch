@@ -1,6 +1,6 @@
-@font-face { font-family: "Saira Stencil One"; src: url(/fonts/saira-stencil-one-latin-400-normal.woff2) format("woff2"); font-display: swap; }
-@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; src: url(/fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2"); font-display: swap; }
-@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; src: url(/fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Saira Stencil One"; src: url(fonts/saira-stencil-one-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; src: url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; src: url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); font-display: swap; }
 :root { --ink: #14171f; --panel: rgba(20,23,31,.93); --line: #3a4050; --paper: #f3e7c9; --dim: #b9b19c; --sign: #f7c12d; --red: #e5483a; --teal: #4fb7a8; color-scheme: dark; }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }

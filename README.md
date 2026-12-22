@@ -69,7 +69,7 @@ npm run balance    # bots play full games and report how far they get
 
 With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. Both accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
-`npm run deploy` publishes to Cloudflare.
+`npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 
 ### How it fits together
 
