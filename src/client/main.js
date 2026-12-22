@@ -166,7 +166,7 @@ function go(name) {
 function closeDialogs() { for (const d of document.querySelectorAll("dialog[open]")) d.close(); }
 function roleButtons(box) {
   box.replaceChildren(...ROLE_IDS.map((id) => {
-    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("span", { textContent: ROLES[id].perk }));
+    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("small", { textContent: ROLES[id].start ? "Below" : "Surface" }), el("span", { textContent: ROLES[id].perk }));
     b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
     b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
     return b;
@@ -292,7 +292,7 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 let lastTick = 0;
 function hud() {
   const m = me();
-  setText($("scrap").querySelector("b"), String(V.scrap)); setText($("food").querySelector("b"), String(V.food)); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
+  setText($("scrap").querySelector("b"), String(V.scrap)); setText($("food").querySelector("b"), String(V.food)); setText($("larder").querySelector("b"), String(V.meat)); show("larder", V.meat > 0); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
   const eaters = [...V.players.values()].filter((p) => !p.away).length * 2;
   $("food").classList.toggle("bad", V.food < eaters); $("power").classList.toggle("bad", V.demand > V.supply);
   const wave = V.phase === "wave";
@@ -304,7 +304,7 @@ function hud() {
   if (soon && Math.ceil(V.timer) !== lastTick) { lastTick = Math.ceil(V.timer); if (lastTick) play("tick"); }
   if (V.main) { const f = V.main.hp / V.main.max; $("hatchBar").style.transform = `scaleX(${f})`; $("hatchBar").parentNode.classList.toggle("low", f < 0.35); setText($("hatchTxt"), `The Hatch ${Math.ceil(f * 100)}%`); }
   const ev = EVENTS[V.event];
-  setText($("sub"), wave ? (ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch") : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}`);
+  setText($("sub"), wave ? `${ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch"}${V.meal[2] ? ". Crew meal active" : ""}` : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}${V.meal[0] >= V.meal[1] ? ". Crew meal ready" : ""}`);
   show("ready", !wave && V.phase !== "over" && !!m);
   if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready").firstChild, r && r[0] ? `Ready ${r[0]}/${r[1]} ` : "Ready up "); }
   if (m) {
@@ -323,6 +323,7 @@ function hud() {
   R.minimap($("map"), V, m);
 }
 // ---------- weapons, grenades, bandages and meat ----------
+$("larder").querySelector("canvas").getContext("2d").drawImage(R.pics.meat, 0, 0, 44, 44);
 for (const [id, k] of [["gNade", "nade"], ["gBand", "band"], ["gMeat", "meat"]]) $(id).querySelector("canvas").getContext("2d").drawImage(R.pics[k], 0, 0, 72, 72);
 $("craftBtn").querySelector("canvas").getContext("2d").drawImage(R.pics.shop, 0, 0, 72, 72);
 { // a hammer
@@ -368,37 +369,50 @@ function bossBar() {
   const f = b.reduce((a, e) => a + e.hp, 0) / b.length / 100;
   $("bossFill").style.transform = `scaleX(${f})`; $("boss").classList.toggle("rage", b.some((e) => e.hp < 50));
 }
+// Each layer gets its own list. Urgent trouble on the other layer still shows, marked with where it is.
 function jobs(eaters) {
-  let broken = 0, sparks = 0, hurt = 0, breach = 0, frames = 0, beds = 0, ripe = 0, guns = 0, down = 0, low = 0, gens = 0;
+  const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
+  const add = (l, text, hot) => out.push({ l, text, hot });
+  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, low = 0, gens = 0, stoves = 0;
+  const broken = [0, 0], frames = [0, 0], hurt = [0, 0], down = [0, 0];
   for (const s of V.structs.values()) {
-    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) s.ruin ? broken++ : frames++; else if (s.k !== "main" && s.hp < s.max * 0.6) hurt++;
-    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") guns++; if (s.k === "gen") gens++;
+    const l = s.l === 2 ? here : s.l;
+    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) (s.ruin ? broken : frames)[l]++; else if (s.k !== "main" && s.hp < s.max * 0.6) hurt[l]++;
+    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") guns++; if (s.k === "gen") gens++; if (s.k === "stove" && s.done >= 1) stoves++;
   }
-  for (const p of V.players.values()) if (p.down) down++;
+  for (const p of V.players.values()) if (p.down) down[p.l]++;
   for (const e of V.robots.values()) if (e.l === 1) low++;
-  const out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
-  if (breach) out.push([n(breach, "Seal the breach underground", "Seal # breaches underground"), 1]);
-  if (low) out.push([n(low, "A robot is underground", "# robots are underground"), 1]);
-  if (down) out.push([n(down, "Someone is down, go help", "# people are down, go help"), 1]);
-  if (V.main && V.main.hp < V.main.max * 0.5) out.push(["Weld The Hatch back together", 1]);
-  if (sparks) out.push([n(sparks, "Fix the sparking generator", "Fix # sparking generators"), 1]);
-  if (V.demand > V.supply) out.push(["Not enough power, build a generator", 1]);
-  if (broken) out.push([n(broken, "Rebuild 1 wrecked defense", "Rebuild # wrecked defenses")]);
-  if (frames) out.push([n(frames, "Finish 1 blueprint", "Finish # blueprints")]);
-  if (ripe) out.push([n(ripe, "Harvest a garden bed", "Harvest # garden beds")]);
-  if (hurt) out.push([n(hurt, "Repair 1 damaged defense", "Repair # damaged defenses")]);
-  if (!beds) out.push(["Plant a garden bed underground"]); else if (V.food < eaters) out.push([`Grow food, ${V.food} of ${eaters} for the next wave`]);
-  const mine = me();
-  if (mine?.meat) out.push([[...V.structs.values()].some((s) => s.k === "stove" && s.done >= 1) ? `Cook your ${mine.meat} raw meat at a cookfire` : "Build a cookfire for your raw meat"]);
-  else if (V.food < eaters && V.phase !== "wave" && V.animals.size) out.push(["Hunt deer outside for food"]);
-  if (V.scrap < 30) out.push(["Dig up more scrap underground"]);
-  if (!gens) out.push(["Build a generator underground"]); else if (!guns) out.push(["Wire up some turrets"]);
-  for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { out.push(["Grab the supply drop outside"]); break; }
-  const ul = $("jobs").querySelector("ul"), sig = out.slice(0, 4).map((o) => o.join()).join("|");
-  show("jobs", out.length > 0);
+  const hungry = V.food < eaters, carrying = me()?.meat;
+  const [cooked, need] = V.meal;
+  if (breach) add(1, n(breach, "Seal the breach", "Seal # breaches"), 1);
+  if (low) add(1, n(low, "1 robot in the tunnels", "# robots in the tunnels"), 1);
+  for (const l of [0, 1]) if (down[l]) add(l, n(down[l], "Someone is down, go help", "# people are down, go help"), 1);
+  if (V.main && V.main.hp < V.main.max * 0.5) add(here, "Weld The Hatch back together", 1);
+  if (sparks) add(1, n(sparks, "Fix the sparking generator", "Fix # sparking generators"), 1);
+  if (V.demand > V.supply) add(1, "Not enough power, build a generator", 1);
+  if (carrying) add(here, `Take your ${carrying} raw meat to The Hatch`);
+  if (V.meat) add(1, stoves ? cooked < need ? `Cook the crew meal, ${cooked} of ${need} meat done` : `Cook ${V.meat} raw meat for food` : `Build a cookfire, ${V.meat} raw meat is waiting`);
+  for (const l of [0, 1]) {
+    if (broken[l]) add(l, n(broken[l], "Rebuild 1 wrecked defense", "Rebuild # wrecked defenses"));
+    if (frames[l]) add(l, n(frames[l], "Finish 1 blueprint", "Finish # blueprints"));
+  }
+  if (ripe) add(1, n(ripe, "Harvest a garden bed", "Harvest # garden beds"));
+  for (const l of [0, 1]) if (hurt[l]) add(l, n(hurt[l], "Repair 1 damaged defense", "Repair # damaged defenses"));
+  if (!beds) add(1, "Plant a garden bed"); else if (hungry) add(1, `Grow food, ${V.food} of ${eaters} for the next wave`);
+  if (cooked + V.meat + (carrying || 0) < need && V.phase !== "wave" && V.animals.size) add(0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
+  else if (hungry && !carrying && V.phase !== "wave" && V.animals.size) add(0, "Hunt deer for food");
+  if (V.scrap < 30) { add(1, "Dig up more scrap"); add(0, "Salvage wrecks for scrap"); }
+  if (!gens) add(1, "Build a generator"); else if (!guns) add(0, "Wire up some turrets");
+  for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { add(0, "Grab the supply drop"); break; }
+  const mine = out.filter((o) => o.l === here), away = out.filter((o) => o.l !== here).map((o) => ({ hot: o.hot, text: `${o.l ? "Below" : "Above"}: ${o.text[0].toLowerCase()}${o.text.slice(1)}` }));
+  const list = [...mine.filter((o) => o.hot), ...away.filter((o) => o.hot), ...mine.filter((o) => !o.hot)].slice(0, 4);
+  if (!list.length && away.length) list.push(away[0]); // nothing to do here, so point at the crew that needs hands
+  setText($("jobs").querySelector("h2"), here ? "Needs doing down here" : "Needs doing up here");
+  const ul = $("jobs").querySelector("ul"), sig = list.map((o) => o.text).join("|");
+  show("jobs", list.length > 0);
   if (ul.dataset.sig === sig) return;
   ul.dataset.sig = sig;
-  ul.replaceChildren(...out.slice(0, 4).map(([s, hot]) => el("li", { textContent: s, className: hot ? "hot" : "" })));
+  ul.replaceChildren(...list.map((o) => el("li", { textContent: o.text, className: o.hot ? "hot" : "" })));
 }
 let voteSig = "", myVote = -1;
 function drawVote() {
@@ -597,7 +611,7 @@ function hint(m, job, work) {
   if (job && !(job.up && V.phase === "wave" && Math.hypot(m.inp.ax - job.s.x, m.inp.ay - job.s.y) > T)) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const verb = job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
-      : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${m.meat} raw meat` : s.grow >= 1 ? "harvest" : "tend the plants";
+      : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.grow >= 1 ? "harvest" : "tend the plants";
     const x = job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
     if (s || job.q || job.a || V.terr[m.l][job.i] !== 1 || V.wave === 0) ui.hint = { s: `${key} to ${verb}`, x, y: y + (s?.k === "main" ? 66 : 32), name };

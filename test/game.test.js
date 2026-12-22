@@ -138,17 +138,70 @@ test("names are cleaned and floods are dropped", () => {
 
 const aim = (g, p, x, y, flags = 0) => g.command(p, ["i", p.x, p.y, x, y, flags]);
 
-test("hunting: shoot a deer, butcher it, cook the meat, feed the crew", () => {
+test("hunting: shoot a deer, butcher it, hand the meat over, cook it below", () => {
   const [g, p] = solo("medic"); g.herd = 1e9;
-  put(g, p, 0, MID, MID - 5);
+  put(g, p, 0, MID, MID - 7);
   const deer = g.addAnimal("deer", p.x + 90, p.y);
   let n = 0; while (!deer.dead && n++ < 200) { aim(g, p, deer.x, deer.y, 1); g.step(0.05); }
   assert.ok(deer.dead, "deer went down");
   p.x = p.inp.x = deer.x - 20; p.y = p.inp.y = deer.y; aim(g, p, deer.x, deer.y, 2); run(g, 2);
   assert.equal(p.meat, 3); assert.equal(g.animals.size, 0);
-  const stove = wall(g, 0, MID - 5, MID - 5, "stove"), food = g.food;
-  put(g, p, 0, MID - 5, MID - 4); aim(g, p, stove.x, stove.y, 2); run(g, 7);
-  assert.equal(p.meat, 0); assert.equal(g.food, food + 12);
+  put(g, p, 0, MID, MID - 2); aim(g, p, p.x, p.y); run(g, 0.1);
+  assert.equal(p.meat, 0); assert.equal(g.meat, 3, "reaching The Hatch hands it over"); assert.equal(g.delta().mt, 3);
+  const cook = g.addPlayer("b", "Bo", "digger"), stove = wall(g, 1, MID - 4, MID - 4, "stove"), food = g.food;
+  put(g, cook, 1, MID - 4, MID - 3); aim(g, cook, stove.x, stove.y, 2); run(g, 7);
+  assert.equal(g.meat, 0); assert.equal(g.food, food + 12, "someone else can cook it");
+});
+
+test("each layer has its own builds, and the crew starts split between them", () => {
+  const [g, p] = solo(), no = (k, l) => { put(g, p, l, MID, MID - 3); g.terr[l][(MID - 4) * W + MID] = 0; return g.canPlace(p, k, MID, MID - 4); };
+  for (const k of ["gate", "tower", "tesla"]) { assert.equal(no(k, 0), null); assert.equal(no(k, 1), "Surface only"); }
+  for (const k of ["garden", "gen", "stove", "medbay", "shop"]) { assert.equal(no(k, 1), null); assert.equal(no(k, 0), "Underground only"); }
+  for (const k of ["wall", "turret", "mine"]) for (const l of [0, 1]) assert.equal(no(k, l), null);
+  const below = ROLE_IDS.filter((r) => new World(1).addPlayer("x", "X", r).l === 1);
+  assert.deepEqual(below.sort(), ["digger", "farmer", "sparky"]);
+});
+
+test("wave 2 opens one small breach, and sealing it cuts off the rest", () => {
+  for (const seal of [false, true]) for (let seed = 1; seed < 9; seed++) {
+    const g = new World(seed); for (let i = 0; i < 6; i++) g.addPlayer("p" + i, "P", "builder"); g.food = 99; g.main.max = g.main.hp = 1e9;
+    g.wave = 1; g.startWave(); const total = g.queue.length, below = new Set();
+    const holes = () => [...g.structs.values()].filter((s) => s.k === "breach");
+    for (let i = 0; i < 15 * 20; i++) { g.step(0.05); for (const e of g.robots.values()) if (e.l === 1) below.add(e.id); if (seal && holes().length) g.removeStruct(holes()[0]); }
+    assert.ok(total > 10); assert.equal(holes().length, seal ? 0 : 1); assert.ok(seal ? below.size === 1 : below.size >= 4, `${below.size} got in`);
+  }
+});
+
+test("a crew meal takes enough cooked meat, lasts one wave, and garden food doesn't count", () => {
+  const [g, p] = solo("medic"); for (let i = 0; i < 5; i++) g.addPlayer("q" + i, "Q", "medic");
+  assert.equal(g.mealNeed, 3); const plain = g.power(p), hit = () => { p.hp = 100; p.hurt = 0; g.hurtPlayer(p, 10); return 100 - p.hp; }, sore = hit();
+  g.food = 500; g.startWave(); assert.ok(!g.feast, "food alone is not a meal"); g.endWave();
+  const s = wall(g, 1, MID, MID - 4, "stove"); put(g, p, 1, MID, MID - 3); g.meat = 4; g.timer = 99; aim(g, p, s.x, s.y, 2);
+  while (g.stew < 2) g.step(0.05); assert.deepEqual(g.delta().ml, [2, 3, 0]); run(g, 5); assert.equal(g.stew, 4);
+  g.startWave(); assert.ok(g.feast); assert.equal(g.stew, 1, "the spare one counts toward the next");
+  assert.ok(Math.abs(g.power(p) / plain - 1.2) < 1e-9); assert.ok(Math.abs(hit() / sore - 0.85) < 1e-9);
+  g.endWave(); assert.equal(g.power(p), plain);
+});
+
+test("nobody playing alone gets the early breach", () => {
+  const [g] = solo(); g.main.max = g.main.hp = 1e9; g.wave = 1; g.startWave(); run(g, 20);
+  assert.ok(![...g.structs.values()].some((s) => s.k === "breach"));
+});
+
+test("a farmer's harvest matches a deer", () => {
+  for (const [role, food] of [["farmer", 12], ["medic", 6]]) {
+    const [g, p] = solo(role), s = wall(g, 1, MID, MID - 4, "garden"); s.grow = 1; put(g, p, 1, MID, MID - 3); aim(g, p, s.x, s.y, 2);
+    const was = g.food; g.step(0.05); assert.equal(g.food, was + food);
+  }
+});
+
+test("helper bots hand meat over and cook it", () => {
+  for (const roles of [["gunner", "farmer"], ["gunner", "sparky", "builder"]]) {
+    const g = new World(9); roles.forEach((r, i) => g.addPlayer("b" + i, r, r, true)); g.begin(); g.scrap = 400;
+    let handed = 0, cooked = 0, last = 0;
+    for (let i = 0; i < 170 * 20; i++) { g.step(0.05); if (g.meat > last) handed += g.meat - last; if (g.meat < last) cooked += last - g.meat; last = g.meat; }
+    assert.ok(handed > 0, roles + " handed meat over"); assert.ok(cooked > 0, roles + " cooked it");
+  }
 });
 
 test("jumping clears walls, and you can stand on them", () => {

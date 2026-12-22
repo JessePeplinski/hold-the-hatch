@@ -13,7 +13,7 @@ export class View {
     this.players = new Map();
     this.robots = new Map();
     this.main = null;
-    this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0;
+    this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.meat = 0; this.meal = [0, 2, 0]; // cooked, needed, eaten for this wave
     this.supply = 6; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
     this.ready = null;
     this.live = false;
@@ -57,7 +57,7 @@ export class View {
   }
   delta(m, crew) {
     const now = performance.now();
-    this.phase = m.ph; this.timer = m.tm; this.wave = m.w; this.scrap = m.sc; this.food = m.fo;
+    this.phase = m.ph; this.timer = m.tm; this.wave = m.w; this.scrap = m.sc; this.food = m.fo; this.meat = m.mt; this.meal = m.ml;
     [this.supply, this.demand] = m.pw;
     this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd;
     [this.boots, this.queued] = m.md;
