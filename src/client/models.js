@@ -37,6 +37,11 @@ const each = (list, f) => list.flatMap(f);
 const pm = [-1, 1], four = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 const spin = (n, f) => Array.from({ length: n }, (_, k) => f((k / n) * PI * 2, k)).flat();
 
+// Pieces of a shell round the head: the top, the back, and a patch over the front between two angles down from the top.
+const dome = (r, x, y, c, sy) => fin(new THREE.SphereGeometry(r, 18, 9, 0, PI * 2, 0, PI * 0.52), x, y, 0, c, 0, 0, 0, 1, sy, 1);
+const nape = (c) => fin(new THREE.SphereGeometry(6.4, 14, 8, -1.45, 2.9, PI * 0.3, PI * 0.38), 0, 0, 0, c);
+const patch = (r, wide, from, to, c) => fin(new THREE.SphereGeometry(r, 16, 7, PI - wide, wide * 2, PI * from, PI * (to - from)), 0, 0, 0, c);
+
 const steel = "#8d9da7", dark = "#3a444c", black = "#22272c", wood = "#b07a45", wood2 = "#7b5330", yellow = "#f2b91f", cream = "#efe6cf", red = "#e5483a", copper = "#d0823f";
 const stripes = (w, y, z, d, h) => Array.from({ length: Math.round(w / 6) }, (_, k) => box(5.8, h, d, -w / 2 + 3 + k * 6, y, z, k % 2 ? "#2a2722" : yellow));
 
@@ -89,9 +94,32 @@ export const MODELS = {
 
   // ---------- people ----------
   torso: () => ({ m: [box(9.5, 12, 14, 0, 0, 0, "#ffffff")] }),
-  pack: () => ({ m: [box(6, 10, 11, -7, 0.5, 0, "#6b543c"), cyl(2.4, 2.4, 12, -7.4, 7, 0, "#8d9a6d", 8, H), box(10.4, 2.4, 14.8, 0, -5, 0, "#33291f")], s: [box(1, 2.8, 3.4, 5.3, -5, 0, yellow)] }),
+  belt: () => ({ m: [box(10.4, 2.4, 14.8, 0, -5, 0, "#33291f")], s: [box(1, 2.8, 3.4, 5.3, -5, 0, yellow)] }),
+  // What is on your back. White parts take your colour.
+  bag: () => ({ m: [box(6, 10, 11, -7, 0.5, 0, "#6b543c"), box(1.4, 5, 7, -10, -1, 0, "#57432f")] }),
+  bedroll: () => ({ m: [cyl(2.7, 2.7, 13, -7.4, 7, 0, "#ffffff", 10, H), ...pm.map((s) => cyl(2.9, 2.9, 1.2, -7.4, 7, s * 3.6, "#4a3a2a", 10, H))] }),
+  toolbox: () => ({ s: [box(6.4, 9, 14, -8, -0.5, 0, "#ffffff"), box(6.8, 1.2, 14.4, -8, 1.8, 0, "#8a8a8a"), ...pm.map((s) => box(1, 2.6, 2, -11.4, 1.6, s * 4, "#dddddd"))], m: [box(2, 1.6, 8, -8, 6.6, 0, black), ...pm.map((s) => box(2, 3, 1.6, -8, 5, s * 3.6, black))] }),
+  tank: () => ({ s: [cyl(4.3, 4.3, 9.5, -9, 0, 0, "#ffffff", 16), ball(4.3, -9, 4.7, 0, "#ffffff", 1, 0.6, 1), ball(4.3, -9, -4.7, 0, "#ffffff", 1, 0.6, 1), cyl(1.2, 1.2, 3, -9, 8, 0, "#d8c060", 8), ring(2.3, 0.6, -9, 9.4, 0, "#777777")], m: [cyl(4.5, 4.5, 1.6, -9, 2.4, 0, "#2c2a28", 16), cyl(4.5, 4.5, 1.6, -9, -2.6, 0, "#2c2a28", 16)] }),
+  teddy: () => ({ m: [ball(4.2, -8.6, -1.5, 0, "#a9713f", 0.9, 1.1, 1), ball(3.5, -8.8, 5.6, 0, "#b67c48"), ball(1.6, -11.8, 5, 0, "#e3bd8c", 0.8, 0.8, 1), ball(0.6, -13, 5.4, 0, "#1d1512"), ...pm.flatMap((s) => [ball(1.4, -8.6, 8.8, s * 2.6, "#a9713f"), ball(0.5, -11.8, 6.6, s * 1.3, "#1d1512"), ball(1.6, -9.6, 0.4, s * 4.4, "#a9713f", 1, 1.5, 1), ball(1.8, -11, -4.8, s * 2.6, "#a9713f", 1.4, 1, 1)])] }),
+  scarf: () => ({ m: [cyl(3, 3.4, 1.5, -8.7, 2.7, 0, "#ffffff", 12), box(1, 3.8, 1.8, -12.2, 0.8, 1.6, "#ffffff", 0, 0, -0.1)] }),
   head: () => ({ m: [ball(5.9, 0, 0, 0, "#ffffff"), ball(1.3, 5.7, -1, 0, "#ffffff"), ...pm.map((s) => ball(0.95, 5.2, 0.9, s * 2.3, "#15110f"))] }),
   helmet: () => ({ m: [fin(new THREE.SphereGeometry(7.1, 18, 9, 0, PI * 2, 0, PI * 0.52), -0.5, 0.8, 0, "#ffffff"), cyl(8.1, 8.3, 1.5, 0, 1, 0, "#d9d9d9", 18)], s: [cyl(2.1, 2.1, 2.2, 6.7, 4, 0, dark, 10, 0, 0, H)], g: [ball(1.6, 7.8, 4, 0, "#fff0b8")] }),
+  // Hats sit one unit above the middle of the head. White parts take your colour.
+  beanie: () => ({ m: [dome(6.7, 0, 0, "#ffffff", 1.12), cyl(7, 7.1, 2.8, 0, 0.6, 0, "#c4c4c4", 18), ball(2, 0, 8.6, 0, "#ffffff")] }),
+  cap: () => ({ m: [dome(6.8, 0, 0, "#ffffff", 0.95), fin(new THREE.CylinderGeometry(5.6, 5.6, 0.9, 18), 6.2, 0.7, 0, "#b8b8b8", 0, 0, -0.1, 1.05, 1, 1), ball(0.8, 0, 6.5, 0, "#b8b8b8"), box(0.8, 3, 4, 6.1, 3.2, 0, "#f7f3e8", 0, 0, 0.5)] }),
+  cowboy: () => ({ m: [fin(new THREE.CylinderGeometry(12, 11, 1, 24), 0, 0.8, 0, "#ffffff", 0, 0, 0, 1.08, 1, 0.8), ...pm.map((s) => fin(new THREE.CylinderGeometry(1.1, 1.1, 15, 8), 0, 1.8, s * 9.2, "#ececec", 0, 0, H)), cyl(5.2, 6.9, 7, 0, 4.4, 0, "#ffffff", 18), ...pm.map((s) => ball(2.9, 0, 7.6, s * 2.4, "#ffffff", 1.6, 0.7, 1)), cyl(6.7, 7.1, 1.7, 0, 2, 0, "#3a2a1e", 18)] }),
+  weld: () => ({ s: [box(4, 12.5, 12.4, 6, -1.2, 0, "#ffffff"), box(6, 8, 13, 2, 0, 0, "#dddddd"), box(1, 3.6, 8.6, 8, 0.6, 0, "#101a16")], m: [dome(6.6, 0, 0, "#4a4038", 1), ...pm.map((s) => cyl(1.8, 1.8, 1.4, 0, 0.6, s * 6.9, black, 10, H))], g: [box(0.4, 0.7, 5.6, 8.5, 1.3, 0, "#4fc28a")] }),
+  pot: () => ({ s: [cyl(6.6, 7.2, 7.6, 0, 4, 0, "#ffffff", 20), ring(7.2, 0.6, 0, 0.4, 0, "#3a3a3a"), cyl(5.4, 5.6, 0.6, 0, 8, 0, "#cfcfcf", 20), box(9, 1.3, 2.2, -10.5, 2, 0, "#2c2c2c")] }),
+  // Hair and faces are placed on the middle of the head.
+  hair: () => ({ m: [dome(6.6, -0.5, 0.6, "#ffffff", 1.05), nape("#ffffff"), ...[-3.6, -1.2, 1.2, 3.6].map((z, k) => ball(2, 4, 5 - Math.abs(z) * 0.25, z, "#ffffff", 1.1, 0.8 + (k % 2) * 0.25, 0.9)), ball(2.4, -1, 7, 0.8, "#ffffff", 1.4, 0.7, 1.1)] }),
+  fringe: () => ({ m: [nape("#ffffff")] }),
+  beard: () => ({ m: [patch(6.5, 1.45, 0.6, 1, "#ffffff"), ball(3, 3.6, -4.8, 0, "#ffffff", 0.9, 1, 1.15), box(1.4, 1.1, 4.6, 6, -2.4, 0, "#ffffff")] }),
+  glasses: () => ({ s: [...pm.map((s) => ring(1.95, 0.42, 6.2, 0.9, s * 2.4, "#1b1e22", 0, H)), box(0.6, 0.6, 1.4, 6.4, 1.2, 0, "#1b1e22"), ...pm.map((s) => box(6, 0.6, 0.5, 3, 1.3, s * 5.2, "#1b1e22", 0, s * 0.22))] }),
+  bandana: () => ({ m: [patch(7.35, 1.4, 0.54, 0.86, "#ffffff"), ball(1.5, -6, -1.8, 0, "#ffffff"), ...pm.map((s) => box(1, 4, 1.8, -6.6, -4, s * 1.3, "#ffffff", s * 0.3))] }),
+  // What each job holds on the title screen.
+  wrench: () => ({ s: [box(13, 2, 2.4, 7, 0, 0, "#b9c5cc"), ...pm.map((s) => box(5, 2.2, 1.8, 15, 0, s * 2.2, "#b9c5cc", 0, s * -0.25)), box(3, 2.2, 5, 12.6, 0, 0, "#b9c5cc")], m: [box(6, 2.6, 3, 2, 0, 0, red)] }),
+  basket: () => ({ m: [cyl(6.4, 5, 6, 0, 0, 0, "#b07a45", 14), ring(6.4, 0.8, 0, 3, 0, "#8d6038"), ...spin(5, (a) => ball(2.4, Math.cos(a) * 3.2, 3.6, Math.sin(a) * 3.2, "#ff4b2e")), ball(2.5, 0, 5.2, 0, "#ff5a3c"), ...spin(3, (a) => ball(1.3, Math.cos(a) * 1.6, 7.4, Math.sin(a) * 1.6, "#7ecb4c", 1.2, 0.4, 0.8))] }),
+  pad: () => ({ m: [cyl(21, 22, 4, 0, -2, 0, "#a39c8c", 40), ...spin(24, (a, k) => box(3, 0.5, 5, Math.cos(a) * 18.4, 0.1, Math.sin(a) * 18.4, k % 2 ? "#2a2722" : "#e9b824", 0, -a))] }),
   leg: () => ({ m: [box(4.6, 9, 4.8, 0, -4, 0, "#39434e"), box(7.4, 3.6, 5.4, 1.2, -8.6, 0, "#241c16")] }),
   arm: () => ({ m: [box(9.5, 4, 4, 4, 0, 0, "#ffffff"), ball(2.5, 9.6, 0, 0, "#3b2f26")] }),
   rifle: () => ({ s: [box(16, 2.6, 2.4, 9, 0, 0, dark), cyl(0.9, 0.9, 9, 20, 0.4, 0, black, 7, 0, 0, H)], m: [box(8, 3.4, 2.4, -1, -0.8, 0, wood)] }),

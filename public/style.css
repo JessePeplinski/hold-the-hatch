@@ -22,9 +22,10 @@ input { font: 700 18px/1 "Barlow Semi Condensed", system-ui, sans-serif; color: 
 input::placeholder { color: #8a8576; }
 
 .screen { position: fixed; inset: 0; overflow: auto; padding: max(20px, env(safe-area-inset-top)) 20px 24px; z-index: 5; }
-#home { display: grid; grid-template: ". f" 1fr "t f" auto "p f" auto ". f" 1fr / minmax(0, 1fr) minmax(320px, 430px); gap: 0 40px; max-width: 1180px; margin: auto; }
+#home { display: grid; grid-template: "t f" auto "p f" auto "s f" minmax(200px, 1fr) / minmax(0, 1fr) minmax(320px, 430px); gap: 0 40px; max-width: 1180px; margin: auto; }
 #home::before { content: ""; position: fixed; inset: 0; background: linear-gradient(90deg, rgba(20,23,31,.82), rgba(20,23,31,.3) 55%, rgba(20,23,31,.62)); z-index: -1; }
-#home h1 { grid-area: t; margin-bottom: 18px; }
+#home h1 { grid-area: t; margin-bottom: 14px; }
+#stage { grid-area: s; width: 100%; height: 100%; min-height: 0; max-width: 560px; touch-action: pan-y; cursor: grab; } #stage:active { cursor: grabbing; }
 .pitch { grid-area: p; font-size: clamp(18px, 2vw, 24px); max-width: 24ch; }
 #join { grid-area: f; }
 .card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
@@ -40,6 +41,19 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 .roles button span { grid-column: 1 / -1; font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--dim); }
 .roles button small { font-weight: 500; font-size: 13px; color: var(--dim); }
 .roles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
+.nameRow { display: grid; gap: 10px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: #10131a; border-radius: 8px; padding: 4px; gap: 4px; }
+.tabs button { background: none; color: var(--dim); padding: 9px; } .tabs button[aria-selected=true] { background: #2a303d; color: var(--paper); }
+/* Both panes share one cell, so the Host button stays put when you switch. */
+.panes { display: grid; } .panes > div { grid-area: 1 / 1; display: grid; gap: 8px; align-content: start; min-width: 0; } .panes > .off { visibility: hidden; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tiles button { display: grid; justify-items: center; gap: 2px; padding: 8px 4px 9px; border: 2px solid transparent; } .tiles canvas { width: 48px; height: 48px; }
+.tiles button b { display: flex; align-items: center; gap: 6px; } .tiles button b::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
+.tiles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
+#perk { font-weight: 700; } #paneJob .note { font-size: 14px; }
+#lookRows { display: grid; gap: 6px; } .lookRow { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 8px; } .lookRow > span { color: var(--dim); }
+.stepper { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; text-align: center; background: #10131a; border-radius: 6px; font-weight: 700; } .stepper button { padding: 5px 0 8px; font-size: 22px; line-height: 1; }
+.swatches { display: flex; gap: 6px; } .swatches button { flex: 0 1 34px; height: 32px; padding: 0; background: var(--c); border: 3px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1px rgba(243,231,201,.28); } .swatches button[aria-pressed=true] { border-color: var(--paper); }
 .or { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
 #code { text-transform: uppercase; }
 #err { color: #ff9a8c; font-weight: 700; } #err:empty { display: none; }
@@ -130,13 +144,17 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (max-width: 1280px) { #feed { bottom: 190px; } }
 @media (max-width: 1140px) { #build { max-width: calc(100vw - 230px); left: auto; right: 12px; transform: none; justify-content: flex-end; } #build button { width: 58px; font-size: 11px; } body:not(.touch) #gear { left: auto; right: 12px; transform: none; } #guns > *, #gear > :not(#guns) { width: 56px; font-size: 11px; } }
 @media (max-width: 760px) {
-  #home { grid-template: "t" "p" "f" / minmax(0, 1fr); align-content: start; gap: 12px; } #home h1 { margin-bottom: 0; } .pitch { max-width: none; }
+  #home { grid-template: "t" "s" "f" / minmax(0, 1fr); align-content: start; gap: 10px; } #home h1 { margin-bottom: 0; } #home .pitch { display: none; }
+  #home h1 { font-size: min(46px, 12vw); } #home h1 br { display: none; } .nameRow { grid-template-columns: auto 1fr; align-items: center; }
+  #stage { height: clamp(140px, 25vh, 230px); justify-self: center; } #home .card { padding: 14px; } .tiles canvas { width: 38px; height: 38px; } .tiles button { padding: 5px 4px 7px; } #paneJob .note { display: none; } .panes > .off { display: none; }
   .invite, .cols { grid-template-columns: 1fr; gap: 14px; }
 }
 /* Short screens (phones held sideways): everything needed to join fits without scrolling. */
 @media (max-height: 480px) {
   #home h1 { font-size: 58px; } .pitch { font-size: 17px; } .screen { padding: 10px 14px; } .card { padding: 12px; gap: 7px; }
-  #join .roles { grid-template-columns: repeat(3, 1fr); } #join .roles span, #join legend span { display: none; } #join legend { padding: 0; }
+  #home h1 { margin-bottom: 0; } #home .pitch, #paneJob p { display: none; } .panes > .off { display: none; } .tabs button { padding: 5px; }
+  .nameRow { grid-template-columns: auto 1fr; align-items: center; } #shuffle { padding: 6px; }
+  .tiles button { padding: 5px 4px; } .tiles canvas { display: none; } #lookRows { gap: 4px; } .stepper button { padding: 1px 0 4px; } .swatches button { height: 26px; }
   #invited { font-size: 16px; } .link { padding: 2px; } input { padding: 8px 10px; }
 }
 /* Phones: the map and sticks need the room, so panels shrink to the edges. */

@@ -1,8 +1,8 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
-import { Renderer, icon } from "./render.js";
+import { Renderer, Stage, icon } from "./render.js";
 import { play, wake, setMuted, isMuted, setMood } from "./audio.js";
 
 // Where the game is served from: "/" on its own domain, "/hold-the-hatch/" on games.peptech.dev.
@@ -25,6 +25,9 @@ let V = new View(); // what is on screen: the live game, or the title-screen dem
 let crew = new Map();
 let room = null, ws = null, code = null, screen = "home";
 let role = ROLES[store.get("hatch-role")] ? store.get("hatch-role") : ROLE_IDS[Math.floor(Math.random() * ROLE_IDS.length)];
+let look = null;
+try { look = cleanLook(JSON.parse(store.get("hatch-look"))); } catch {}
+if (!look) { look = randomLook(); store.set("hatch-look", JSON.stringify(look)); }
 let token = null;
 try { token = sessionStorage.getItem("hatch-token"); } catch {}
 if (!token) { token = crypto.randomUUID(); try { sessionStorage.setItem("hatch-token", token); } catch {} }
@@ -82,7 +85,7 @@ function open() {
   clearTimeout(retryTimer);
   const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}api/room/${code}`);
   ws = sock;
-  sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role])); };
+  sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role, look])); };
   sock.onmessage = (e) => { if (ws === sock) receive(JSON.parse(e.data)); };
   sock.onclose = () => {
     if (ws !== sock || dead) return;
@@ -175,9 +178,52 @@ function roleButtons(box) {
     return b;
   }));
 }
-function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); }
-for (const id of ["homeRoles", "lobbyRoles", "playRoles"]) roleButtons($(id));
-markRoles();
+function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); }
+for (const id of ["lobbyRoles", "playRoles"]) roleButtons($(id));
+
+// ---------- your survivor, on the title screen ----------
+let stage = null;
+try { stage = new Stage($("stage"), calm); } catch { show("stage", false); } // the game itself still runs without it
+const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band" };
+$("homeRoles").append(...ROLE_IDS.map((id) => {
+  const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
+  const b = el("button", { type: "button" }, cv, el("b", { textContent: ROLES[id].name }));
+  b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
+  b.onclick = () => { wake(); play("ui"); role = id; store.set("hatch-role", id); markRoles(); stage?.face(false); stage?.hop(); };
+  return b;
+}));
+function tab(name, focus) {
+  for (const [t, p] of [["tabJob", "paneJob"], ["tabLook", "paneLook"]]) { const on = t === name; $(t).setAttribute("aria-selected", on); $(t).tabIndex = on ? 0 : -1; $(p).classList.toggle("off", !on); if (on && focus) $(t).focus(); }
+}
+for (const [t, other] of [["tabJob", "tabLook"], ["tabLook", "tabJob"]]) {
+  $(t).onclick = () => { wake(); play("ui"); tab(t); stage?.face(false); };
+  $(t).onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); tab(other, true); } };
+}
+function wear(next, k) {
+  wake(); play("ui"); look = next; store.set("hatch-look", JSON.stringify(look)); markLook();
+  if (k === "pack") stage?.face(true); else { stage?.face(false); k ? stage?.wave() : stage?.hop(); }
+}
+const LOOK_NAME = { hat: "Hat", face: "Face", pack: "Pack", color: "Color", skin: "Skin", hair: "Hair" };
+$("lookRows").append(...LOOK_KEYS.map((k, i) => {
+  const set = (n) => wear(look.with(i, (n + LOOK[k].length) % LOOK[k].length), k);
+  const row = el("div", { className: "lookRow" }, el("span", { textContent: LOOK_NAME[k] }));
+  row.setAttribute("role", "group"); row.setAttribute("aria-label", LOOK_NAME[k]); row.dataset.look = k;
+  if (LOOK[k][0][0][0] === "#") row.append(el("div", { className: "swatches" }, ...LOOK[k].map(([c, name], n) => { const b = el("button", { type: "button", title: name, ariaLabel: name, onclick: () => set(n) }); b.style.setProperty("--c", c); return b; })));
+  else {
+    const out = el("output", {});
+    row.append(el("div", { className: "stepper" }, el("button", { type: "button", textContent: "‹", ariaLabel: `Previous ${LOOK_NAME[k].toLowerCase()}`, onclick: () => set(look[i] - 1) }), out, el("button", { type: "button", textContent: "›", ariaLabel: `Next ${LOOK_NAME[k].toLowerCase()}`, onclick: () => set(look[i] + 1) })));
+  }
+  return row;
+}));
+function markLook() {
+  LOOK_KEYS.forEach((k, i) => {
+    const row = $("lookRows").children[i], out = row.querySelector("output");
+    if (out) out.textContent = LOOK[k][look[i]][1];
+    else row.querySelectorAll("button").forEach((b, n) => b.setAttribute("aria-pressed", n === look[i]));
+  });
+}
+$("shuffle").onclick = () => wear(randomLook());
+tab("tabJob"); markLook(); markRoles();
 const inviteUrl = () => `${location.origin}${BASE}${code}`;
 function crewItems(kick) {
   const list = room.crew.map((c) => {
@@ -698,6 +744,7 @@ function loop(now) {
   }
   R.guns = V.rack; if (!m) R.beckon = false;
   R.frame(V, m, ui, now, dt);
+  if (screen === "home") stage?.frame(role, look, now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
 window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, V, R }); // read by the browser tests

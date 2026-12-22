@@ -6,13 +6,14 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, CALLOUTS, JUMP, GUNS, WEAPONS } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS } from "../defs.js";
 import { model, hash } from "./models.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const TOP = { wall: 22, steel: 26, tower: 46 }; // how high you stand on each thing
-const SKIN = ["#f0c49a", "#d9a06f", "#a86f45", "#7a4c30", "#f6d3b3"];
+const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
+const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band" };
 const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y / T) * W + Math.floor(x / T)]); return !s || s.done < 1 ? 0 : TOP[s.k] || (BUILD[s.k].solid === 2 && s.k !== "main" ? 22 : 0); };
 
 // Matrices are reused every frame, so nothing is thrown away while playing.
@@ -582,19 +583,31 @@ export class Renderer {
     p.floor = p.floor === undefined ? floor : p.floor + (floor - p.floor) * 0.28;
     return (p.lift = p.floor + hop);
   }
+  // Everything but the limbs: job shirt, then whatever this survivor picked to wear.
+  dress(b, p, lamp = 1) {
+    const w = {}; LOOK_KEYS.forEach((k, i) => (w[k] = LOOK[k][p.look[i]][0]));
+    const head = M(b, 0.8, 11.2, 0), [plain, dyed] = PACKS[w.pack];
+    this.put("torso", b, ROLES[p.role].color); this.put("belt", b);
+    if (plain) this.put(plain, b);
+    this.put(dyed, b, w.color);
+    this.put("head", head, w.skin);
+    if (w.hat === "hair") this.put("hair", head, w.hair);
+    else { this.put(w.hat, M(b, 0.8, 12.2, 0), w.color, WHITE, lamp); this.put("fringe", head, w.hair); }
+    if (w.face !== "plain") this.put(w.face, head, w.face === "beard" ? w.hair : w.face === "bandana" ? w.color : WHITE);
+  }
   player(p, mine, v, dt) {
-    const now = this.now, tint = ROLES[p.role].color, x = p.rx, y = p.ry, h = this.height(p, v), n = [...p.id].reduce((a, c) => a + c.charCodeAt(0), 0), skin = SKIN[n % 5];
+    const now = this.now, tint = ROLES[p.role].color, x = p.rx, y = p.ry, h = this.height(p, v);
     this.hot = now - (p.flash || 0) < 110 ? 2.4 : 1;
     if (p.down) {
       const b = M(null, x, 6, y, -p.aim, 0, 1.45);
-      this.put("torso", b, tint); this.put("pack", b); this.put("head", M(b, 0.6, 11, 0), skin); this.put("helmet", M(b, 0.6, 12, 0), tint, WHITE, 0.3);
+      this.dress(b, p, 0.3);
       for (const s of [-1, 1]) { this.put("leg", M(b, 0, -6, s * 3.6, 0, 0, s * 0.3)); this.put("arm", M(b, 0, 3, s * 7, -s * 1.1, 0, 0.6), tint); }
       this.flat("ring", x, y, 1.5, 22 + Math.sin(now / 160) * 3, "#ff4a36", 1); this.light(x, y, 30, 95, "#ff5a4a", 0.9); this.hot = 1; return;
     }
     const run = Math.min(1, p.moving / 60), step = Math.sin(p.walk * 1.7) * run, air = h - p.floor > 2, bob = air ? 0 : Math.abs(Math.cos(p.walk * 1.7)) * run * 1.8, a = p.aim;
     const b = M(null, x, h + 18.5 + bob, y, -a, 0, -0.08 * run, 1.2);
     if (p.away) { this.ghosting = true; this.wash = "#cfd3d8"; }
-    this.put("torso", b, tint); this.put("pack", b); this.put("head", M(b, 0.8, 11.2, 0), skin); this.put("helmet", M(b, 0.8, 12.2, 0), tint);
+    this.dress(b, p);
     for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.7 * s : step * s * 0.75));
     // The other gun hangs across their back, where everybody can see it.
     const spare = p.own?.find((k) => k !== p.gun && k !== "fists");
@@ -694,6 +707,8 @@ export class Renderer {
     for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "rack" ? 25 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "rack" ? 21 : k === "mine" ? 2 : 12);
     for (const k of GUNS) shoot(k, () => this.put(k, M(null, -10, 0, 0, 0.35, 0, 0, 1.15)), 14.5, 0);
     shoot("nade", () => this.put("nade", M(null, 0, -1, 0, 0, 0, 0.2)), 5.5, 0); shoot("band", () => this.put("band", M(null, 0, -4, 0, 0.4)), 11, 0);
+    for (const k of ["hammer", "pick", "wrench"]) shoot(k, () => this.put(k, M(null, -6, -5, 0, 0.5, 0, 0.75)), 9.5, 0);
+    shoot("basket", () => this.put("basket", M(null, 0, 0, 0)), 9, 1);
     shoot("meat", () => { this.put("chunk", M(null, 0, 0, 0, 0.5, 0, 0.1, 15, 8, 11), "#c9433a"); this.put("chunk", M(null, 0, 4.4, 0, 0.5, 0, 0.1, 13, 1.4, 9), "#f0b8a0"); this.put("chunk", M(null, -9, 0, 4.4, 0.5, 0, 0.1, 9, 3, 3), "#f5edd8"); }, 9, 0);
     for (const b of this.batches.values()) b.mesh?.dispose();
     this.batches = keep.batches; this.scene = keep.scene;
@@ -771,6 +786,59 @@ export class Renderer {
     for (const p of v.players.values()) if (p.l === L) { c.fillStyle = ROLES[p.role].color; c.beginPath(); c.arc((p.rx / T) * s, (p.ry / T) * s, p === me ? 4 : 2.8, 0, TAU); c.fill(); if (p === me) { c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke(); } }
   }
 }
+
+// The survivor on the title screen, on a small see-through canvas of their own.
+export class Stage {
+  constructor(el, calm) {
+    this.el = el; this.calm = calm; this.batches = new Map(); this.yaw = this.turn = 0; this.hopAt = this.waveAt = -9e9;
+    const gl = (this.gl = new THREE.WebGLRenderer({ canvas: el, antialias: true, alpha: true }));
+    gl.toneMapping = THREE.NeutralToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap;
+    const sc = (this.scene = new THREE.Scene()), room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(gl);
+    sc.environment = pmrem.fromScene(room, 0.04).texture; sc.environmentIntensity = 0.45; room.dispose(); pmrem.dispose();
+    const sun = new THREE.DirectionalLight("#ffe9c8", 3), rim = new THREE.DirectionalLight("#8fb4ff", 1.6);
+    sun.position.set(-50, 110, 90); rim.position.set(60, 50, -90); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.5; sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 20, far: 300 });
+    sc.add(sun, rim, new THREE.HemisphereLight("#fff", "#765", 1.1));
+    this.cam = new THREE.PerspectiveCamera(22, 1, 20, 600);
+    this.mats = { m: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }), s: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 }), g: new THREE.MeshBasicMaterial({ vertexColors: true }) };
+    // Drag sideways to spin. Vertical swipes still scroll the page on phones.
+    el.onpointerdown = (e) => { this.drag = e.clientX; el.setPointerCapture(e.pointerId); };
+    el.onpointermove = (e) => { if (this.drag === undefined) return; this.turn += (e.clientX - this.drag) * 0.012; this.yaw = this.turn; this.drag = e.clientX; };
+    el.onpointerup = el.onpointercancel = () => (this.drag = undefined);
+  }
+  // Turn the short way round to show the front or the back.
+  face(back) { const to = back ? Math.PI - 0.5 : 0; this.turn = this.yaw + Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)); }
+  hop() { this.hopAt = performance.now(); }
+  wave() { this.waveAt = performance.now(); }
+  frame(role, look, now, dt) {
+    const w = this.el.clientWidth, h = this.el.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    if (!w || !h) return;
+    if (w !== this.w || h !== this.h || dpr !== this.dpr) {
+      Object.assign(this, { w, h, dpr }); this.gl.setPixelRatio(dpr); this.gl.setSize(w, h, false);
+      const tan = Math.tan((22 * Math.PI) / 360), d = Math.max(34 / tan, 27 / tan / (w / h));
+      this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.cam.position.set(0, 24 + d * 0.27, d * 0.963); this.cam.lookAt(0, 21, 0);
+    }
+    this.yaw += (this.turn - this.yaw) * (this.calm ? 1 : Math.min(1, dt * 8));
+    used = 0;
+    const t = this.calm ? 0 : now / 1000, up = (now - this.hopAt) / 380, wv = (now - this.waveAt) / 1100;
+    const air = up < 1 && !this.calm ? 34 * up * (1 - up) : 0, waving = wv < 1 && !this.calm ? Math.sin(wv * Math.PI) : 0;
+    // Models face +x and the camera looks from +z, so a quarter turn faces it.
+    const base = M(null, 0, 0, 0, -Math.PI / 2 + 0.35 + this.yaw + Math.sin(t * 0.7) * 0.1), tint = ROLES[role].color, b = M(base, 0, 19 + air + Math.sin(t * 2.2) * 0.25, 0, 0, 0, 0, 1.2);
+    this.put("pad", base); this.dress(b, { role, look });
+    for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.35 * s : 0));
+    const held = HELD[role], both = role === "gunner" || role === "farmer" || role === "medic";
+    if (both && !waving) { this.put("arm", M(b, 1, 1.6, 7, 0.42), tint); this.put("arm", M(b, 1, 1.6, -7, role === "gunner" ? -0.72 : -0.42), tint); }
+    else { this.put("arm", M(b, 1, 1.6, 7, 0.1), tint); this.put("arm", M(b, 0, 2.4, -7.6, -0.25 - waving * 0.9, 0, -1.15 + waving * (2.2 + Math.sin(now / 85) * 0.3)), tint); }
+    if (role === "gunner") this.put(held, M(b, 7, 1, 2.4, 0.02));
+    else if (role === "farmer") this.put(held, M(b, 13, 1.5, 0));
+    else if (role === "medic") this.put(held, M(b, 12.5, -2.5, 0, 0, 0, 0, 0.8));
+    else this.put(held, M(M(b, 10.8, 0.5, 8, 0, 0.85), 0, 0, 0, 0, 0, 1.35)); // leaning out, clear of the face
+    for (const q of this.batches.values()) q.end();
+    this.gl.render(this.scene, this.cam);
+  }
+}
+Stage.prototype.put = Renderer.prototype.put;
+Stage.prototype.dress = Renderer.prototype.dress;
 
 // Flat icons for the few things that are not models.
 export function icon(c, k, x, y, s = 1, color = "#f7c12d") {

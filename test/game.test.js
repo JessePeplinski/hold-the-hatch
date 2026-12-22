@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, BOTS, FINDS } from "../src/defs.js";
+import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, BOTS, FINDS, cleanLook, lookFor } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
@@ -381,4 +381,14 @@ test("every boss attacks, can be beaten and pays the crew", () => {
     assert.ok(![...g.robots.values()].some((o) => o === e || o.of === e), k + " leaves nothing behind"); assert.equal(p.own.size, own + 1); assert.equal(p.max, max + 10);
     assert.ok(BOTS[k].name);
   }
+});
+
+test("everybody sees the look you picked, and nonsense gets a valid one", () => {
+  const r = new Room("TEST", 1, () => 0), hi = (n, look) => { const c = conn(); r.open(c); r.message(c, JSON.stringify(["hi", "token-000" + n, "P" + n, "medic", look])); return c; };
+  const mine = [5, 1, 3, 7, 5, 0], a = hi(1, mine), b = hi(2, [99, -1, "x"]), c = hi(3);
+  const seen = (from, who) => from.last("room").crew.find((x) => x.id === who.last("room").you).look;
+  assert.deepEqual(seen(b, a), mine); for (const x of [b, c]) assert.ok(cleanLook(seen(a, x)));
+  r.message(a, '["start"]'); r.close(a); const a2 = hi(1, [0, 0, 0, 0, 0, 0]); assert.deepEqual(seen(b, a2), [0, 0, 0, 0, 0, 0], "coming back with a new look updates it");
+  assert.equal(cleanLook([0, 0, 0, 0, 0, 6]), null); assert.equal(cleanLook([0.5, 0, 0, 0, 0, 0]), null);
+  assert.deepEqual(lookFor("Rusty"), lookFor("Rusty")); assert.ok(new Set(["Rusty", "Dot", "Gizmo", "Hank", "Olive"].map((n) => lookFor(n).join())).size === 5);
 });

@@ -28,6 +28,30 @@ export const ROLES = {
 };
 export const ROLE_IDS = Object.keys(ROLES);
 
+// How a survivor looks. Purely cosmetic: the job owns the shirt colour, so a medic always reads as a medic.
+// A look travels as one index per row, in this order. Only ever add to the end of a list, or saved looks change.
+export const LOOK = {
+  hat: [["helmet", "Miner helmet"], ["beanie", "Beanie"], ["cap", "Ball cap"], ["cowboy", "Cowboy hat"], ["weld", "Welding mask"], ["pot", "Cooking pot"], ["hair", "No hat"]],
+  face: [["plain", "Plain"], ["beard", "Beard"], ["glasses", "Glasses"], ["bandana", "Bandana"]],
+  pack: [["bedroll", "Bedroll"], ["toolbox", "Toolbox"], ["tank", "Propane tank"], ["teddy", "Teddy bear"]],
+  color: [["#e5483a", "Red"], ["#f2913a", "Orange"], ["#f7c12d", "Yellow"], ["#6fae45", "Green"], ["#3fb2b0", "Teal"], ["#4a7fd6", "Blue"], ["#d86aa8", "Pink"], ["#ece5d3", "White"]],
+  skin: [["#f6d3b3", "Lightest"], ["#f0c49a", "Light"], ["#d9a06f", "Medium"], ["#a86f45", "Tan"], ["#7a4c30", "Dark"], ["#54331f", "Darkest"]],
+  hair: [["#241b17", "Black"], ["#5b3820", "Brown"], ["#a8502a", "Red"], ["#dfb35c", "Blond"], ["#b9b6b0", "Gray"], ["#5a78d8", "Blue"]],
+};
+export const LOOK_KEYS = Object.keys(LOOK);
+export const cleanLook = (v) => (Array.isArray(v) && v.length === LOOK_KEYS.length && v.every((n, i) => Number.isInteger(n) && n >= 0 && n < LOOK[LOOK_KEYS[i]].length) ? v : null);
+export const randomLook = (rand = Math.random) => LOOK_KEYS.map((k) => Math.floor(rand() * LOOK[k].length));
+// The same name always gets the same look, so helper bots keep theirs without sending it.
+const looks = new Map();
+export function lookFor(name) {
+  if (!looks.has(name)) {
+    let h = 2166136261;
+    for (const c of name) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+    looks.set(name, randomLook(() => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }));
+  }
+  return looks.get(name);
+}
+
 // solid: 2 blocks everyone, 1 blocks robots only, 0 blocks nobody
 // on: 0 surface, 1 underground, 2 either, 3 occupies both layers at once
 export const BUILD = {

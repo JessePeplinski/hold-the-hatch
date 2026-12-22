@@ -23,13 +23,20 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
 <canvas id="view" aria-label="Game view"></canvas><canvas id="over" aria-hidden="true"></canvas>
 
 <main id="home" class="screen">
-  <h1>Hold<br>the Hatch</h1>
+  <h1>Hold <br>the Hatch</h1>
   <p class="pitch">You get two minutes to dig, farm, wire and wall. Then the robots come.</p>
+  <canvas id="stage" role="img" aria-label="Your survivor. Drag to turn them around."></canvas>
   <form id="join" class="card" autocomplete="off">
     <p id="invited" hidden></p>
-    <label for="name">Your name</label>
-    <input id="name" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false">
-    <fieldset><legend>Pick a job <span>This is what you're best at. Everyone starts on the surface, and you can do any job.</span></legend><div class="roles" id="homeRoles"></div></fieldset>
+    <div class="nameRow"><label for="name">Your name</label><input id="name" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false"></div>
+    <div class="tabs" role="tablist" aria-label="Your survivor">
+      <button type="button" role="tab" id="tabJob" aria-controls="paneJob">Job</button>
+      <button type="button" role="tab" id="tabLook" aria-controls="paneLook">Look</button>
+    </div>
+    <div class="panes">
+      <div role="tabpanel" id="paneJob" aria-labelledby="tabJob"><div class="tiles" id="homeRoles"></div><p id="perk" aria-live="polite"></p><p class="note">Your job is what you're best at. Everyone can do everything.</p></div>
+      <div role="tabpanel" id="paneLook" aria-labelledby="tabLook"><div id="lookRows"></div><button type="button" id="shuffle">Randomize</button></div>
+    </div>
     <button type="submit" id="enter" class="go">Host a shelter</button>
     <div class="or" id="codeRow"><label for="code">Got a code?</label><input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" id="joinCode">Join</button></div>
     <button type="button" id="ownRoom" class="link" hidden>Host my own shelter instead</button>
