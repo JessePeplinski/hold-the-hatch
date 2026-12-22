@@ -1,0 +1,160 @@
+// Every model in the game, built from code. Models face +x, y is up, one tile is 32 units.
+// A model has up to three meshes: m (matte), s (shiny metal) and g (glowing, feeds the bloom).
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+const PI = Math.PI, H = PI / 2;
+export const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), col = new THREE.Color();
+function fin(g, x, y, z, color, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  if (g.index) g = g.toNonIndexed();
+  for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal") g.deleteAttribute(k);
+  g.applyMatrix4(m4.compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
+  col.set(color);
+  const n = g.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b; }
+  g.setAttribute("color", new THREE.BufferAttribute(a, 3));
+  g.morphAttributes = {}; g.clearGroups();
+  return g;
+}
+const box = (w, h, d, x, y, z, c, rx, ry, rz) => fin(Math.min(w, h, d) > 2.4 ? new RoundedBoxGeometry(w, h, d, 1, Math.min(1.6, Math.min(w, h, d) * 0.2)) : new THREE.BoxGeometry(w, h, d), x, y, z, c, rx, ry, rz);
+const cyl = (r0, r1, h, x, y, z, c, seg = 14, rx, ry, rz) => fin(new THREE.CylinderGeometry(r0, r1, h, seg), x, y, z, c, rx, ry, rz);
+const ball = (r, x, y, z, c, sx, sy, sz) => fin(new THREE.SphereGeometry(r, 16, 11), x, y, z, c, 0, 0, 0, sx, sy, sz);
+const ring = (r, t, x, y, z, c, rx = H, ry, rz) => fin(new THREE.TorusGeometry(r, t, 7, 22), x, y, z, c, rx, ry, rz);
+const gem = (r, x, y, z, c, sy = 1, ry = 0) => fin(new THREE.IcosahedronGeometry(r, 0), x, y, z, c, 0.4, ry, 0.2, 1, sy, 1);
+// A lumpy version of any geometry, for rock and dirt.
+function lumpy(g, amt, seed) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = Math.round(x * 7) * 31 + Math.round(y * 7) * 17 + Math.round(z * 7) * 101 + seed;
+    p.setXYZ(i, x + (hash(k, 1) - 0.4) * amt * Math.sign(x || 1), y + (hash(k, 2) - 0.5) * amt * (y > 0 ? 1.3 : 0), z + (hash(k, 3) - 0.4) * amt * Math.sign(z || 1));
+  }
+  g = g.toNonIndexed(); g.computeVertexNormals();
+  return g;
+}
+const each = (list, f) => list.flatMap(f);
+const pm = [-1, 1], four = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+const spin = (n, f) => Array.from({ length: n }, (_, k) => f((k / n) * PI * 2, k)).flat();
+
+const steel = "#8d9da7", dark = "#3a444c", black = "#22272c", wood = "#b07a45", wood2 = "#7b5330", yellow = "#f2b91f", cream = "#efe6cf", red = "#e5483a", copper = "#d0823f";
+const stripes = (w, y, z, d, h) => Array.from({ length: Math.round(w / 6) }, (_, k) => box(5.8, h, d, -w / 2 + 3 + k * 6, y, z, k % 2 ? "#2a2722" : yellow));
+
+export const MODELS = {
+  // ---------- buildings ----------
+  wall: () => ({ m: [box(31.5, 19, 31.5, 0, 9.5, 0, wood2), ...[-12, -4, 4, 12].map((x, k) => box(7.3, 4, 32, x, 20.5 + (k % 2) * 0.8, 0, k % 2 ? "#a56f3c" : "#bd8650")), ...pm.map((s) => box(32.4, 3.5, 2.5, 0, 13, s * 15.6, "#8d6038")), ...pm.map((s) => box(2.5, 3.5, 32.4, s * 15.6, 6, 0, "#8d6038"))], s: four.map(([a, b]) => ball(1.5, a * 12, 23, b * 12, "#cfd6da")) }),
+  steel: () => ({ s: [box(32, 24, 32, 0, 12, 0, "#6d7d88"), box(26, 3, 26, 0, 25, 0, "#a3b3bd"), ...four.map(([a, b]) => ball(1.9, a * 13.5, 24.5, b * 13.5, "#dbe4e8"))], m: [...pm.map((s) => box(32.6, 4, 1.5, 0, 18, s * 15.8, yellow)), ...pm.map((s) => box(1.5, 4, 32.6, s * 15.8, 18, 0, yellow))] }),
+  gate: () => ({ s: [...pm.map((s) => box(6, 27, 13, s * 13, 13.5, 0, steel)), box(32, 5, 8, 0, 27, 0, dark)], m: [...stripes(24, 27, 0, 9, 5.6), box(20, 1, 26, 0, 0.7, 0, "#4a545b")], g: [...pm.map((s) => ball(1.8, s * 13, 28.5, 5, "#9dff6a")), box(19, 0.6, 1.4, 0, 1.4, 0, "#7bdc4e")] }),
+  tower: () => ({ m: [...four.map(([a, b]) => box(4.5, 46, 4.5, a * 13.5, 22, b * 13.5, wood2, b * 0.05, 0, -a * 0.05)), ...pm.flatMap((s) => [box(34, 2.6, 2.4, 0, 20, s * 14, wood, 0, 0, 0.7), box(34, 2.6, 2.4, 0, 20, s * 14, wood, 0, 0, -0.7)]), box(42, 3.5, 42, 0, 44, 0, wood2), ...[-16, -8, 0, 8, 16].map((z, k) => box(42, 1.6, 7.4, 0, 46, z, k % 2 ? "#a56f3c" : "#bd8650")), ...pm.map((s) => box(42, 7, 2.6, 0, 50, s * 20, "#6f7f68")), ...pm.map((s) => box(2.6, 7, 42, s * 20, 50, 0, "#6f7f68"))], g: four.map(([a, b]) => ball(1.8, a * 20, 55, b * 20, "#ffd98a")) }),
+  rig: () => ({ s: [...four.map(([a, b]) => box(2.6, 27, 2.6, a * 17, 60, b * 17, dark)), box(37, 2.6, 6, 0, 73, 0, steel), box(6, 2.6, 37, 0, 73, 0, steel), cyl(12, 13, 3, 0, 74, 0, dark)] }),
+  turret: () => ({ s: [cyl(13, 15, 6, 0, 3, 0, dark, 8), cyl(8, 10, 7, 0, 9, 0, steel), ...spin(4, (a) => ball(1.5, Math.cos(a) * 12, 6.5, Math.sin(a) * 12, "#cfd8dd"))] }),
+  gun: () => ({ s: [box(17, 11, 15, -1, 0, 0, "#4aa9cf"), ...pm.map((z) => cyl(2, 2.3, 21, 15, 0.5, z * 4, black, 10, 0, 0, H)), ...pm.map((z) => cyl(3, 3, 4, 25, 0.5, z * 4, steel, 10, 0, 0, H)), box(8, 8, 5, -4, 0, -10, dark), box(8, 8, 5, -4, 0, 10, dark)], g: [box(2, 2.5, 8, 7.8, 3.6, 0, "#7fe9ff")] }),
+  tesla: () => ({ s: [cyl(12, 15, 6, 0, 3, 0, dark, 8), cyl(4, 6, 26, 0, 17, 0, black), ...[8, 13, 18, 23].map((y, k) => ring(9.5 - k * 1.3, 2, 0, y, 0, copper)), ...spin(3, (a) => box(2, 14, 2, Math.cos(a) * 10, 11, Math.sin(a) * 10, steel))], g: [ball(6.5, 0, 34, 0, "#9fefff")] }),
+  mine: () => ({ s: [cyl(8, 10.5, 4, 0, 2, 0, "#77764f"), ...spin(6, (a) => box(3, 2, 2, Math.cos(a) * 9.5, 2.6, Math.sin(a) * 9.5, black, 0, -a))], g: [ball(2.7, 0, 4.4, 0, "#ff4a36", 1, 0.8, 1)] }),
+  garden: () => ({ m: [...pm.map((s) => box(31, 8, 3.4, 0, 4, s * 14, "#8d6038")), ...pm.map((s) => box(3.4, 8, 26, s * 14, 4, 0, "#7b5330")), box(26, 5, 26, 0, 2.7, 0, "#3a261a"), ...[-7, 0, 7].map((z) => cyl(2, 2, 25, 0, 5, z, "#4b3222", 7, 0, 0, H))] }),
+  plant: () => ({ m: [cyl(0.7, 1, 13, 0, 6.5, 0, "#5b9a3a", 6), ...spin(5, (a, k) => fin(new THREE.SphereGeometry(4, 8, 6), Math.cos(a) * 4, 4 + k * 2, Math.sin(a) * 4, k % 2 ? "#7ecb4c" : "#94dd5e", 0, -a, 0.5, 1.1, 0.3, 0.65))] }),
+  tomato: () => ({ m: [...spin(3, (a, k) => ball(2.6, Math.cos(a) * 3.4, 8 + k * 2, Math.sin(a) * 3.4, "#ff4b2e"))] }),
+  gen: () => ({ m: [box(28, 15, 22, 0, 9, 0, "#e0a326"), box(30, 3, 24, 0, 2, 0, black), ...[-3, 0, 3].map((y) => box(1.4, 1.5, 15, 14.3, 10 + y, 0, "#5c3f0e"))], s: [cyl(8.5, 8.5, 5, -4, 18, 0, dark), cyl(2, 2, 13, 10, 20, -6, steel, 10), cyl(2.8, 2.8, 3, 10, 27, -6, black, 10)] }),
+  fan: () => ({ s: [...spin(4, (a) => box(8, 1, 2.6, Math.cos(a) * 3.8, 0, Math.sin(a) * 3.8, "#dfe5e8", 0.5, -a)), cyl(1.8, 1.8, 2, 0, 0, 0, black, 8)] }),
+  lamp: () => ({ g: [ball(2.2, 0, 0, 0, "#ffffff")] }),
+  stove: () => ({ m: [...spin(9, (a, k) => gem(4.3, Math.cos(a) * 11.5, 2.6, Math.sin(a) * 11.5, k % 2 ? "#8c867c" : "#736d64", 0.85, a)), ...spin(3, (a) => cyl(1.8, 1.8, 16, 0, 3.4, 0, "#5a3c25", 7, 0, a, H)), ...pm.map((s) => box(2, 20, 2, s * 12, 10, 0, wood2)), cyl(0.9, 0.9, 28, 0, 20, 0, "#5a3c25", 6, 0, 0, H)], s: [fin(new THREE.SphereGeometry(6.4, 14, 8, 0, PI * 2, PI * 0.3, PI * 0.7), 0, 13.5, 0, black), ring(6, 0.9, 0, 16, 0, steel)], g: [ball(5, 0, 2.6, 0, "#ff7a2a", 1, 0.45, 1)] }),
+  medbay: () => ({ m: [box(28, 6, 21, 0, 5, 0, "#b9c3c4"), box(26, 3.4, 19, 0, 9, 0, "#f7f3e8"), box(6, 3, 14, -9, 11.4, 0, "#ffffff"), box(9, 0.8, 2.8, 5, 11, 0, red), box(2.8, 0.8, 9, 5, 11, 0, red)], s: [cyl(0.8, 0.8, 24, -13, 13, -9, steel, 6), ...four.map(([a, b]) => cyl(1.3, 1.3, 4, a * 11, 2, b * 8, dark, 8))], g: [ball(2.6, -13, 25, -9, "#8dffb0", 1, 1.4, 1)] }),
+  shop: () => ({ m: [box(29, 3.4, 20, 0, 14, 0, wood), ...four.map(([a, b]) => box(3, 13, 3, a * 12, 6.5, b * 8, wood2)), box(28, 13, 2, 0, 22, -9, "#5e7350"), box(9, 5, 6, 8, 18, 4, red)], s: [box(10, 3, 5, -6, 20, 1, dark), box(5, 4, 4, -6, 17.4, 1, dark), box(1.6, 8, 1.6, -9, 23, -7.5, steel), box(1.6, 8, 1.6, -3, 23, -7.5, steel), box(6, 2, 2, 4, 25, -7.5, steel)], g: [box(20, 1.2, 1.2, 0, 29.5, -8.5, "#ffd98a")] }),
+  ladder: () => ({ s: [ring(13.5, 2.6, 0, 2, 0, steel), ...pm.map((s) => box(1.8, 16, 1.8, -10, 7, s * 5, yellow)), ...[4, 9, 14].map((y) => box(1.6, 1.4, 10, -10, y, 0, yellow))], m: [cyl(12.6, 12.6, 0.6, 0, 0.7, 0, "#0a0807", 22), ...spin(6, (a) => box(4, 2, 3, Math.cos(a) * 16, 1, Math.sin(a) * 16, yellow, 0, -a))] }),
+  breach: () => ({ m: [cyl(14, 14, 0.5, 0, 0.6, 0, "#050303", 20), ...spin(11, (a, k) => gem(3 + hash(k, 5) * 3.4, Math.cos(a) * 16, 2, Math.sin(a) * 16, k % 2 ? "#4a3424" : "#5f4430", 0.9, a))], g: [ring(12.5, 0.7, 0, 1, 0, "#ff4a36")] }),
+  bunker: () => ({
+    m: [cyl(51, 57, 16, 0, 8, 0, "#8a8474", 8, 0, PI / 8), cyl(45, 50, 8, 0, 20, 0, "#a8a18e", 8, 0, PI / 8), ...spin(8, (a, k) => (k % 2 ? [] : [box(15, 9, 4, Math.cos(a) * 51, 9, Math.sin(a) * 51, "#2b2a27", 0, H - a)])), ...spin(14, (a, k) => fin(new THREE.SphereGeometry(6, 9, 6), Math.cos(a + 0.2) * 55, 3.3, Math.sin(a + 0.2) * 55, k % 2 ? "#b8a67c" : "#a4926a", 0, -a, 0, 0.75, 0.62, 1.3)), ...spin(12, (a, k) => box(10, 1.4, 6, Math.cos(a) * 36, 24.4, Math.sin(a) * 36, k % 2 ? "#2a2722" : yellow, 0, -a))],
+    s: [cyl(30, 32, 7, 0, 27, 0, dark, 26), fin(new THREE.SphereGeometry(28, 26, 10, 0, PI * 2, 0, H), 0, 29, 0, yellow, 0, 0, 0, 1, 0.42, 1), ...spin(8, (a) => ball(2, Math.cos(a) * 27, 31.5, Math.sin(a) * 27, "#dbe4e8")), cyl(1.1, 1.6, 40, -36, 40, -26, steel, 8)],
+  }),
+  wheel: () => ({ s: [ring(12, 2, 0, 0, 0, "#39444b"), ...spin(3, (a) => box(13, 2.6, 2.6, Math.cos(a) * 6.5, 0, Math.sin(a) * 6.5, "#39444b", 0, -a)), cyl(3.5, 4, 6, 0, -1, 0, steel)] }),
+  dish: () => ({ s: [fin(new THREE.SphereGeometry(9, 16, 7, 0, PI * 2, 0, PI * 0.35), 2, -4, 0, cream, 0, 0, -1.1), box(7, 1, 1, 5, 2, 0, dark)], g: [ball(1.6, 9, 2.6, 0, "#ff5a4a")] }),
+  reactor: () => ({ s: [cyl(46, 52, 14, 0, 7, 0, "#4c5d66", 8, 0, PI / 8), cyl(33, 40, 10, 0, 18, 0, "#6c808a", 24), ring(26, 4, 0, 24, 0, dark), ...spin(8, (a) => cyl(3, 3, 22, Math.cos(a) * 44, 11, Math.sin(a) * 44, copper, 10)), cyl(20, 24, 6, 0, 52, 0, dark, 20), ...spin(4, (a) => box(3.5, 30, 3.5, Math.cos(a + 0.8) * 22, 37, Math.sin(a + 0.8) * 22, steel, 0, -a))], m: [...stripes(18, 3, 53, 3, 5)] }),
+  core: () => ({ g: [ball(13, 0, 0, 0, "#8dffe6")] }),
+  coil: () => ({ s: [...spin(3, (a) => fin(new THREE.TorusGeometry(22, 2.4, 8, 12, 1.3), 0, 0, 0, "#c6d2d8", H, 0, a))] }),
+  rubble: () => ({ m: Array.from({ length: 9 }, (_, k) => box(4 + hash(k, 1) * 10, 3, 3 + hash(k, 2) * 5, hash(k, 3) * 24 - 12, 1.6 + hash(k, 4) * 2.4, hash(k, 5) * 24 - 12, ["#5b4a3b", "#443a32", "#77675a"][k % 3], hash(k, 6) * 0.6, hash(k, 7) * 6, hash(k, 8) * 0.5)) }),
+  frame: () => ({ g: [...pm.map((s) => box(30, 0.7, 1.1, 0, 0.8, s * 15, "#ffffff")), ...pm.map((s) => box(1.1, 0.7, 30, s * 15, 0.8, 0, "#ffffff"))] }),
+  arrow: () => ({ g: [box(11, 0.8, 2.2, 18, 1.2, 0, "#ffffff"), box(7, 0.8, 2.2, 22, 1.2, 2.2, "#ffffff", 0, 0.75), box(7, 0.8, 2.2, 22, 1.2, -2.2, "#ffffff", 0, -0.75)] }),
+
+  // ---------- the land ----------
+  tree: () => ({ m: [cyl(2.4, 5, 30, 0, 14, 0, "#54412f", 7, 0.05, 0, 0.06), ...spin(6, (a, k) => cyl(0.6, 1.9, 17, Math.cos(a) * 6.5, 21 + (k % 3) * 5, Math.sin(a) * 6.5, "#604a36", 5, Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9)), ...spin(5, (a) => cyl(1, 2.4, 9, Math.cos(a) * 5, 1.4, Math.sin(a) * 5, "#463527", 5, Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2))] }),
+  boulder: () => ({ m: [fin(lumpy(new THREE.IcosahedronGeometry(16, 1), 3, 3), 0, 9, 0, "#847e74", 0, 0, 0, 1, 0.85, 0.95), fin(lumpy(new THREE.IcosahedronGeometry(7, 0), 2, 8), 12, 4, 9, "#6e685f")] }),
+  wreck: () => ({ m: [box(44, 9, 21, 0, 8, 0, "#ffffff"), box(20, 9, 18, -3, 16, 0, "#e8e8e8"), ...four.map(([a, b]) => cyl(4.6, 4.6, 4, a * 13, 4.6, b * 10, "#1c1a18", 12, H)), box(3, 3, 19, 22.5, 6, 0, "#6d6a66")], s: [box(20.6, 5.5, 14, -3, 16.6, 0, "#1d2a30"), box(14, 5.5, 18.6, -3, 16.6, 0, "#1d2a30")] }),
+  crate: () => ({ m: [box(26, 20, 24, 0, 10, 0, "#3f9a8c"), box(4, 20.8, 24.8, 0, 10, 0, cream), box(26.8, 4, 24.8, 0, 12, 0, cream)], g: [ball(2.4, 0, 22, 0, "#7dffe6")] }),
+  cache: () => ({ s: [box(20, 11, 15, 0, 32, 0, "#3fa796"), box(21, 3, 16, 0, 38, 0, "#7fe0cf"), box(4, 4, 1.6, 0, 34, 8, yellow)] }),
+  dirt: () => ({ m: [fin(lumpy(new THREE.BoxGeometry(32, 30, 32, 3, 2, 3), 3.4, 11), 0, 14, 0, "#ffffff")] }),
+  ore: () => ({ s: Array.from({ length: 6 }, (_, k) => box(6 + hash(k, 1) * 6, 4, 4 + hash(k, 2) * 3, hash(k, 3) * 24 - 12, 30, hash(k, 4) * 24 - 12, ["#dd9a5e", "#aebdc4", "#c57f4b"][k % 3], hash(k, 5), hash(k, 6) * 6, hash(k, 7))).concat([box(8, 5, 3, 3, 16, 17, "#dd9a5e", 0, 0, 0.5), box(5, 4, 3, -9, 21, 17, "#aebdc4", 0, 0, 0.9)]) }),
+  gold: () => ({ s: Array.from({ length: 7 }, (_, k) => gem(3.4 + hash(k, 1) * 2.6, hash(k, 3) * 24 - 12, 31, hash(k, 4) * 24 - 12, k % 2 ? "#ffcf3d" : "#ffe48a", 1.3, k)).concat([gem(4, -6, 18, 17, "#ffcf3d"), gem(3, 7, 14, 17, "#ffe48a")]), g: [gem(2, 2, 34, 1, "#ffb21f"), gem(1.6, -7, 33, 7, "#ffb21f")] }),
+  tuft: () => ({ m: Array.from({ length: 6 }, (_, k) => fin(new THREE.ConeGeometry(1, 8 + hash(k, 1) * 5, 3), hash(k, 2) * 7 - 3.5, 4, hash(k, 3) * 7 - 3.5, k % 2 ? "#8c9150" : "#a29a58", hash(k, 4) - 0.5, 0, hash(k, 5) - 0.5)) }),
+  pebble: () => ({ m: [gem(3, 0, 1, 0, "#ffffff", 0.7)] }),
+
+  // ---------- people ----------
+  torso: () => ({ m: [box(9.5, 12, 14, 0, 0, 0, "#ffffff")] }),
+  pack: () => ({ m: [box(6, 10, 11, -7, 0.5, 0, "#6b543c"), cyl(2.4, 2.4, 12, -7.4, 7, 0, "#8d9a6d", 8, H), box(10.4, 2.4, 14.8, 0, -5, 0, "#33291f")], s: [box(1, 2.8, 3.4, 5.3, -5, 0, yellow)] }),
+  head: () => ({ m: [ball(5.9, 0, 0, 0, "#ffffff"), ball(1.3, 5.7, -1, 0, "#ffffff"), ...pm.map((s) => ball(0.95, 5.2, 0.9, s * 2.3, "#15110f"))] }),
+  helmet: () => ({ m: [fin(new THREE.SphereGeometry(7.1, 18, 9, 0, PI * 2, 0, PI * 0.52), -0.5, 0.8, 0, "#ffffff"), cyl(8.1, 8.3, 1.5, 0, 1, 0, "#d9d9d9", 18)], s: [cyl(2.1, 2.1, 2.2, 6.7, 4, 0, dark, 10, 0, 0, H)], g: [ball(1.6, 7.8, 4, 0, "#fff0b8")] }),
+  leg: () => ({ m: [box(4.6, 9, 4.8, 0, -4, 0, "#39434e"), box(7.4, 3.6, 5.4, 1.2, -8.6, 0, "#241c16")] }),
+  arm: () => ({ m: [box(9.5, 4, 4, 4, 0, 0, "#ffffff"), ball(2.5, 9.6, 0, 0, "#3b2f26")] }),
+  rifle: () => ({ s: [box(16, 2.6, 2.4, 9, 0, 0, dark), cyl(0.9, 0.9, 9, 20, 0.4, 0, black, 7, 0, 0, H)], m: [box(8, 3.4, 2.4, -1, -0.8, 0, wood)] }),
+  shotgun: () => ({ s: [...pm.map((z) => cyl(1.35, 1.35, 17, 13, 0.6, z * 1.4, "#4b555c", 8, 0, 0, H))], m: [box(8, 3.8, 3, 0, -0.8, 0, "#93542b"), box(6, 3, 4, 12, -1.6, 0, "#93542b")] }),
+  smg: () => ({ s: [box(13, 4, 3.4, 7, 0, 0, "#54616a"), cyl(1.1, 1.1, 6, 16, 0.4, 0, black, 7, 0, 0, H), cyl(3.8, 3.8, 2.6, 8, -3.4, 0, "#c79a34", 12, H)] }),
+  sniper: () => ({ s: [box(15, 2.6, 2.4, 8, 0, 0, "#4e5b45"), cyl(0.9, 1.1, 19, 24, 0.4, 0, black, 7, 0, 0, H), cyl(1.6, 1.6, 8, 8, 3.2, 0, black, 9, 0, 0, H), box(3, 2.6, 2.6, 33, 0.4, 0, dark)], m: [box(9, 3.6, 2.4, -2, -0.8, 0, "#66734f")], g: [ball(1.1, 12.3, 3.2, 0, "#7fd4ff")] }),
+  flamer: () => ({ s: [cyl(2.2, 2.2, 13, 8, 0, 0, "#c14a2f", 10, 0, 0, H), cyl(1.4, 2.6, 6, 17, 0, 0, dark, 10, 0, 0, H), cyl(3, 3, 9, 3, -4, 0, "#d9a53a", 10, 0, 0, H)], g: [ball(1.3, 20.5, 0, 0, "#ffa23a")] }),
+  rocket: () => ({ s: [cyl(3.4, 3.4, 26, 6, 2.4, 0, "#5e7350", 12, 0, 0, H), cyl(4.6, 3.4, 4, -8, 2.4, 0, dark, 12, 0, 0, H), cyl(3.8, 3.8, 2, 19, 2.4, 0, yellow, 12, 0, 0, H), box(2.6, 5, 2.4, 5, -2, 0, black)] }),
+  hammer: () => ({ m: [cyl(1, 1, 15, 8, 0, 0, wood, 7, 0, 0, H)], s: [box(4.6, 5, 10, 15, 0, 0, "#cbd4d9")] }),
+  pick: () => ({ m: [cyl(1, 1, 17, 8, 0, 0, wood, 7, 0, 0, H)], s: [fin(new THREE.TorusGeometry(10, 1.4, 6, 10, 1.7), 7, 0, 0, "#cbd4d9", H, 0, -0.85)] }),
+  nade: () => ({ m: [ball(3.6, 0, 0, 0, "#56693a", 1, 1.2, 1), cyl(1.4, 1.4, 2.4, 0, 4.6, 0, "#8a8f94", 8)], g: [ball(1, 0, 6.2, 0, "#ff6a3a")] }),
+  band: () => ({ m: [box(14, 10, 14, 0, 5, 0, "#f7f3e8"), box(9, 0.8, 3, 0, 10.4, 0, red), box(3, 0.8, 9, 0, 10.4, 0, red)] }),
+  shell: () => ({ s: [ball(4.5, 0, 0, 0, "#33383d"), box(3, 6, 1, -4, 0, 0, red)], g: [ball(1.8, -5, 0, 0, "#ff9a3a")] }),
+  missile: () => ({ s: [cyl(2, 2, 10, 0, 0, 0, "#cfd6da", 9, 0, 0, H), fin(new THREE.ConeGeometry(2, 5, 9), 7.5, 0, 0, red, 0, 0, -H)], g: [ball(2, -6, 0, 0, "#ffb14a")] }),
+  bullet: () => ({ g: [ball(4.6, 0, 0, 0, "#ff6a8a"), ball(2.4, 0, 2.6, 0, "#ffe6ec")] }),
+  chunk: () => ({ m: [new THREE.BoxGeometry(1, 1, 1)].map((g) => fin(g, 0, 0, 0, "#ffffff")) }),
+
+  // ---------- wildlife ----------
+  deer: () => ({ m: [ball(8, 0, 17, 0, "#b27a45", 1.5, 0.9, 0.8), ball(5, 0, 14.6, 0, "#e5cda4", 1.7, 0.7, 0.8), cyl(2.5, 3.9, 13, 12.5, 23, 0, "#b27a45", 9, 0, 0, -0.6), ball(4, 17.5, 29, 0, "#bd8650", 1.4, 0.9, 0.85), ball(1.3, 23, 28.4, 0, "#1c1512"), ...pm.flatMap((s) => [ball(2.4, 13.6, 31.5, s * 4.6, "#8d5f34", 0.6, 0.6, 1.4), cyl(0.5, 0.9, 11, 14, 36, s * 3.4, "#e8dcc0", 5, s * 0.5, 0, 0.3), cyl(0.4, 0.7, 7, 15.4, 38, s * 5.6, "#e8dcc0", 5, s * 0.9, 0, -0.6), ball(0.8, 19.6, 30.6, s * 3, "#15110f")]), ball(2.8, -12, 19, 0, "#fffaf0"), ...[-6, -1, 4].map((x) => ball(1.2, x, 23.4, 3, "#ecd9b4"))] }),
+  deerleg: () => ({ m: [cyl(1.6, 1, 14, 0, -6, 0, "#9b6838", 6), cyl(1.3, 1.5, 2.4, 0, -13, 0, "#2b2019", 6)] }),
+  rabbit: () => ({ m: [ball(5, 0, 5, 0, "#cbbfae", 1.25, 1, 0.9), ball(3.3, 5.6, 8.6, 0, "#d8cdbd"), ball(2, -6, 5.6, 0, "#ffffff"), ...pm.flatMap((s) => [ball(1.2, 3.6, 14, s * 1.7, "#cbbfae", 0.8, 3.2, 1), ball(0.6, 8, 9.4, s * 1.7, "#15110f"), ball(1.8, -2, 1.6, s * 3, "#bdb09d", 1.9, 0.8, 0.8)])] }),
+  boar: () => ({ m: [ball(9.5, 0, 12, 0, "#5a4537", 1.45, 0.95, 0.9), box(18, 4, 2.4, -1, 21, 0, "#2f231b"), ball(6.4, 13, 11, 0, "#66503f", 1.2, 0.95, 0.9), cyl(2.7, 3.2, 4, 21, 9.6, 0, "#a57d68", 9, 0, 0, H), ...pm.flatMap((s) => [cyl(0.4, 1.1, 6, 18, 10, s * 4.4, "#f5edd8", 6, 0, 0, -0.4), ball(2, 10, 17, s * 4.6, "#46352a", 0.6, 1.2, 1), ball(0.9, 17.6, 13.6, s * 3.6, "#ff5a3a")])] }),
+  boarleg: () => ({ m: [cyl(2.2, 1.6, 9, 0, -3.6, 0, "#46352a", 7)] }),
+
+  // ---------- robots, every one a wind-up toy ----------
+  key: () => ({ s: [cyl(0.9, 0.9, 7, -3, 0, 0, "#e8c25a", 7, 0, 0, H), ring(3.1, 1, -7, 3, 0, "#f4d678", 0, H), ring(3.1, 1, -7, -3, 0, "#f4d678", 0, H)] }),
+  bugleg: () => ({ s: [box(8, 1.8, 1.8, 3.4, 1.6, 0, dark, 0, 0, 0.5), box(8, 1.5, 1.5, 9, -0.6, 0, black, 0, 0, -0.95)] }),
+  foot: () => ({ s: [box(9, 4, 6, 1, 2, 0, dark), cyl(1.5, 1.5, 6, 0, 6, 0, steel, 7)] }),
+  tread: () => ({ s: [box(25, 9, 6.5, 0, 5, 0, black), ...[-9, -3, 3, 9].map((x) => cyl(3, 3, 7.4, x, 4.6, 0, steel, 10, H))] }),
+  scuttler: () => ({ s: [fin(new THREE.SphereGeometry(10, 18, 9, 0, PI * 2, 0, H), 0, 5, 0, "#d9553f", 0, 0, 0, 1.12, 0.95, 1), cyl(10.6, 9, 3.4, 0, 4.5, 0, dark, 18), box(13, 1, 2.4, -2, 14.4, 0, "#ffb199")], g: pm.map((s) => ball(2.4, 8.6, 8.4, s * 4, "#ffe05a")) }),
+  runner: () => ({ s: [fin(new THREE.ConeGeometry(6.4, 19, 6), 2, 13, 0, "#3fb2c2", 0, 0, -H + 0.12), box(5, 7, 2, -6, 18, 0, "#8fe8f2", 0, 0, 0.5)], g: [ball(2.4, 6, 15, 0, "#ff5a4a")] }),
+  wheelie: () => ({ s: [cyl(6.5, 6.5, 4.4, 0, 0, 0, black, 18, H), ...spin(3, (a) => box(10, 1.6, 5, 0, 0, 0, steel, 0, 0, a / 2))] }),
+  spitter: () => ({ s: [ball(9, 0, 15, 0, "#7fa844"), ring(9, 1.3, 0, 15, 0, dark), cyl(3.6, 2.8, 12, 11, 16, 0, "#34431f", 12, 0, 0, H)], g: [ball(3, 17.5, 16, 0, "#a8ff4a"), ...pm.map((s) => ball(1.8, 6, 20.6, s * 4, "#ffe05a")), ball(4, -4, 22.5, 0, "#7fdc2a", 1, 0.7, 1)] }),
+  driller: () => ({ s: [box(23, 14, 19, -2, 13, 0, "#ec8f2f"), box(10, 7, 14, -6, 22, 0, "#c56f1c"), cyl(9.6, 9.6, 4, 10, 13, 0, dark, 16, 0, 0, H)], g: [box(1.4, 3, 9, -0.4, 22.6, 0, "#ffe05a")] }),
+  bit: () => ({ s: [fin(new THREE.ConeGeometry(9, 21, 12), 10, 0, 0, "#c3ced5", 0, 0, -H), ...[2, 7, 12].map((x, k) => ring(8 - k * 2.4, 1.2, x, 0, 0, "#5c686f", 0.25, H))] }),
+  bomber: () => ({ s: [ball(11, 0, 15, 0, "#30363c"), ring(11, 1.6, 0, 15, 0, yellow, H), cyl(3.4, 3.8, 4, 0, 26, 0, steel, 12)], m: [cyl(0.9, 0.9, 7, 1, 30, 0, "#d9c79a", 6, 0, 0, -0.3)] }),
+  brute: () => ({ s: [box(23, 24, 31, -1, 24, 0, "#7186b8"), box(24, 5, 32, -1, 14, 0, "#4a5a85"), box(12, 10, 14, 7, 38, 0, "#cfd6da"), ...pm.map((s) => ball(7.4, 0, 33, s * 18, "#8fa3d2")), ...[-8, 0, 8].map((z) => ball(1.6, 11, 27, z, "#e8edf5"))], g: pm.map((s) => ball(2, 13, 39.6, s * 3.4, "#ff5a4a")) }),
+  fist: () => ({ s: [cyl(3, 3, 14, 0, -5, 0, dark, 9), box(13, 12, 11, 3, -13, 0, "#4a5a85")] }),
+  drone: () => ({ s: [ball(7.6, 0, 0, 0, "#9a63c7", 1.15, 0.75, 1), ...four.map(([a, b]) => box(15, 1.8, 2, a * 6, 1, b * 6, dark, 0, -a * b * 0.785)), ...four.map(([a, b]) => cyl(1.6, 1.6, 4, a * 11, 2, b * 11, black, 8))], g: [ball(2.7, 7, -0.6, 0, "#ff7ade")] }),
+  rotor: () => ({ s: [box(15, 0.5, 1.8, 0, 0, 0, "#e3ebf0"), box(1.8, 0.5, 15, 0, 0, 0, "#e3ebf0")] }),
+  saw: () => ({ s: [box(15, 7, 11, -3, 6, 0, "#d9b93a"), ...pm.map((s) => cyl(4, 4, 3, -5, 4, s * 6.6, black, 12, H))], g: [ball(1.9, 3, 10.4, 0, "#ff5a4a")] }),
+  blade: () => ({ s: [cyl(10, 10, 1.2, 0, 0, 0, "#dbe4e8", 20), ...spin(10, (a) => box(4, 1.2, 3, Math.cos(a) * 10.4, 0, Math.sin(a) * 10.4, "#f2f6f8", 0, -a + 0.6)), cyl(3, 3, 2, 0, 0, 0, red, 10)] }),
+  shield: () => ({ s: [ball(8.6, -2, 15, 0, "#5d8f8a", 1, 1.2, 1), box(3.6, 25, 29, 11, 14, 0, "#a5b6bf"), box(1.4, 17, 4, 13.4, 14, 0, yellow), box(1.4, 4, 17, 13.4, 14, 0, yellow), box(10, 2.4, 2.4, 6, 14, 0, dark)], g: [ball(2.4, 5.5, 24, 0, "#ffe05a")] }),
+  splitter: () => ({ s: [...[7, 16, 24].map((y, k) => cyl(12.6 - k * 3, 13 - k * 3, 8.4, 0, y, 0, ["#4c9c62", "#f4e3b0", "#d9553f"][k], 18)), ...[11.3, 20].map((y) => cyl(9, 9, 0.9, 0, y, 0, black, 18))], g: pm.map((s) => ball(1.7, 6, 25, s * 2.6, "#ffe05a")) }),
+  mini: () => ({ s: [cyl(5, 6, 8, 0, 6, 0, "#d9553f", 12), ball(5, 0, 10, 0, "#f4e3b0", 1, 0.8, 1)], g: [ball(1.7, 4.4, 10.6, 0, "#ffe05a")] }),
+  welder: () => ({ s: [box(15, 15, 15, 0, 14, 0, "#f7f3e8"), cyl(3.4, 3.4, 13, -8, 17, 0, "#53b6d8", 10), box(12, 2.4, 2.4, 10, 18, 5, dark)], m: [box(1, 9, 3, 7.8, 13, -1, red), box(1, 3, 9, 7.8, 13, -1, red)], g: [ball(2.3, 17, 18, 5, "#9fefff")] }),
+  mortar: () => ({ s: [box(20, 8, 18, 0, 10, 0, "#7c8a5a"), cyl(6.4, 7.6, 23, 2, 23, 0, "#3f4a37", 14, 0, 0, -0.42), ring(6.6, 1.3, 7, 33, 0, yellow, H, -0.42)], g: [ball(2, 10, 12.6, 0, "#ff5a4a")] }),
+  jammer: () => ({ s: [box(14, 12, 14, 0, 12, 0, "#6b4f9c"), cyl(1.4, 2, 20, 0, 27, 0, steel, 8)], g: [ball(3, 0, 38, 0, "#d68aff"), ball(1.8, 7, 14, 0, "#ffe05a")] }),
+  // ---------- bosses ----------
+  boss: () => ({ s: [box(42, 38, 58, -4, 50, 0, "#c63f30"), box(43, 7, 59, -4, 34, 0, "#7d261c"), box(3, 20, 34, 18, 52, 0, "#ffcf52"), ...[-10, 0, 10].map((z) => cyl(3, 3, 3, 20, 54, z, dark, 10, 0, 0, H)), box(27, 23, 31, 6, 80, 0, "#e3ddca"), box(4, 5, 21, 20, 73, 0, black), ...[-7, -2.3, 2.3, 7].map((z) => box(4.6, 5, 0.9, 20.2, 73, z, "#e3ddca")), ...pm.map((s) => ball(13, -4, 63, s * 35, "#e0574a")), cyl(2, 2, 12, 6, 97, 0, steel, 8)], g: [...pm.map((s) => ball(4.6, 19, 83, s * 7.4, "#ffd23a")), ball(4, 6, 104, 0, "#ff4a36")] }),
+  bossfist: () => ({ s: [cyl(6, 7, 26, 0, -13, 0, dark, 12), box(25, 22, 22, 4, -30, 0, "#8f2c21"), ...[-6, 0, 6].map((z) => box(6, 7, 5, 17, -31, z, "#e3ddca"))] }),
+  bossfoot: () => ({ s: [cyl(7, 8, 24, 0, 19, 0, dark, 12), box(33, 12, 22, 5, 6, 0, "#7d261c"), box(8, 8, 23, 20, 5, 0, steel)] }),
+  watcher: () => ({ s: [fin(new THREE.SphereGeometry(27, 26, 18), 0, 0, 0, "#f1ead8"), ring(27.6, 3, 0, 0, 0, "#59429a", H), ring(17, 3.4, 20, 0, 0, dark, 0, H), ...spin(7, (a) => fin(new THREE.ConeGeometry(4, 16, 7), -Math.abs(Math.cos(a)) * 8 - 4, Math.sin(a) * 31, Math.cos(a) * 31, "#7a5fc4", Math.PI / 2 - a, 0, 0))], g: [ball(13, 17.6, 0, 0, "#ff3f7a", 0.85, 1, 1)] }),
+  pupil: () => ({ s: [ball(6.4, 27, 0, 0, "#120a14", 0.5, 1.3, 0.55)] }),
+  worm: () => ({ s: [fin(new THREE.SphereGeometry(22, 18, 13), 0, 16, 0, "#b3602b", 0, 0, 0, 1.25, 0.95, 1), ring(19, 4, 14, 16, 0, dark, 0, H), ...spin(8, (a) => fin(new THREE.ConeGeometry(4, 17, 6), 27, 16 + Math.sin(a) * 14, Math.cos(a) * 14, "#e8edf0", 0, Math.cos(a) * 0.5, -H + -Math.sin(a) * 0.5)), ...[-10, 0, 10].map((x) => fin(new THREE.ConeGeometry(4, 13, 5), x, 39 - Math.abs(x) * 0.3, 0, "#5c686f"))], g: [ball(11, 17, 16, 0, "#ff7a2a"), ...pm.map((s) => ball(3.6, 13, 31, s * 11, "#ffe05a"))] }),
+  seg: () => ({ s: [fin(new THREE.SphereGeometry(16, 16, 11), 0, 13, 0, "#ffffff"), ring(15.6, 2.6, 0, 13, 0, dark, 0, H), fin(new THREE.ConeGeometry(3.6, 12, 5), 0, 32, 0, "#5c686f"), ...pm.map((s) => fin(new THREE.ConeGeometry(3, 12, 5), 0, 12, s * 20, "#5c686f", s * H, 0, 0))] }),
+  queen: () => ({ s: [fin(new THREE.SphereGeometry(27, 24, 16), -12, 0, 0, "#f2b91f", 0, 0, 0, 1.55, 0.85, 1), ...[-34, -20, -6].map((x) => ring(25 - Math.abs(x + 12) * 0.36, 3.2, x, 0, 0, black, 0, H)), ball(16, 30, 5, 0, "#e3ddca"), ...spin(6, (a) => fin(new THREE.ConeGeometry(3.4, 14, 5), 28 + Math.cos(a) * 10, 24, Math.sin(a) * 10, "#ffd95a")), ring(10.5, 2, 28, 18, 0, "#ffd95a"), fin(new THREE.ConeGeometry(6, 24, 9), -62, -3, 0, dark, 0, 0, H), ...pm.map((s) => box(9, 6, 40, 0, 4, s * 32, dark, s * 0.1))], g: [...pm.map((s) => ball(5, 42, 7, s * 8, "#ff4a7a")), ...[-26, -12, 2].map((x) => ball(3.6, x, -21, 0, "#ff9a3a"))] }),
+  bigrotor: () => ({ s: [box(52, 1, 5, 0, 0, 0, "#dfe8ee"), box(5, 1, 52, 0, 0, 0, "#dfe8ee"), cyl(4, 4, 6, 0, 0, 0, black, 10)] }),
+};
+const cache = {};
+export function model(name) {
+  if (cache[name]) return cache[name];
+  const out = {};
+  for (const [k, list] of Object.entries(MODELS[name]())) if (list.length) { out[k] = mergeGeometries(list); if (k === "g") { const a = out[k].attributes.color.array; for (let i = 0; i < a.length; i++) a[i] *= 1.9; } }
+  return (cache[name] = out);
+}

@@ -1,6 +1,6 @@
 {
   "name": "hold-the-hatch",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "A 16-player co-op bunker defense game for the browser",
   "private": true,
   "type": "module",
@@ -9,12 +9,15 @@
     "dev": "npm run build && wrangler dev --port 8787",
     "test": "node --test test/*.test.js",
     "balance": "node test/balance.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build -- --clean && wrangler deploy"
   },
   "devDependencies": {
     "@fontsource/barlow-semi-condensed": "^5.3.1",
     "@fontsource/saira-stencil-one": "^5.3.1",
     "esbuild": "^0.28.2",
     "playwright": "^1.66.1"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }

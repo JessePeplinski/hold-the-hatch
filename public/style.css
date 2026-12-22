@@ -5,7 +5,8 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font: 500 16px/1.35 "Barlow Semi Condensed", system-ui, sans-serif; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#view, #over { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#over { pointer-events: none; z-index: 1; }
 .playing #view { cursor: crosshair; }
 h1 { font: 400 clamp(46px, 8.5vw, 104px)/.88 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-wrap: balance; }
 h2 { font-size: 15px; font-weight: 700; color: var(--dim); }
@@ -92,16 +93,17 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 @keyframes fade { 85% { opacity: 1; } to { opacity: 0; } }
 #self { left: 12px; bottom: 12px; width: 190px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: var(--panel); border-radius: 8px; padding: 8px 10px; }
 #self b, #self .health { grid-column: 1 / -1; } #self b { line-height: 1.1; } #self button { padding: 8px 4px; font-size: 14px; }
-#build { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 4px; max-width: calc(100vw - 420px); flex-wrap: wrap-reverse; justify-content: center; }
+#build { left: 50%; bottom: 94px; transform: translateX(-50%); width: max-content; display: flex; gap: 4px; max-width: calc(100vw - 420px); flex-wrap: wrap-reverse; justify-content: center; }
 #build button { width: 70px; padding: 4px 2px 5px; display: grid; justify-items: center; gap: 1px; font-size: 12px; line-height: 1.05; background: var(--panel); position: relative; border: 2px solid transparent; align-content: start; }
 #build button canvas { width: 36px; height: 36px; } #build button em { font-style: normal; color: var(--sign); font-size: 14px; }
 #build button u { position: absolute; left: 5px; top: 4px; text-decoration: none; color: var(--dim); font-size: 12px; }
 #build button.poor { opacity: .55; } #build button.poor em { color: #ff9a8c; } #build button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; opacity: 1; }
-#tip { left: 50%; bottom: 112px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 7px 14px; font-weight: 700; text-align: center; max-width: 80vw; }
+.building #guns u { display: none; } .building #tip { bottom: 184px; }
+#tip { left: 50%; bottom: 98px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 7px 14px; font-weight: 700; text-align: center; max-width: 80vw; }
 #vote { left: 50%; top: 128px; transform: translateX(-50%); background: var(--panel); border-radius: 12px; padding: 12px; width: min(560px, 94vw); display: grid; gap: 8px; }
 #vote > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #vote button { display: grid; gap: 5px; text-align: left; padding: 12px; border: 2px solid var(--line); align-content: start; line-height: 1.15; } #vote button span { font-weight: 500; font-size: 14px; color: var(--dim); } #vote button em { font-style: normal; color: var(--sign); font-size: 14px; } #vote button[aria-pressed=true] { border-color: var(--sign); }
-#shout { left: 214px; bottom: 12px; display: grid; gap: 4px; background: var(--panel); border-radius: 8px; padding: 8px; } #shout button { text-align: left; padding: 9px 12px; font-size: 15px; }
+#shout { left: 12px; bottom: 122px; display: grid; gap: 4px; background: var(--panel); border-radius: 8px; padding: 8px; } #shout button { text-align: left; padding: 9px 12px; font-size: 15px; }
 #banner { left: 50%; top: 27%; transform: translateX(-50%); text-align: center; width: 92vw; animation: pop .3s; } #banner b { display: block; font: 400 clamp(40px, 7vw, 84px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-shadow: 0 3px 0 #1c1708, 0 0 24px rgba(0,0,0,.7); } #banner span { font-size: 20px; font-weight: 700; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
 #banner.bad b { color: #ff6a58; }
 @keyframes pop { from { opacity: 0; scale: 1.25; } }
@@ -114,7 +116,18 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; } dt { font-
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } th { color: var(--dim); font-size: 13px; } th, td { padding: 3px 6px; text-align: right; } th:first-child, td:first-child { text-align: left; font-weight: 700; } tr + tr { border-top: 1px solid #2f3543; } tr.me { color: var(--sign); }
 #lost { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); background: var(--red); padding: 12px 20px; border-radius: 8px; z-index: 9; }
 
-@media (max-width: 1080px) { #build { max-width: calc(100vw - 230px); left: auto; right: 12px; transform: none; justify-content: flex-end; } #build button { width: 58px; font-size: 11px; } #feed { bottom: 190px; } #tip { bottom: 196px; } }
+#gear { left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; display: flex; gap: 4px; } #guns { display: flex; gap: 4px; } #gNade, #craftBtn { margin-left: 8px; }
+#guns > *, #gear > :not(#guns) { background: var(--panel); border: 2px solid transparent; border-radius: 6px; width: 70px; height: 74px; padding: 4px 2px 5px; position: relative; display: grid; justify-items: center; align-content: start; gap: 2px; font-weight: 700; font-size: 12px; line-height: 1.05; text-align: center; }
+#gear button:hover { background: #2a303d; } #gear canvas { width: 42px; height: 42px; } #gear .none { opacity: .55; }
+#gear u { position: absolute; left: 5px; top: 4px; text-decoration: none; color: var(--dim); font-size: 12px; } #gear b { position: absolute; right: 6px; top: 4px; font-size: 15px; color: var(--sign); }
+#gear button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; } #gear #buildBtn.nudge { background: var(--sign); color: #1c1708; } #gear #buildBtn.nudge u { color: #1c1708; }
+#boss { left: 50%; top: 132px; transform: translateX(-50%); width: min(560px, 60vw); text-align: center; } #boss b { font: 400 24px/1.1 "Saira Stencil One", Impact, sans-serif; color: #ff8a6a; text-shadow: 0 2px 0 #1c0a08, 0 0 12px #000; }
+#boss div { height: 16px; background: #1c0d0c; border: 2px solid #1c0d0c; border-radius: 4px; overflow: hidden; margin-top: 3px; } #boss i { display: block; height: 100%; background: #d3402f; transform-origin: left; transition: transform .2s; } #boss.rage i { background: #ff7a2a; }
+#craft { left: 50%; bottom: 98px; transform: translateX(-50%); width: min(610px, calc(100vw - 24px)); background: var(--panel); border-radius: 12px; padding: 14px; display: grid; gap: 8px; pointer-events: auto; max-height: 70vh; overflow: auto; z-index: 3; }
+#craft .top { display: flex; justify-content: space-between; align-items: center; } #craft .top h2 { font-size: 20px; color: var(--paper); } #craftNote { color: var(--dim); font-size: 15px; }
+#craftList { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } #craftList button { display: grid; gap: 3px; justify-items: center; align-content: start; text-align: center; padding: 8px 6px; border: 2px solid transparent; font-size: 15px; } #craftList canvas { width: 54px; height: 54px; } #craftList em { font-style: normal; color: var(--sign); font-size: 14px; } #craftList span { font-weight: 500; font-size: 13px; line-height: 1.15; color: var(--dim); } #craftList button[aria-pressed=true] { border-color: var(--sign); }
+@media (max-width: 1280px) { #feed { bottom: 190px; } }
+@media (max-width: 1140px) { #build { max-width: calc(100vw - 230px); left: auto; right: 12px; transform: none; justify-content: flex-end; } #build button { width: 58px; font-size: 11px; } body:not(.touch) #gear { left: auto; right: 12px; transform: none; } #guns > *, #gear > :not(#guns) { width: 56px; font-size: 11px; } }
 @media (max-width: 760px) {
   #home { grid-template: "t" "p" "f" / minmax(0, 1fr); align-content: start; gap: 12px; } .pitch { max-width: none; }
   .invite, .cols { grid-template-columns: 1fr; gap: 14px; }
@@ -127,15 +140,21 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 }
 /* Phones: the map and sticks need the room, so panels shrink to the edges. */
 .touch #feed { top: 178px; bottom: auto; width: 190px; } .touch #feed li:nth-last-child(n+3) { display: none; } .touch #feed li { font-size: 12px; }
-.touch #self { bottom: auto; top: 60px; width: 150px; padding: 6px; } .touch kbd, .touch #build u { display: none; }
-.touch #jobs { top: 146px; width: 150px; } .touch #jobs h2, .touch #jobs li:nth-child(n+3) { display: none; } .touch #jobs li { font-size: 12px; padding: 4px 7px; }
-.touch #build { left: 160px; right: 130px; bottom: 6px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; pointer-events: auto; touch-action: pan-x; } .touch #build button { flex: none; width: 56px; font-size: 11px; touch-action: pan-x; } .touch #build button canvas { width: 28px; height: 28px; }
+.touch #self { bottom: auto; top: 60px; width: 150px; padding: 6px; } .touch kbd, .touch #build u, .touch #gear u { display: none; }
+.touch #jobs { top: 152px; width: 150px; } .touch #jobs h2, .touch #jobs li:nth-child(n+3) { display: none; } .touch #jobs li { font-size: 12px; padding: 4px 7px; }
+.touch #build { width: auto; left: 160px; right: 130px; bottom: 6px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; pointer-events: auto; touch-action: pan-x; } .touch #build button { flex: none; width: 56px; font-size: 11px; touch-action: pan-x; } .touch #build button canvas { width: 28px; height: 28px; }
 .touch #tip { bottom: 92px; font-size: 13px; } .touch #corner { width: 104px; } .touch #map { width: 104px; height: 104px; } .touch .tools button { padding: 7px 2px; font-size: 11px; } .touch #invite2 { font-size: 11px; padding: 2px 4px; } .touch #where { font-size: 11px; }
 .touch #stock div { padding: 3px 8px 3px 3px; grid-template-columns: 22px auto; } .touch #stock canvas { width: 22px; height: 22px; } .touch #stock b { font-size: 15px; } .touch #stock span { font-size: 11px; }
 .touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #vote { top: 90px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
 .touch #tWork { bottom: 96px; right: 150px; }
+.touch #tJump { right: 40px; bottom: 150px; width: 56px; height: 56px; font-size: 14px; background: #56606f; } .touch #tNade { right: 122px; bottom: 176px; width: 56px; height: 56px; background: #6d3a2c; font-size: 14px; } .touch #tHatch { right: 186px; bottom: 176px; width: 62px; height: 62px; font-size: 14px; } .touch #tTurn { right: 232px; bottom: 96px; width: 62px; height: 62px; background: #56606f; font-size: 14px; }
+/* On phones the build row takes the gear row's place, with a Done button to come back. */
+.touch #gear { left: 160px; right: 130px; bottom: 6px; width: auto; transform: none; overflow-x: auto; justify-content: safe center; pointer-events: auto; touch-action: pan-x; } .touch.touch #guns > *, .touch.touch #gear > :not(#guns) { flex: none; width: 54px; height: 56px; font-size: 11px; touch-action: pan-x; } .touch #gear canvas { width: 30px; height: 30px; } .touch #gear b { font-size: 13px; right: 4px; top: 2px; } .touch #gNade, .touch #craftBtn { margin-left: 2px; }
+.touch #gear #buildBtn { position: sticky; right: 0; } .touch .building #gear { display: none; } .touch #build .shut { align-content: center; background: var(--sign); color: #1c1708; font-size: 14px; }
+.touch #boss { top: 84px; width: 34vw; } .touch #boss b { font-size: 15px; } .touch #boss div { height: 10px; } .touch #craft { transform: none; left: 8px; right: 8px; top: 8px; bottom: auto; width: auto; max-height: calc(100vh - 16px); z-index: 6; } .touch #craft canvas { width: 36px; height: 36px; } .touch #craftList span { display: none; }
 @media (orientation: portrait) {
-  .touch #build { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tWork { bottom: 236px; right: 30px; } .touch #tHatch { bottom: 236px; right: 116px; } .touch #tip { bottom: 330px; }
-  .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 186px; } .touch #jobs { top: 276px; } .touch #vote { top: 176px; }
+  .touch #build, .touch #gear { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tWork { bottom: 236px; } .touch #tip { bottom: 392px; }
+  .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 194px; } .touch #jobs { top: 304px; } .touch #boss { top: 186px; left: auto; right: 8px; transform: none; width: calc(100vw - 180px); } .touch #craftList { grid-template-columns: repeat(2, 1fr); }
+  .touch #tJump { bottom: 236px; right: 24px; } .touch #tWork { right: 98px; } .touch #tNade { bottom: 318px; right: 28px; } .touch #tHatch { bottom: 318px; right: 96px; } .touch #tTurn { bottom: 244px; right: 182px; } .touch #vote { top: 176px; }
 }
 @media (prefers-reduced-motion: reduce) { #banner { animation: none; } }

@@ -16,7 +16,7 @@ for (const n of process.argv[3] ? [+process.argv[3]] : [1, 4, 8, 16]) {
       const d = performance.now() - a;
       worst = Math.max(worst, d); total += d; steps++;
       if (steps % 2 === 0) bytes = Math.max(bytes, JSON.stringify(g.delta()).length);
-      if (g.wave !== w) { w = g.wave; if (!s) { const c = {}; for (const q of g.structs.values()) if (q.done >= 1) c[q.k] = (c[q.k] || 0) + 1; note += `\n    w${w} scrap ${g.scrap} food ${g.food} pw ${g.supply}/${g.demand} hatch ${g.main.hp | 0} wrecked ${g.wrecked} queue ${g.queue.length} ${JSON.stringify(c)}`; } }
+      if (g.wave !== w) { w = g.wave; if (!s) { const c = {}; for (const q of g.structs.values()) if (q.done >= 1) c[q.k] = (c[q.k] || 0) + 1; note += `\n    w${w} scrap ${g.scrap} food ${g.food} pw ${g.supply}/${g.demand} hatch ${g.main.hp | 0} t ${g.t | 0} wrecked ${g.wrecked} queue ${g.queue.length} ${JSON.stringify(c)}`; } }
     }
     waves.push(g.wave);
   }

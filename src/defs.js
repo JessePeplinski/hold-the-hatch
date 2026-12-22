@@ -14,9 +14,9 @@ export const PLAYER_SPEED = 152;
 
 export const ROLES = {
   builder: { name: "Builder", color: "#f2a33a", perk: "Builds and repairs twice as fast", start: 0 },
-  gunner: { name: "Gunner", color: "#e8604c", perk: "50% more gun damage, best in a guard tower", start: 0 },
+  gunner: { name: "Gunner", color: "#e8604c", perk: "50% more weapon damage, extra meat from hunting", start: 0 },
   digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", start: 1 },
-  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, crops love you", start: 1 },
+  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, cooks twice as fast", start: 1 },
   sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", start: 0 },
   medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", start: 0 },
 };
@@ -26,15 +26,16 @@ export const ROLE_IDS = Object.keys(ROLES);
 // on: 0 surface, 1 underground, 2 either, 3 occupies both layers at once
 export const BUILD = {
   main: { name: "The Hatch", hp: 2400, solid: 2, on: 3 },
-  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Cheap wall. Drag to place a line." },
-  steel: { name: "Steel wall", cost: 18, hp: 460, time: 2.4, solid: 2, on: 2, tip: "Three times tougher. Can go over a barricade." },
+  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Cheap wall. Drag to place a line. Hold E by a finished one to upgrade it to steel." },
+  steel: { name: "Steel wall", cost: 18, hp: 460, time: 2.4, solid: 2, on: 2, from: "wall", tip: "Three times tougher. Upgraded from a finished barricade." },
   gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 2, tip: "You walk through, robots do not." },
   tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, tip: "Stand in it for far more range and damage." },
-  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots by itself. Uses 2 power." },
-  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps groups of robots. Uses 4 power." },
+  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots by itself, furthest the way it faces. Fits on walls and towers. Uses 2 power." },
+  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps groups of robots. Fits on walls and towers. Uses 4 power." },
   mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "One big bang when a robot steps on it." },
   garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. Tend it, then harvest." },
   gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Adds 8 power. Fix it when it sparks." },
+  stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 2, tip: "Hunt outside, then cook the meat here for the whole crew." },
   medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone standing close. Uses 1 power." },
   shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Everyone's guns hit 15% harder. Up to 3 count." },
   ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "New way up or down. Dig under the spot first." },
@@ -63,7 +64,18 @@ export const BOTS = {
   bomber: { hp: 58, speed: 74, dmg: 95, rate: 1, r: 10, cost: 2.2, from: 3, scrap: 2 },
   brute: { hp: 270, speed: 33, dmg: 42, rate: 1.3, r: 16, cost: 7, from: 6, scrap: 7 },
   drone: { hp: 38, speed: 72, dmg: 8, rate: 1, r: 9, cost: 2.6, from: 7, scrap: 2, range: 3.4, fly: true },
-  boss: { hp: 1500, speed: 24, dmg: 85, rate: 1.6, r: 34, cost: 0, from: 5, scrap: 60 },
+  boss: { name: "The Colossus", hp: 1400, speed: 26, dmg: 85, rate: 1.6, r: 34, cost: 0, from: 99, scrap: 60, boss: true },
+  saw: { hp: 42, speed: 76, dmg: 13, rate: 0.35, r: 10, cost: 2.2, from: 4, scrap: 2 },
+  shield: { hp: 80, speed: 40, dmg: 16, rate: 1, r: 12, cost: 3, from: 5, scrap: 3 },
+  splitter: { hp: 85, speed: 46, dmg: 14, rate: 1, r: 13, cost: 3.4, from: 6, scrap: 2 },
+  mini: { hp: 14, speed: 104, dmg: 5, rate: 0.6, r: 6, cost: 1, from: 99, scrap: 1 },
+  welder: { hp: 60, speed: 46, dmg: 6, rate: 1, r: 10, cost: 3, from: 7, scrap: 4 },
+  mortar: { hp: 75, speed: 34, dmg: 55, rate: 4.2, r: 12, cost: 4, from: 8, scrap: 4 },
+  jammer: { hp: 70, speed: 42, dmg: 6, rate: 1, r: 11, cost: 4, from: 9, scrap: 5 },
+  watcher: { name: "The Watcher", hp: 760, speed: 105, dmg: 16, rate: 0.7, r: 30, cost: 0, from: 99, scrap: 50, boss: true, fly: true },
+  worm: { name: "The Scrapworm", hp: 1500, speed: 112, dmg: 20, rate: 0.5, r: 19, cost: 0, from: 99, scrap: 80, boss: true, fly: true },
+  seg: { hp: 9999, speed: 0, dmg: 11, rate: 0.8, r: 15, cost: 0, from: 99, scrap: 0, fly: true },
+  queen: { name: "The Tin Queen", hp: 1900, speed: 80, dmg: 14, rate: 0.7, r: 36, cost: 0, from: 99, scrap: 100, boss: true, fly: true },
 };
 export const BOT_KINDS = Object.keys(BOTS);
 
@@ -89,3 +101,31 @@ export const EVENTS = {
 
 export const CALLOUTS = ["Help here!", "Need scrap!", "Need food!", "Fix the power!", "They're underground!", "Nice work!"];
 export const DIRS = ["NORTH", "EAST", "SOUTH", "WEST"];
+
+// One boss every third wave, in this order, then around again. From wave 15 they come in pairs.
+export const BOSSES = ["watcher", "boss", "worm", "queen"];
+export const BOSS_EVERY = 3;
+
+export const WEAPONS = {
+  rifle: { name: "Rifle", cost: 0, dmg: 13, cd: 0.22, range: 9, tip: "Reliable at any range." },
+  shotgun: { name: "Shotgun", cost: 35, dmg: 9, cd: 0.75, range: 5.5, pellets: 7, spread: 0.4, tip: "Brutal up close." },
+  smg: { name: "Buzzgun", cost: 45, dmg: 7.5, cd: 0.1, range: 7.5, spread: 0.12, tip: "Sprays fast. Good for crowds." },
+  sniper: { name: "Long rifle", cost: 60, dmg: 75, cd: 1, range: 15, pierce: 4, tip: "Punches through a line of robots." },
+  flamer: { name: "Flamethrower", cost: 90, dmg: 5.5, cd: 0.1, range: 4.2, cone: 0.38, tip: "Burns everything in front of you." },
+  rocket: { name: "Rocket tube", cost: 140, dmg: 95, cd: 1.6, range: 11, blast: 64, tip: "Slow, loud, solves problems." },
+};
+export const GUNS = Object.keys(WEAPONS);
+export const GEAR = {
+  nade: { name: "Grenade", cost: 12, max: 6, tip: "Throw with G." },
+  band: { name: "Bandage", cost: 8, max: 6, tip: "Heal with H, or speed up a revive." },
+};
+export const NADE = { reach: 8 * T, r: 78, dmg: 115, fuse: 0.75 };
+
+export const ANIMALS = {
+  rabbit: { name: "rabbit", hp: 8, meat: 1, speed: 128, r: 6 },
+  deer: { name: "deer", hp: 40, meat: 3, speed: 124, r: 11 },
+  boar: { name: "boar", hp: 95, meat: 4, speed: 118, r: 11, dmg: 15 },
+};
+export const ANIMAL_KINDS = Object.keys(ANIMALS);
+export const MEAT_MAX = 8;
+export const JUMP = 0.55; // seconds in the air

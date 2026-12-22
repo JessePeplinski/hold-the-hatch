@@ -1,6 +1,6 @@
 // Helper survivors. They fill empty seats, drive the title screen and double as the balance test.
 import { W, T, MID, BUILD, REACH, TERR } from "./defs.js";
-import { at, solid } from "./grid.js";
+import { at, solid, outward } from "./grid.js";
 const mid = (c) => (c + 0.5) * T;
 const C = mid(MID);
 const dist = (a, b, c, d) => Math.hypot(a - c, b - d);
@@ -16,10 +16,13 @@ for (const [x, y] of [[-2, -4], [2, -4], [0, -4]]) PLAN.push(["garden", 1, MID +
 for (const [x, y] of [[-4, -2], [4, 2], [-4, 2], [4, -2]]) PLAN.push(["gen", 1, MID + x, MID + y, "sparky"]);
 for (const [x, y] of [[-4, -4], [4, 4], [4, -4], [-4, 4]]) PLAN.push(["tower", 0, MID + x, MID + y, "gunner"]);
 for (const [x, y] of [[0, -5], [5, 1], [0, 5], [-5, -1], [-5, 3], [5, -3], [3, 5], [-3, -5]]) PLAN.push(["turret", 0, MID + x, MID + y, "sparky"]);
+PLAN.push(["stove", 0, MID - 3, MID + 1, "gunner"]);
 ring(7, "wall");
 PLAN.push(["medbay", 1, MID - 3, MID + 4, "medic"], ["shop", 1, MID + 3, MID + 4, "builder"]);
 for (const [x, y] of [[-1, 4], [1, 4], [3, -4], [-3, -4]]) PLAN.push(["garden", 1, MID + x, MID + y, "farmer"]);
 for (const [x, y] of [[3, -6], [-3, 6], [6, 3], [-6, -3]]) PLAN.push(["tesla", 0, MID + x, MID + y, "sparky"]);
+// Guns on the tower roofs, then on the walls.
+for (const [x, y] of [[-4, -4], [4, 4], [4, -4], [-4, 4], [2, -7], [-2, 7], [7, 2], [-7, -2]]) PLAN.push(["turret", 0, MID + x, MID + y, "sparky", true]);
 ring(7, "steel");
 
 function route(g, p, tx, ty, dig) {
@@ -75,10 +78,14 @@ export function think(g, p, dt) {
   inp.x = p.x; inp.y = p.y;
   if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
   if (p.hp < 45 && g.food > g.crew * 2) g.eat(p);
+  if (p.hp < 60 && p.heal <= 0 && p.band && g.rand() < dt) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
+  if (p.l === 0 && g.scrap > 260 && p.own.size < 3 && g.canCraft(p) && g.rand() < dt * 0.2) g.craft(p, ["shotgun", "smg", "sniper"][Math.floor(g.rand() * 3)]);
   const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
     inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = true;
+    if (p.nade > 0 && g.rand() < dt * 0.5) { let n = 0; for (const e of g.robots.values()) if (e.l === p.l && dist(e.x, e.y, foe.x, foe.y) < 70) n++; if (n > 4) g.toss(p); }
+    if (g.t > p.jumped + 1 && g.rand() < dt * 2) for (const q of g.bullets) if (q.l === p.l && dist(q.x, q.y, p.x, p.y) < 45) { g.jump(p); break; }
     if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !g.towerOf(p)) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
     if (p.role !== "builder" || g.main.hp > g.main.max * 0.5) return;
     inp.fire = false;
@@ -102,20 +109,32 @@ function choose(g, p) {
   if (r === "sparky" || r === "farmer") { const s = near(all.filter((q) => q.spark)); if (s) return structJob(s); }
   if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1 && q.grow >= 1)); if (s) return structJob(s); }
   if (r !== "digger" && !(fight && (r === "farmer" || r === "gunner"))) {
-    const mine = near(all.filter((s) => (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 ? 0 : (s.hp / s.max) * 200));
+    const mine = near(all.filter((s) => s.up || (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
     if (mine) return structJob(mine);
   }
+  if (!fight && r === "gunner") {
+    const stove = near(all.filter((s) => s.k === "stove" && s.done >= 1));
+    if (stove && p.meat && (p.meat >= 3 || g.timer < 25)) return { ok: () => p.meat > 0 && stove.done >= 1, run: (dt) => workOn(g, p, 0, stove.x, stove.y, dt) };
+    const game = g.food < g.crew * 5 && g.timer > 20 && near([...g.animals.values()].filter((a) => dist(a.x, a.y, C, C) < 20 * T));
+    if (game) return { ok: () => g.animals.has(game.id), run: (dt) => {
+      if (game.dead) return workOn(g, p, 0, game.x, game.y, dt);
+      if (p.l === 0 && dist(p.x, p.y, game.x, game.y) < 6.5 * T) { p.inp.ax = game.x; p.inp.ay = game.y; p.inp.fire = true; } else go(g, p, 0, game.x, game.y, dt);
+    } };
+  }
   // Leave some scrap on the table so people always have something to spend.
-  const spare = g.scrap - (g.wave ? 25 : 10);
-  if (r !== "digger") for (const [k, l, cx, cy, who] of PLAN) {
+  // With real players around they leave enough for a weapon and a few walls.
+  let humans = false;
+  for (const q of g.players.values()) if (!q.bot && !q.away) humans = true;
+  const spare = g.scrap - (humans ? 80 : g.wave ? 25 : 10);
+  if (r !== "digger") for (const [k, l, cx, cy, who, up] of PLAN) {
     if (who !== r && !(who === "builder" && (r === "gunner" || r === "medic") && !fight)) continue;
     const s = g.structs.get(g.grid[l][cy * W + cx]);
-    if (s && !(k === "steel" && s.k === "wall" && s.done >= 1)) continue;
+    if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : k === "steel" ? s?.k !== "wall" || s.done < 1 || s.up : s) continue;
     if (BUILD[k].power && g.demand + BUILD[k].power > g.supply) continue;
     if (spare < BUILD[k].cost + (k === "steel" ? 120 : 0)) break;
     if (g.terr[l][cy * W + cx]) return digJob(g, p, l, cy * W + cx);
-    return { ok: () => !g.grid[l][cy * W + cx] || k === "steel", run: (dt) => {
-      if (p.l === l && dist(p.x, p.y, mid(cx), mid(cy)) < T * 2.2) { g.place(p, k, cx, cy); p.brain.job = null; }
+    return { ok: () => up || !g.grid[l][cy * W + cx] || k === "steel", run: (dt) => {
+      if (p.l === l && dist(p.x, p.y, mid(cx), mid(cy)) < T * 2.2) { g.place(p, k, cx, cy, k === "gate" ? (Math.abs(cx - MID) > Math.abs(cy - MID) ? 1 : 0) : outward(cx - MID, cy - MID)); p.brain.job = null; }
       else go(g, p, l, mid(cx), mid(cy), dt);
     } };
   }

@@ -1,8 +1,10 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
+  BOSSES, BOSS_EVERY, WEAPONS, GUNS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, JUMP,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
-import { at, solid, slide } from "./grid.js";
+import { at, solid, slide, onTop } from "./grid.js";
+import { updateBoss } from "./bosses.js";
 import { think } from "./bots.js";
 
 const mid = (c) => (c + 0.5) * T;
@@ -28,10 +30,16 @@ export class World {
     this.players = new Map();
     this.structs = new Map();
     this.robots = new Map();
+    this.animals = new Map();
+    this.bullets = [];
+    this.later = []; // things in flight: grenades, shells, rockets
+    this.herd = 0;
+    this.fielded = 1;
     this.nextId = 1;
     this.terr = [new Uint8Array(W * W), new Uint8Array(W * W)];
     this.dug = [new Float32Array(W * W), new Float32Array(W * W)];
     this.grid = [new Int32Array(W * W), new Int32Array(W * W)];
+    this.over = [new Int32Array(W * W), new Int32Array(W * W)]; // turrets and coils bolted on top of a wall or tower
     this.flow = [new Float32Array(W * W), new Float32Array(W * W)];
     this.flowDirty = true;
     this.flowAt = -1;
@@ -115,17 +123,22 @@ export class World {
     return out;
   }
   layersOf(s) { return s.l === 2 ? [0, 1] : [s.l]; }
-  addStruct(k, l, cx, cy, built, by) {
+  addStruct(k, l, cx, cy, built, by, rot = 0, mnt = false) {
     const max = Math.round(BUILD[k].hp * (k === "main" || k === "breach" ? 1 : this.mods.wall));
-    const s = { id: this.nextId++, k, l, cx, cy, x: mid(cx), y: mid(cy), max, hp: built ? max : 1, done: built ? 1 : 0, grow: 0, spark: 0, cd: this.rand(), ruin: 0, by };
+    const s = { id: this.nextId++, k, l, cx, cy, x: mid(cx), y: mid(cy), max, hp: built ? max : 1, done: built ? 1 : 0, grow: 0, spark: 0, cd: this.rand(), ruin: 0, up: 0, by, rot, mnt };
     this.structs.set(s.id, s);
-    for (const ly of this.layersOf(s)) for (const i of this.cellsOf(s)) this.grid[ly][i] = s.id;
+    if (mnt) this.over[l][cy * W + cx] = s.id;
+    else for (const ly of this.layersOf(s)) for (const i of this.cellsOf(s)) this.grid[ly][i] = s.id;
     this.dirtyS.add(s);
     this.flowDirty = true;
     return s;
   }
+  mountOn(s) { return !s.mnt && s.l !== 2 ? this.structs.get(this.over[s.l][s.cy * W + s.cx]) : undefined; }
   removeStruct(s) {
-    for (const ly of this.layersOf(s)) for (const i of this.cellsOf(s)) if (this.grid[ly][i] === s.id) this.grid[ly][i] = 0;
+    const up = this.mountOn(s);
+    if (up) this.removeStruct(up);
+    if (s.mnt) this.over[s.l][s.cy * W + s.cx] = 0;
+    else for (const ly of this.layersOf(s)) for (const i of this.cellsOf(s)) if (this.grid[ly][i] === s.id) this.grid[ly][i] = 0;
     this.structs.delete(s.id);
     this.dirtyS.delete(s);
     this.gone.push(s.id);
@@ -136,7 +149,7 @@ export class World {
   addPlayer(id, name, role, bot = false) {
     const p = {
       id, name, role: ROLES[role] ? role : "builder", bot, l: 0, x: 0, y: 0, aim: 0, hp: 100, max: 100, warp: 0,
-      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, act: null, prog: 0, hurt: 0, away: false, ready: false,
+      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, gun: "rifle", own: new Set(["rifle"]), nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
       inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false },
       stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
     };
@@ -155,6 +168,7 @@ export class World {
     p.inp.x = p.x;
     p.inp.y = p.y;
     p.hp = p.max;
+    p.heal = 0;
     p.down = 0;
     p.rev = 0;
     p.warp++;
@@ -180,7 +194,13 @@ export class World {
     if (c === "v" && this.vote && this.vote.cards[a]) { this.vote.by.set(p.id, a); this.vote.dirty = true; return; }
     if (c === "r" && this.phase !== "wave") { p.ready = !p.ready; return; }
     if (p.down) return;
-    if (c === "b") this.place(p, a, b, d);
+    if (c === "b") this.place(p, a, b, d, m[4]);
+    else if (c === "o") this.rotate(p, a, b);
+    else if (c === "j") this.jump(p);
+    else if (c === "n") this.toss(p);
+    else if (c === "h") this.bandage(p);
+    else if (c === "w") { if (p.own.has(a)) p.gun = a; }
+    else if (c === "g") this.craft(p, a);
     else if (c === "x") this.dismantle(p, a, b);
     else if (c === "f") this.useHatch(p);
     else if (c === "q") this.eat(p);
@@ -197,28 +217,106 @@ export class World {
     for (const l of def.on === 3 ? [0, 1] : [p.l]) {
       if (this.terr[l][i]) return def.on === 3 ? (l ? "Dig out the spot below first" : "Something is in the way up top") : "Clear the spot first";
       const s = this.structs.get(this.grid[l][i]);
-      if (s && !(s.ruin || (k === "steel" && s.k === "wall"))) return "Something is already there";
+      if (def.from) {
+        if (s?.k !== def.from || s.done < 1) return "Only a finished barricade can become steel";
+        if (s.up) return "Already being upgraded";
+        continue;
+      }
+      if (s && this.mountable(k, l, i)) continue;
+      if (s && !s.ruin) return "Something is already there";
     }
     if (this.scrap < def.cost) return "Not enough scrap";
     return null;
   }
-  place(p, k, cx, cy) {
+  // Turrets and coils can sit on a finished wall or tower that has nothing on it yet.
+  mountable(k, l, i) {
+    const s = this.structs.get(this.grid[l][i]);
+    return (k === "turret" || k === "tesla") && !!s && s.done >= 1 && (s.k === "wall" || s.k === "steel" || s.k === "tower") && !this.over[l][i];
+  }
+  place(p, k, cx, cy, rot) {
     const no = this.canPlace(p, k, cx, cy);
     if (no) { this.fx.push(["no", p.id, no]); return null; }
-    const def = BUILD[k], i = cy * W + cx;
+    const def = BUILD[k], i = cy * W + cx, mnt = def.on !== 3 && this.mountable(k, p.l, i);
+    if (def.from) {
+      // An upgrade never opens a gap: the barricade stands until the steel is finished. Progress lives in grow.
+      const s = this.structs.get(this.grid[p.l][i]);
+      s.up = 1; s.grow = 0;
+      this.scrap -= def.cost;
+      this.dirtyS.add(s);
+      this.fx.push(["put", p.l, s.x, s.y]);
+      return s;
+    }
+    if (![0, 1, 2, 3].includes(rot)) {
+      const wall = (n) => /^(wall|steel|gate)$/.test(this.structs.get(this.grid[p.l][n])?.k);
+      rot = k === "gate" && (wall(i - W) || wall(i + W)) ? 1 : 0;
+    }
     for (const l of def.on === 3 ? [0, 1] : [p.l]) {
       const s = this.structs.get(this.grid[l][i]);
-      if (s) this.removeStruct(s);
+      if (s && !mnt) this.removeStruct(s);
     }
     this.scrap -= def.cost;
     this.fx.push(["put", p.l, mid(cx), mid(cy)]);
-    return this.addStruct(k, def.on === 3 ? 2 : p.l, cx, cy, false, p.id);
+    return this.addStruct(k, def.on === 3 ? 2 : p.l, cx, cy, false, p.id, rot, mnt);
+  }
+  rotate(p, cx, cy) {
+    if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= W || cy >= W) return;
+    const i = cy * W + cx, s = this.structs.get(this.over[p.l][i]) || this.structs.get(this.grid[p.l][i]);
+    if (!s || !BUILD[s.k].cost || dist(p.x, p.y, s.x, s.y) > PLACE_REACH) return;
+    s.rot = (s.rot + 1) % 4;
+    this.dirtyS.add(s);
+  }
+  jump(p) {
+    if (p.air > 0 || this.t < p.jumped) return;
+    p.air = JUMP + 0.06; // a touch longer than the browser shows, to absorb network jitter
+    p.jumped = this.t + JUMP + 0.12;
+    this.fx.push(["jump", p.l, r1(p.x), r1(p.y), p.id]);
+  }
+  // Where a throw lands: capped by range, and by the tunnel wall underground.
+  aimSpot(p, max) {
+    const a = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x), want = Math.min(max, dist(p.inp.ax, p.inp.ay, p.x, p.y));
+    let d = want;
+    if (p.l === 1) for (let k = 12; k < want; k += 10) if (this.terr[1][at(p.x + Math.cos(a) * k, p.y + Math.sin(a) * k)]) { d = Math.max(0, k - 10); break; }
+    return [clamp(p.x + Math.cos(a) * d, 0, SIZE), clamp(p.y + Math.sin(a) * d, 0, SIZE)];
+  }
+  power(p) { return this.mods.ammo * (p.role === "gunner" ? 1.5 : 1) * (1 + 0.15 * (this.shops || 0)); }
+  toss(p) {
+    if (p.nade < 1 || this.t < p.tossed) return;
+    p.nade--;
+    p.tossed = this.t + 0.6;
+    const [x, y] = this.aimSpot(p, NADE.reach), l = p.l;
+    this.fx.push(["nade", l, r1(p.x), r1(p.y), r1(x), r1(y), NADE.fuse]);
+    this.later.push({ t: NADE.fuse, go: () => this.blast(l, x, y, NADE.r, NADE.dmg * this.power(p), true, p) });
+  }
+  bandage(p) {
+    if (p.band < 1) return void this.fx.push(["no", p.id, "No bandages. Craft some at The Hatch"]);
+    let who = p.hp < p.max && p.heal <= 0 ? p : null;
+    for (const q of this.players.values()) if (q !== p && q.l === p.l && !q.down && q.heal <= 0 && q.hp < q.max && dist(p.x, p.y, q.x, q.y) < T * 2.6 && dist(p.inp.ax, p.inp.ay, q.x, q.y) < 44) who = q;
+    if (!who) return;
+    p.band--;
+    who.heal = p.role === "medic" ? 80 : 55;
+    this.fx.push(["+", who.l, who.x, who.y, "BANDAGED", "heal"]);
+  }
+  canCraft(p) {
+    if (dist(p.x, p.y, CENTER, CENTER) < T * 3.4) return true;
+    for (const s of this.structs.values()) if (s.k === "shop" && s.done >= 1 && s.l === p.l && dist(p.x, p.y, s.x, s.y) < T * 2.5) return true;
+    return false;
+  }
+  craft(p, k) {
+    const gun = Object.hasOwn(WEAPONS, k) && WEAPONS[k], item = Object.hasOwn(GEAR, k) && GEAR[k];
+    if (!gun && !item) return;
+    if (gun && p.own.has(k)) { p.gun = k; return; }
+    const no = !this.canCraft(p) ? "Craft beside The Hatch or a workshop" : this.scrap < (gun || item).cost ? "Not enough scrap" : item && p[k] >= item.max ? "You can't carry more" : null;
+    if (no) return void this.fx.push(["no", p.id, no]);
+    this.scrap -= (gun || item).cost;
+    if (gun) { p.own.add(k); p.gun = k; this.news.push(`${p.name} built a ${gun.name.toLowerCase()}`); } else p[k]++;
+    this.fx.push(["done", p.l, r1(p.x), r1(p.y)]);
   }
   dismantle(p, cx, cy) {
     if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= W || cy >= W) return;
-    const s = this.structs.get(this.grid[p.l][cy * W + cx]);
+    const s = this.structs.get(this.over[p.l][cy * W + cx]) || this.structs.get(this.grid[p.l][cy * W + cx]);
     if (!s || !BUILD[s.k].cost || dist(p.x, p.y, s.x, s.y) > PLACE_REACH) return;
     if (!s.ruin) this.scrap += Math.floor(BUILD[s.k].cost * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)));
+    if (s.up) this.scrap += BUILD.steel.cost;
     this.fx.push(["put", p.l, s.x, s.y]);
     this.removeStruct(s);
   }
@@ -266,19 +364,22 @@ export class World {
       if (v < bs) (bs = v), (best = s);
     };
     for (const q of this.players.values()) if (q.down && q !== p && q.l === p.l) consider({ q }, q.x, q.y, REACH, -120);
+    if (p.l === 0) for (const a of this.animals.values()) if (a.dead) consider({ a }, a.x, a.y, REACH, -20);
     const cx0 = Math.floor(p.x / T), cy0 = Math.floor(p.y / T), seen = new Set();
     for (let cy = cy0 - 2; cy <= cy0 + 2; cy++) for (let cx = cx0 - 2; cx <= cx0 + 2; cx++) {
       if (cx < 0 || cy < 0 || cx >= W || cy >= W) continue;
-      const i = cy * W + cx, s = this.structs.get(this.grid[p.l][i]);
-      if (s) {
-        if (seen.has(s.id)) continue;
+      const i = cy * W + cx, pair = [this.structs.get(this.grid[p.l][i]), this.structs.get(this.over[p.l][i])];
+      if (pair[0]) for (const s of pair) {
+        if (!s || seen.has(s.id)) continue;
         seen.add(s.id);
         const reach = s.k === "main" ? T * 2.9 : REACH;
         if (s.k === "breach") consider({ s }, s.x, s.y, REACH, -100);
         else if (s.spark) consider({ s }, s.x, s.y, REACH, -80);
-        else if (s.done < 1) consider({ s }, s.x, s.y, reach, -30);
+        else if (s.done < 1 || s.up) consider({ s }, s.x, s.y, reach, -30);
         else if (s.hp < s.max) consider({ s }, s.x, s.y, reach, -10 + 20 * (s.hp / s.max));
+        else if (s.k === "stove") { if (p.meat > 0) consider({ s }, s.x, s.y, REACH, -25); }
         else if (s.k === "garden") consider({ s }, s.x, s.y, REACH, s.grow >= 1 ? -25 : 25);
+        else if (s.k === "wall" && p.fresh) consider({ s, up: true }, s.x, s.y, REACH, 15);
       } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
     }
     return best;
@@ -288,14 +389,24 @@ export class World {
   work(p, dt) {
     const w = this.findWork(p);
     if (!w) { p.act = null; p.prog = 0; return; }
+    if (w.up) {
+      // Holding E on a finished barricade buys the steel. The short wait, and one wall per press, stop accidental spending.
+      p.act = [w.s.x, w.s.y]; p.prog = 0;
+      if ((p.charge += dt) < 0.35) return;
+      p.fresh = false;
+      this.place(p, "steel", w.s.cx, w.s.cy);
+      return;
+    }
+    p.fresh = false;
     const v = this.toolSpeed(p) * dt, role = p.role;
     if (w.q) {
       p.act = [w.q.x, w.q.y];
-      w.q.rev += (v / 2.4) * (role === "medic" ? 3 : 1);
+      w.q.rev += (v / 2.4) * (role === "medic" ? 3 : 1) * (p.band ? 1.8 : 1);
       p.prog = w.q.rev;
       if (w.q.rev >= 1) {
         const q = w.q;
-        q.down = 0; q.rev = 0; q.hp = 55; q.warp++;
+        q.down = 0; q.rev = 0; q.hp = p.band ? 85 : 55; q.warp++;
+        if (p.band) p.band--;
         q.inp.x = q.x; q.inp.y = q.y;
         p.stats.revived++;
         this.news.push(`${p.name} got ${q.name} back up`);
@@ -304,6 +415,19 @@ export class World {
       return;
     }
     if (w.s) return this.workStruct(p, w.s, v);
+    if (w.a) {
+      p.act = [w.a.x, w.a.y];
+      if (p.meat >= MEAT_MAX) { p.prog = 0; if (!p.bot && this.rand() < 0.04) this.fx.push(["no", p.id, "Your pack is full. Cook that meat first"]); return; }
+      w.a.cut += v / 1.3 * (role === "gunner" ? 1.6 : 1);
+      p.prog = w.a.cut;
+      if (w.a.cut >= 1) {
+        const got = Math.min(MEAT_MAX - p.meat, ANIMALS[w.a.k].meat + (role === "gunner" ? 1 : 0));
+        p.meat += got;
+        this.animals.delete(w.a.id);
+        this.fx.push(["+", 0, w.a.x, w.a.y, `+${got} raw meat`, "food"]);
+      }
+      return;
+    }
     const i = w.i, code = this.terr[p.l][i], def = TERR[code];
     p.act = [mid(i % W), mid(Math.floor(i / W))];
     this.dug[p.l][i] += (v / def.time) * (role === "digger" ? 2.5 : 1);
@@ -358,6 +482,19 @@ export class World {
       this.dirtyS.add(s);
       return;
     }
+    if (s.up) {
+      s.grow = Math.min(1, s.grow + (v / BUILD.steel.time) * skill);
+      p.prog = s.grow;
+      if (s.grow >= 1) {
+        s.k = "steel"; s.up = 0; s.grow = 0;
+        s.hp = s.max = Math.round(BUILD.steel.hp * this.mods.wall);
+        p.stats.built++;
+        this.flowDirty = true;
+        this.fx.push(["done", s.l, s.x, s.y]);
+      }
+      this.dirtyS.add(s);
+      return;
+    }
     if (s.hp < s.max) {
       const broke = this.scrap < 1;
       const add = Math.min(s.max - s.hp, 46 * v * skill * (broke ? 0.3 : 1));
@@ -366,6 +503,20 @@ export class World {
       p.prog = s.hp / s.max;
       this.repairDebt += add / 16;
       if (this.repairDebt >= 1 && !broke) { this.repairDebt--; this.scrap--; }
+      this.dirtyS.add(s);
+      return;
+    }
+    if (s.k === "stove" && p.meat > 0) {
+      s.grow += (v / 1.7) * (role === "farmer" ? 2 : 1);
+      p.prog = s.grow;
+      if (s.grow >= 1) {
+        const got = Math.round(4 * this.mods.crop);
+        s.grow = 0;
+        p.meat--;
+        this.food += got;
+        p.stats.food += got;
+        this.fx.push(["+", s.l, s.x, s.y, `+${got}`, "food"], ["cook", s.l, s.x, s.y]);
+      }
       this.dirtyS.add(s);
       return;
     }
@@ -386,30 +537,54 @@ export class World {
     const s = this.structs.get(this.grid[p.l][at(p.x, p.y)]);
     return s && s.k === "tower" && s.done >= 1 ? s : null;
   }
-  // Marches a ray and returns the first robot on it. Terrain stops shots underground.
+  // Everything a trigger pull can do, by weapon. Terrain stops shots underground.
   shoot(p) {
-    const tower = this.towerOf(p);
-    const range = (tower ? 15 : 9) * T;
-    const a = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x), ux = Math.cos(a), uy = Math.sin(a);
-    let reach = range;
-    if (p.l === 1) for (let d = 12; d < range; d += 12) if (this.terr[1][at(p.x + ux * d, p.y + uy * d)]) { reach = d; break; }
-    let best = null, bt = reach;
-    for (const e of this.robots.values()) {
-      if (e.l !== p.l) continue;
-      const rx = e.x - p.x, ry = e.y - p.y, along = rx * ux + ry * uy;
-      if (along < 0 || along > bt + e.r) continue;
-      if (Math.abs(rx * uy - ry * ux) < e.r + 7) (best = e), (bt = along);
+    const tower = this.towerOf(p), w = WEAPONS[p.gun], kind = GUNS.indexOf(p.gun);
+    const range = w.range * T * (tower ? 1.6 : 1), dmg = w.dmg * this.power(p) * (tower ? 1.6 : 1);
+    const aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
+    const herd = p.l === 0 ? [...this.animals.values()].filter((a) => !a.dead) : [];
+    const hurt = (e, d) => (e.scared === undefined ? this.hurtRobot(e, d, p, p.x, p.y) : this.hurtAnimal(e, d, p));
+    if (w.cone) {
+      this.fx.push(["fl", p.l, r1(p.x), r1(p.y), Math.round(aim * 100) / 100, p.id]);
+      for (const e of [...this.robots.values(), ...herd]) {
+        const d = dist(e.x, e.y, p.x, p.y) - (e.r || 9);
+        if (e.l === p.l && d < range && Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - aim) > Math.cos(w.cone + 12 / Math.max(20, d)) && (p.l === 0 || this.clearShot(p.x, p.y, e.x, e.y))) hurt(e, dmg);
+      }
+      return;
     }
-    const dmg = 13 * this.mods.ammo * (p.role === "gunner" ? 1.5 : 1) * (tower ? 1.8 : 1) * (1 + 0.15 * this.shops);
-    this.fx.push(["s", p.l, r1(p.x), r1(p.y), r1(p.x + ux * bt), r1(p.y + uy * bt), p.id, best ? 1 : 0]);
-    if (best) this.hurtRobot(best, dmg, p);
+    for (let n = 0; n < (w.pellets || 1); n++) {
+      const a = aim + (w.spread ? (w.pellets ? (n / (w.pellets - 1) - 0.5) * w.spread : (this.rand() - 0.5) * w.spread) : 0), ux = Math.cos(a), uy = Math.sin(a);
+      let reach = w.blast ? Math.min(range, dist(p.inp.ax, p.inp.ay, p.x, p.y)) : range;
+      if (p.l === 1) for (let d = 12; d < reach; d += 12) if (this.terr[1][at(p.x + ux * d, p.y + uy * d)]) { reach = d; break; }
+      const hits = [];
+      for (const e of [...this.robots.values(), ...herd]) {
+        if (e.l !== p.l) continue;
+        const rx = e.x - p.x, ry = e.y - p.y, along = rx * ux + ry * uy, r = e.r || 11;
+        if (along < 0 || along > reach + r || Math.abs(rx * uy - ry * ux) > r + 7) continue;
+        hits.push([along, e]);
+      }
+      hits.sort((q, z) => q[0] - z[0]);
+      const struck = hits.slice(0, w.pierce || 1), end = struck.length && struck.length >= (w.pierce || 1) ? struck[struck.length - 1][0] : reach;
+      const ex = p.x + ux * end, ey = p.y + uy * end;
+      if (w.blast) {
+        const time = end / 460, l = p.l;
+        this.fx.push(["rk", l, r1(p.x), r1(p.y), r1(ex), r1(ey), Math.round(time * 100) / 100, p.id]);
+        this.later.push({ t: time, go: () => this.blast(l, ex, ey, w.blast, dmg, true, p) });
+        return;
+      }
+      this.fx.push(["s", p.l, r1(p.x), r1(p.y), r1(ex), r1(ey), p.id, struck.length ? 1 : 0, kind]);
+      for (const [, e] of struck) hurt(e, dmg);
+    }
   }
 
   updatePlayer(p, dt) {
-    p.cd -= dt; p.eat -= dt; p.hurt -= dt;
+    p.cd -= dt; p.eat -= dt; p.hurt -= dt; p.air -= dt;
     if (p.down) {
       p.act = null;
       p.down -= dt;
+      // Downed players can drag themselves toward help.
+      const cx = p.inp.x - p.x, cy = p.inp.y - p.y, c = Math.hypot(cx, cy);
+      if (c > 0.01 && !p.away && !p.bot) { const s = Math.min(c, this.speedOf(p) * 0.22 * dt * 1.3); slide(this, p, (cx / c) * s, (cy / c) * s, PLAYER_R); }
       if (p.down <= 0) { this.spawn(p, 1); p.hp = 60; }
       return;
     }
@@ -419,12 +594,13 @@ export class World {
     if (d > 0.01) {
       // Claimed positions are only ever approached at walking speed, with a little slack for jitter.
       const step = Math.min(d, this.speedOf(p) * dt * 1.3);
-      slide(this, p, (dx / d) * step, (dy / d) * step, PLAYER_R);
+      slide(this, p, (dx / d) * step, (dy / d) * step, PLAYER_R, false, p.air > 0 || onTop(this, p));
     }
     p.aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     if (p.inp.work) this.work(p, dt);
-    else { p.act = null; p.prog = 0; }
-    if (p.inp.fire && !p.inp.work && p.cd <= 0) { p.cd = 0.22; this.shoot(p); }
+    else { p.act = null; p.prog = 0; p.fresh = !p.bot; p.charge = 0; }
+    if (p.inp.fire && !p.inp.work && p.cd <= 0) { p.cd = Math.max(p.cd, -dt) + WEAPONS[p.gun].cd; this.shoot(p); }
+    if (p.heal > 0) { const h = Math.min(p.heal, 24 * dt); p.heal -= h; p.hp = Math.min(p.max, p.hp + h); if (p.hp >= p.max) p.heal = 0; }
     if (p.fed && p.hurt <= 0 && p.hp < p.max) p.hp = Math.min(p.max, p.hp + 3 * dt);
     if (p.role === "medic") for (const q of this.players.values())
       if (q.l === p.l && !q.down && q.hp < q.max && dist(p.x, p.y, q.x, q.y) < T * 4) q.hp = Math.min(q.max, q.hp + 5 * dt);
@@ -432,6 +608,7 @@ export class World {
   hurtPlayer(p, dmg) {
     if (p.down || p.away) return;
     if (this.towerOf(p)) dmg *= 0.5;
+    p.heal = Math.max(0, p.heal - dmg);
     p.hp -= dmg * this.mods.vest;
     p.hurt = 5;
     this.fx.push(["ow", p.l, r1(p.x), r1(p.y), p.id]);
@@ -454,17 +631,19 @@ export class World {
     if (s.k === "mine" || s.done < 1) return this.removeStruct(s);
     // Wrecked defenses leave a rebuildable frame: half price, no need to place it again.
     this.wrecked++;
-    s.done = 0; s.hp = 1; s.ruin = 1; s.spark = 0; s.grow = 0;
+    const up = this.mountOn(s);
+    if (up) this.hurtStruct(up, 1e9, l);
+    s.done = 0; s.hp = 1; s.ruin = 1; s.spark = 0; s.grow = 0; s.up = 0;
   }
-  blast(l, x, y, r, dmg, onRobots) {
+  blast(l, x, y, r, dmg, onRobots, by) {
     this.fx.push(["x", l, r1(x), r1(y), r]);
-    if (onRobots) { for (const e of [...this.robots.values()]) if (e.l === l && dist(e.x, e.y, x, y) < r + e.r) this.hurtRobot(e, dmg); return; }
+    if (onRobots) { for (const e of [...this.robots.values()]) if (e.l === l && dist(e.x, e.y, x, y) < r + e.r) this.hurtRobot(e, dmg, by); if (l === 0) for (const a of this.animals.values()) if (dist(a.x, a.y, x, y) < r) this.hurtAnimal(a, dmg, by); return; }
     for (const s of [...this.structs.values()]) {
       if ((s.l !== 2 && s.l !== l) || s.done < 1 || s.k === "breach") continue;
       const d = dist(s.x, s.y, x, y) - (s === this.main ? T : 0);
       if (d < r) this.hurtStruct(s, dmg * (1 - (0.6 * Math.max(0, d)) / r), l);
     }
-    for (const p of this.players.values()) if (p.l === l && dist(p.x, p.y, x, y) < r) this.hurtPlayer(p, dmg * 0.4);
+    for (const p of this.players.values()) if (p.l === l && p.air <= 0 && dist(p.x, p.y, x, y) < r) this.hurtPlayer(p, dmg * 0.4);
   }
   nearestRobot(l, x, y, range, skip) {
     let best = null, bd = range;
@@ -482,7 +661,8 @@ export class World {
   }
   updateStructs(dt) {
     let supply = 6, demand = 0, shops = 0;
-    const fighting = this.phase === "wave";
+    const fighting = this.phase === "wave", jam = [...this.robots.values()].filter((e) => e.k === "jammer");
+    const jammed = (s) => { for (const e of jam) if (e.l === s.l && dist(e.x, e.y, s.x, s.y) < 4.5 * T) return true; return false; };
     for (const s of this.structs.values()) {
       if (s.done < 1) continue;
       if (s.k === "gen") {
@@ -508,18 +688,21 @@ export class World {
       } else if (s.k === "turret") {
         s.cd -= dt * juice;
         if (s.cd > 0) continue;
-        const e = this.nearestRobot(s.l, s.x, s.y, 7.5 * T);
-        if (!e || (s.l === 1 && !this.clearShot(s.x, s.y, e.x, e.y))) { s.cd = 0.15; continue; }
+        // Longest reach is out the front, so which way you face it matters.
+        const high = s.mnt ? 1.5 * T : 0, front = (s.rot * Math.PI) / 2;
+        let e = this.nearestRobot(s.l, s.x, s.y, 9.5 * T + high);
+        if (e && dist(e.x, e.y, s.x, s.y) - e.r > 6.5 * T + high && Math.cos(Math.atan2(e.y - s.y, e.x - s.x) - front) < 0.62) e = this.nearestRobot(s.l, s.x, s.y, 6.5 * T + high);
+        if (!e || jammed(s) || (s.l === 1 && !this.clearShot(s.x, s.y, e.x, e.y))) { s.cd = 0.15; continue; }
         s.cd = 0.34;
         this.fx.push(["t", s.l, s.x, s.y, r1(e.x), r1(e.y), s.id]);
-        this.hurtRobot(e, 9.5 * this.mods.turret);
+        this.hurtRobot(e, 9.5 * this.mods.turret, null, s.x, s.y);
       } else if (s.k === "tesla") {
         s.cd -= dt * juice;
-        if (s.cd > 0) continue;
+        if (s.cd > 0 || jammed(s)) continue;
         const hit = new Set(), path = [s.x, s.y];
         let x = s.x, y = s.y;
         for (let k = 0; k < 6; k++) {
-          const e = this.nearestRobot(0, x, y, (k ? 3 : 5.5) * T, hit);
+          const e = this.nearestRobot(0, x, y, (k ? 3 : s.mnt ? 6.8 : 5.5) * T, hit);
           if (!e) break;
           hit.add(e); (x = e.x), (y = e.y);
           path.push(r1(x), r1(y));
@@ -576,23 +759,107 @@ export class World {
   }
   spawnRobot(k, l, x, y) {
     const def = BOTS[k], n = this.wave;
-    const hp = def.hp * 1.085 ** (n - 1) * (k === "boss" ? 0.45 + 0.14 * this.fielded : 0.95 + 0.055 * this.fielded);
-    const e = { id: this.nextId++, k, l, x, y, hp, max: hp, r: def.r, cd: this.rand(), hunt: this.rand() < 0.25, raid: this.rand() < 0.6, dive: 0, slam: 5, sum: 8 };
+    const hp = def.hp * 1.085 ** (n - 1) * (def.boss ? 0.45 + 0.14 * this.fielded : 0.95 + 0.055 * this.fielded);
+    const e = { id: this.nextId++, k, l, x, y, hp, max: hp, r: def.r, cd: this.rand(), hunt: this.rand() < 0.25, raid: this.rand() < 0.6, dive: 0, slam: 5, sum: 8, face: 0, clock: 0 };
     this.robots.set(e.id, e);
+    if (k === "worm") for (let j = 0; j < 11; j++) { const s = this.spawnRobot("seg", l, x, y); s.of = e; s.nth = j + 1; }
+    if (def.boss) { this.news.push(`${def.name} has awoken!`); this.fx.push(["roar", l, r1(x), r1(y), BOT_KINDS.indexOf(k)]); }
     return e;
   }
-  hurtRobot(e, dmg, p) {
+  hurtRobot(e, dmg, p, sx, sy) {
+    if (e.of) { e = e.of; dmg *= 0.4; }
     if (e.hp <= 0) return;
+    if (e.k === "shield" && sx !== undefined && Math.cos(Math.atan2(sy - e.y, sx - e.x) - e.face) > 0.45) { dmg *= 0.2; if (this.rand() < 0.4) this.fx.push(["tink", e.l, r1(e.x), r1(e.y)]); }
     e.hp -= dmg;
     if (p) p.stats.damage += dmg;
     if (e.hp > 0) return;
     this.robots.delete(e.id);
+    if (e.k === "worm") for (const s of [...this.robots.values()]) if (s.of === e) { this.robots.delete(s.id); this.fx.push(["die", s.l, r1(s.x), r1(s.y), BOT_KINDS.indexOf("seg")]); }
+    if (e.k === "splitter") for (let j = 0; j < 3; j++) this.spawnRobot("mini", e.l, e.x + this.rand() * 16 - 8, e.y + this.rand() * 16 - 8);
     this.kills++;
     if (p) p.stats.kills++;
     if (BOTS[e.k].scrap > 1 || this.rand() < 0.35) this.scrap += Math.round(BOTS[e.k].scrap * this.mods.salvage);
     this.fx.push(["die", e.l, r1(e.x), r1(e.y), BOT_KINDS.indexOf(e.k)]);
-    if (e.k === "boss") this.news.push("The Colossus is scrap metal!");
+    if (BOTS[e.k].boss) this.loot(e);
   }
+  loot(e) {
+    this.news.push(`${BOTS[e.k].name} is scrap metal! Everyone gets loot`);
+    this.fx.push(["loot", e.l, r1(e.x), r1(e.y)]);
+    for (const p of this.players.values()) {
+      const next = GUNS.filter((k) => !p.own.has(k));
+      p.max = Math.min(160, p.max + 10);
+      p.hp = p.down ? p.hp : p.max;
+      p.nade = Math.min(GEAR.nade.max, p.nade + 2);
+      p.band = Math.min(GEAR.band.max, p.band + 2);
+      if (next.length) { const k = this.pick(next); p.own.add(k); if (p.bot) p.gun = k; this.fx.push(["+", p.l, p.x, p.y, WEAPONS[k].name.toUpperCase() + "!", "scrap"]); }
+    }
+  }
+  // Slow glowing bullets that can be sidestepped or jumped.
+  fire(l, x, y, a, speed, dmg, life = 4) {
+    const b = { id: this.nextId++, l, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, dmg, t: life };
+    this.bullets.push(b);
+    this.fx.push(["bul", l, r1(x), r1(y), r1(b.vx), r1(b.vy), life, b.id]);
+  }
+  updateBullets(dt) {
+    this.bullets = this.bullets.filter((b) => {
+      b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt;
+      let hit = b.t <= 0;
+      if (!hit) for (const p of this.players.values()) if (p.l === b.l && !p.down && p.air <= 0 && dist(p.x, p.y, b.x, b.y) < 14) { this.hurtPlayer(p, b.dmg); hit = true; break; }
+      const i = at(b.x, b.y), s = !hit && i >= 0 && this.structs.get(this.grid[b.l][i]);
+      if (i < 0) hit = true;
+      else if (s && s.done >= 1 && BUILD[s.k].solid) { this.hurtStruct(s, b.dmg * 1.4, b.l); hit = true; }
+      if (hit) this.fx.push(["bx", b.l, r1(b.x), r1(b.y), b.id]);
+      return !hit;
+    });
+  }
+  // A shell that lands where the red ring is.
+  lob(l, x0, y0, x, y, time, r, dmg) {
+    this.fx.push(["lob", l, r1(x0), r1(y0), r1(x), r1(y), time, r]);
+    this.later.push({ t: time, go: () => this.blast(l, x, y, r, dmg) });
+  }
+
+  // ---------- wildlife ----------
+  updateAnimals(dt) {
+    let alive = 0;
+    for (const a of [...this.animals.values()]) {
+      if (a.dead) { if ((a.dead -= dt) <= 0) this.animals.delete(a.id); continue; }
+      alive++;
+      const def = ANIMALS[a.k];
+      a.t -= dt; a.mad -= dt;
+      let foe = null, fd = (a.scared > 0 ? 11 : 4.6) * T;
+      a.scared -= dt;
+      for (const p of this.players.values()) if (p.l === 0 && !p.down) { const d = dist(p.x, p.y, a.x, a.y); if (d < fd) (fd = d), (foe = p); }
+      let v = def.speed;
+      if (a.mad > 0 && foe) {
+        a.dir = Math.atan2(foe.y - a.y, foe.x - a.x);
+        if (fd < 24 && foe.air <= 0 && (a.cd -= dt) <= 0) { a.cd = 0.9; this.hurtPlayer(foe, def.dmg); }
+      } else if (foe && a.k !== "boar") { a.dir = Math.atan2(a.y - foe.y, a.x - foe.x) + Math.sin(this.t * 2 + a.id) * 0.5; a.t = 0.6; a.go = true; }
+      else {
+        if (a.t <= 0) { a.t = 1 + this.rand() * 3; a.go = this.rand() < 0.6; a.dir = dist(a.x, a.y, CENTER, CENTER) > 23 * T ? Math.atan2(CENTER - a.y, CENTER - a.x) : this.rand() * 6.28; }
+        v = a.go ? def.speed * 0.24 : 0;
+      }
+      if (v && slide(this, a, Math.cos(a.dir) * v * dt, Math.sin(a.dir) * v * dt, 8, true) >= 0) a.dir += 1.4 + this.rand();
+    }
+    this.herd -= dt;
+    if (this.phase === "wave" || this.herd > 0 || alive >= Math.min(11, 4 + this.crew / 2)) return;
+    this.herd = 2.5;
+    const g = this.rand() * 6.28, d = (13 + this.rand() * 11) * T, x = CENTER + Math.cos(g) * d, y = CENTER + Math.sin(g) * d, q = this.rand();
+    if (!solid(this, 0, at(x, y))) this.addAnimal(q < 0.4 ? "rabbit" : q < 0.8 ? "deer" : "boar", x, y);
+  }
+  addAnimal(k, x, y) {
+    const a = { id: this.nextId++, k, l: 0, x, y, hp: ANIMALS[k].hp, dir: this.rand() * 6.28, t: 0, go: false, scared: 0, mad: 0, cd: 0, dead: 0, cut: 0 };
+    this.animals.set(a.id, a);
+    return a;
+  }
+  hurtAnimal(a, dmg, p) {
+    if (a.dead) return;
+    a.hp -= dmg;
+    a.scared = 6;
+    if (a.k === "boar") a.mad = 7;
+    this.fx.push(["ow", 0, r1(a.x), r1(a.y), ""]);
+    if (a.hp <= 0) { a.dead = 75; if (p) p.stats.hunted = (p.stats.hunted || 0) + 1; }
+  }
+
   attack(e, i) {
     // Whatever tile stopped the robot is what it hits.
     if (i < 0 || e.cd > 0) return;
@@ -610,9 +877,11 @@ export class World {
   updateRobot(e, dt) {
     const def = BOTS[e.k];
     e.cd -= dt;
+    if (def.boss && e.k !== "boss") return updateBoss(this, e, dt);
+    if (e.of) { for (const p of this.players.values()) if (p.l === e.l && !p.down && p.air <= 0 && e.cd <= 0 && dist(p.x, p.y, e.x, e.y) < 24) { e.cd = def.rate; this.hurtPlayer(p, def.dmg); } return; }
     let prey = null, pd = 1e9;
     for (const p of this.players.values()) if (p.l === e.l && !p.down && !p.away) { const d = dist(p.x, p.y, e.x, e.y); if (d < pd) (pd = d), (prey = p); }
-    if (prey && !def.range && e.k !== "bomber" && pd < e.r + PLAYER_R + 9 && e.cd <= 0) {
+    if (prey && !def.range && e.k !== "bomber" && pd < e.r + PLAYER_R + 9 && e.cd <= 0 && prey.air <= 0) {
       e.cd = def.rate;
       this.hurtPlayer(prey, Math.min(def.dmg, 45) * (1 + 0.03 * this.wave));
     }
@@ -628,9 +897,26 @@ export class World {
       if (tx !== undefined) { e.cd = def.rate; e.still = 0.6; this.fx.push(["g", e.l, r1(e.x), r1(e.y), r1(tx), r1(ty)]); }
       else e.cd = 0.25;
     }
+    if (e.k === "welder" && (e.clock -= dt) <= 0) {
+      e.clock = 1.1;
+      let n = 0;
+      for (const o of this.robots.values()) if (o !== e && !o.of && o.l === e.l && o.hp < o.max && dist(o.x, o.y, e.x, e.y) < 3.4 * T) { o.hp = Math.min(o.max, o.hp + Math.min(40, o.max * 0.1)); if (n++ < 4) this.fx.push(["mend", e.l, r1(e.x), r1(e.y), r1(o.x), r1(o.y)]); }
+    }
+    if (e.k === "mortar") {
+      const dc = dist(e.x, e.y, CENTER, CENTER);
+      if (e.cd <= 0 && dc < 14 * T) {
+        e.cd = def.rate;
+        const near = [...this.structs.values()].filter((s) => s.done >= 1 && s.l === 0 && s.k !== "mine" && dist(s.x, s.y, e.x, e.y) < 10 * T);
+        const s = prey && pd < 9 * T && this.rand() < 0.5 ? prey : near.length ? this.pick(near) : this.main;
+        this.lob(0, e.x, e.y, s.x + this.rand() * 30 - 15, s.y + this.rand() * 30 - 15, 1.6, 52, def.dmg * (1 + 0.04 * this.wave));
+      }
+      if (dc < 10.5 * T) return;
+    }
     if (e.k === "boss") {
+      const angry = e.hp < e.max / 2;
+      if (angry && !e.rage) { e.rage = true; this.fx.push(["roar", 0, r1(e.x), r1(e.y), BOT_KINDS.indexOf("boss")]); }
       e.slam -= dt; e.sum -= dt;
-      if (e.slam <= 0) { e.slam = 6; this.blast(0, e.x, e.y, 95, 60 + 5 * this.wave); }
+      if (e.slam <= 0) { e.slam = angry ? 3.4 : 6; this.blast(0, e.x, e.y, 95, 60 + 5 * this.wave); if (angry) for (let k = 0; k < 12; k++) this.fire(0, e.x, e.y, (k / 12) * 6.283 + e.clock, 120, 12, 3.2); e.clock += 0.3; }
       else if (e.slam < 1.2 && !e.told) { e.told = true; this.fx.push(["warn", 0, r1(e.x), r1(e.y), 95]); }
       if (e.slam > 2) e.told = false;
       if (e.slam < 1.2) return;
@@ -658,7 +944,8 @@ export class World {
       }
     }
     let dx = tx - e.x, dy = ty - e.y;
-    const d = Math.hypot(dx, dy) || 1, v = def.speed * (this.event === "swarm" ? 1.1 : 1) * dt;
+    const d = Math.hypot(dx, dy) || 1, v = def.speed * (e.rage ? 1.6 : 1) * (this.event === "swarm" ? 1.1 : 1) * dt;
+    e.face = Math.atan2(dy, dx);
     dx = (dx / d) * Math.min(v, d); dy = (dy / d) * Math.min(v, d);
     if (def.fly) { if (d > T * 2.6) (e.x += dx), (e.y += dy); return; }
     const hit = slide(this, e, dx, dy, Math.min(e.r, 11), true);
@@ -673,7 +960,7 @@ export class World {
       e.mark = null;
       let bd = (e.mad ? 7 : 3.2) * T;
       for (const s of this.structs.values()) {
-        if (s === this.main || s.done < 1 || s.k === "breach" || s.k === "mine" || (s.l !== 2 && s.l !== e.l)) continue;
+        if (s === this.main || s.done < 1 || s.mnt || s.k === "breach" || s.k === "mine" || (s.l !== 2 && s.l !== e.l)) continue;
         const d = dist(s.x, s.y, e.x, e.y);
         if (d < bd && (e.l === 0 || this.clearShot(e.x, e.y, s.x, s.y))) (bd = d), (e.mark = s);
       }
@@ -706,7 +993,7 @@ export class World {
     for (const e of this.robots.values()) {
       const key = (e.l * W + Math.floor(e.y / T)) * W + Math.floor(e.x / T);
       for (const n of [key, key - 1, key - W]) for (const o of cells.get(n) || []) {
-        if (o.l !== e.l) continue;
+        if (o.l !== e.l || e.of || o.of || BOTS[e.k].boss !== BOTS[o.k].boss) continue;
         const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 0.1, gap = (e.r + o.r) * 0.85 - d;
         if (gap <= 0) continue;
         const push = Math.min(2, gap / 2), a = e.k === "boss" ? 0 : 1, b = o.k === "boss" ? 0 : 1;
@@ -725,7 +1012,7 @@ export class World {
     const count = n < 2 ? 1 : n < 5 ? 2 : n < 9 ? 3 : 4;
     const all = [0, 1, 2, 3].sort(() => this.rand() - 0.5);
     this.dirs = all.slice(0, count);
-    this.event = n >= 3 && n % 5 !== 0 && this.rand() < 0.45 ? this.pick(Object.keys(EVENTS)) : null;
+    this.event = n >= 3 && n % BOSS_EVERY !== 0 && this.rand() < 0.45 ? this.pick(Object.keys(EVENTS)) : null;
   }
   startWave() {
     this.wave++;
@@ -739,9 +1026,10 @@ export class World {
     if (!ok) this.news.push("Not enough food! The crew is hungry: slower, and no healing");
     let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded);
     const list = [];
-    if (n % 5 === 0) { list.push("boss"); if (n >= 15) list.push("boss"); budget *= 0.75; }
-    const pool = this.event === "swarm" ? ["runner"] : Object.keys(BOTS).filter((k) => k !== "boss" && BOTS[k].from <= n);
-    const weight = (k) => (k === "scuttler" ? 5 : k === "runner" ? 3 : k === "brute" ? 1.3 : k === "bomber" ? 2 : k === "driller" ? 0.8 : 1.6) * (BOTS[k].from === n ? 2.5 : 1);
+    const turn = n / BOSS_EVERY - 1;
+    if (n % BOSS_EVERY === 0) { list.push(BOSSES[turn % 4]); if (n >= 15) list.push(BOSSES[(turn + 1) % 4]); budget *= 0.55; }
+    const pool = this.event === "swarm" ? ["runner"] : Object.keys(BOTS).filter((k) => BOTS[k].from <= n);
+    const weight = (k) => (k === "scuttler" ? 5 : k === "runner" ? 3 : k === "brute" ? 1.3 : k === "bomber" ? 2 : k === "driller" || k === "welder" || k === "mortar" ? 0.8 : k === "jammer" ? 0.5 : 1.6) * (BOTS[k].from === n ? 2.5 : 1);
     const total = pool.reduce((a, k) => a + weight(k), 0);
     while (budget > 0 && list.length < 420) {
       let r = this.rand() * total, k = pool[0];
@@ -750,12 +1038,12 @@ export class World {
       budget -= BOTS[k].cost;
     }
     const span = Math.min(44, 13 + n * 2.2);
-    this.queue = list.map((k, j) => ({ k, at: k === "boss" ? 6 : (j / list.length) * span + this.rand() * 2, dir: this.pick(this.dirs) })).sort((a, b) => a.at - b.at);
+    this.queue = list.map((k, j) => ({ k, at: BOTS[k].boss ? 5 : (j / list.length) * span + this.rand() * 2, dir: this.pick(this.dirs) })).sort((a, b) => a.at - b.at);
     this.phase = "wave";
     this.timer = 0;
     this.fx.push(["siren"]);
     const fresh = pool.find((k) => BOTS[k].from === n && n > 1);
-    this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${n % 5 === 0 ? ". Something huge is coming" : fresh ? `. New robot: ${fresh}` : ""}`);
+    this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${n % BOSS_EVERY === 0 ? ". Something huge is coming" : fresh ? `. New robot: ${fresh}` : ""}`);
   }
   edgeSpot(dir) {
     for (let k = 0; ; k++) {
@@ -770,6 +1058,7 @@ export class World {
     this.event = null;
     for (const p of this.players.values()) if (p.down) p.down = Math.min(p.down, 0.1);
     this.scrap += 15 + 5 * this.crew;
+    for (const p of this.players.values()) { p.nade = Math.min(GEAR.nade.max, p.nade + 1); p.band = Math.min(GEAR.band.max, p.band + 1); }
     this.news.push(`Wave ${this.wave} survived! Patch it up. +${15 + 5 * this.crew} scrap`);
     this.fx.push(["clear"]);
     this.planWave();
@@ -850,6 +1139,10 @@ export class World {
     this.updateStructs(dt);
     for (const e of [...this.robots.values()]) if (this.robots.has(e.id)) this.updateRobot(e, dt);
     this.separate();
+    this.updateBullets(dt);
+    this.updateAnimals(dt);
+    for (const q of this.later) if ((q.t -= dt) <= 0) q.go();
+    this.later = this.later.filter((q) => q.t > 0);
     if (this.phase === "over") return;
     if (this.phase === "wave") {
       this.timer += dt;
@@ -857,7 +1150,7 @@ export class World {
         const q = this.queue.shift(), [x, y] = this.edgeSpot(q.dir);
         this.spawnRobot(q.k, 0, x, y);
       }
-      if (!this.queue.length && (!this.robots.size || this.timer > 170)) this.endWave();
+      if (!this.queue.length && (!this.robots.size || this.timer > (this.wave % BOSS_EVERY ? 170 : 280))) this.endWave();
     } else {
       this.timer -= dt;
       if (this.vote && (this.vote.left -= dt) <= 0) this.closeVote();
@@ -871,7 +1164,7 @@ export class World {
 
   // ---------- wire format ----------
   packStruct(s) {
-    return [s.id, KINDS.indexOf(s.k), s.cx, s.cy, s.l, Math.ceil(s.hp), s.max, Math.round(s.done * 100), Math.round(s.grow * 100), (s.spark ? 1 : 0) | (s.ruin ? 2 : 0)];
+    return [s.id, KINDS.indexOf(s.k), s.cx, s.cy, s.l, Math.ceil(s.hp), s.max, Math.round(s.done * 100), Math.round(s.grow * 100), (s.spark ? 1 : 0) | (s.ruin ? 2 : 0) | (s.mnt ? 4 : 0) | (s.up ? 8 : 0), s.rot];
   }
   full() {
     return { terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
@@ -882,10 +1175,11 @@ export class World {
       t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave,
       sc: this.scrap, fo: this.food, pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
-        (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0), p.warp,
-        p.down ? Math.ceil(p.down) : 0, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
+        (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0), p.warp,
+        p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
       E: [...this.robots.values()].map((e) => [e.id, BOT_KINDS.indexOf(e.k), Math.round(e.x), Math.round(e.y), Math.max(1, Math.round((e.hp / e.max) * 100)), e.l]),
     };
+    if (this.animals.size) d.A = [...this.animals.values()].map((a) => [a.id, ANIMAL_KINDS.indexOf(a.k), Math.round(a.x), Math.round(a.y), a.dead ? 1 : 0]);
     if (this.dirtyS.size) d.S = [...this.dirtyS].map((s) => this.packStruct(s));
     if (this.gone.length) d.G = this.gone;
     if (this.dirtyT.length) d.T = this.dirtyT;

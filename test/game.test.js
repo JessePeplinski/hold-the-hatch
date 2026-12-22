@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS } from "../src/defs.js";
+import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, BOTS } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
@@ -26,7 +26,7 @@ test("building costs scrap, takes work, and cannot overlap", () => {
 
 test("bad messages are ignored", () => {
   const [g, p] = solo();
-  for (const m of [["b", "main", MID, MID - 5], ["b", "__proto__", 3, 3], ["b", "wall", 1.5, "x"], ["i", NaN, 1, 1, 1, 1], ["i", null], ["x", -1, 9e9], ["v", 0], ["v", "constructor"], []]) g.command(p, m);
+  for (const m of [["b", "main", MID, MID - 5], ["b", "__proto__", 3, 3], ["b", "wall", 1.5, "x"], ["i", NaN, 1, 1, 1, 1], ["i", null], ["x", -1, 9e9], ["v", 0], ["v", "constructor"], ["g", "__proto__"], ["g", "constructor"], ["w", "rocket"], ["w", {}], ["o", 1.5, 2], ["o", -4, 9e9], ["o"], ["b", "wall", 2, 2, "north"], []]) g.command(p, m);
   run(g, 0.2);
   assert.equal(g.structs.size, 1);
   assert.equal(g.scrap, 500);
@@ -99,7 +99,8 @@ test("deltas rebuild the same world the server has", async () => {
   g.begin(); g.delta(); const v = new View(); v.full(JSON.parse(JSON.stringify(g.full())));
   for (let i = 0; i < 20 * 330; i++) { g.step(0.05); if (i % 2) v.delta(JSON.parse(JSON.stringify(g.delta())), new Map()); }
   v.delta(JSON.parse(JSON.stringify(g.delta())), new Map());
-  for (const l of [0, 1]) { assert.deepEqual([...v.terr[l]], [...g.terr[l]]); assert.deepEqual([...v.grid[l]], [...g.grid[l]]); }
+  for (const l of [0, 1]) { assert.deepEqual([...v.terr[l]], [...g.terr[l]]); assert.deepEqual([...v.grid[l]], [...g.grid[l]]); assert.deepEqual([...v.over[l]], [...g.over[l]]); }
+  assert.equal(v.animals.size, g.animals.size);
   assert.equal(v.structs.size, g.structs.size); assert.equal(v.robots.size, g.robots.size);
 });
 
@@ -133,4 +134,102 @@ test("names are cleaned and floods are dropped", () => {
   const r = new Room("TEST", 1, () => 0), a = join(r, 1); r.message(a, '["start"]');
   const p = r.world.players.get(a.last("room").you); let n = 0; const cmd = r.world.command; r.world.command = (...x) => { n++; cmd.apply(r.world, x); };
   for (let i = 0; i < 1000; i++) r.message(a, '["r"]'); assert.ok(n < 100); assert.ok(p);
+});
+
+const aim = (g, p, x, y, flags = 0) => g.command(p, ["i", p.x, p.y, x, y, flags]);
+
+test("hunting: shoot a deer, butcher it, cook the meat, feed the crew", () => {
+  const [g, p] = solo("medic"); g.herd = 1e9;
+  put(g, p, 0, MID, MID - 5);
+  const deer = g.addAnimal("deer", p.x + 90, p.y);
+  let n = 0; while (!deer.dead && n++ < 200) { aim(g, p, deer.x, deer.y, 1); g.step(0.05); }
+  assert.ok(deer.dead, "deer went down");
+  p.x = p.inp.x = deer.x - 20; p.y = p.inp.y = deer.y; aim(g, p, deer.x, deer.y, 2); run(g, 2);
+  assert.equal(p.meat, 3); assert.equal(g.animals.size, 0);
+  const stove = wall(g, 0, MID - 5, MID - 5, "stove"), food = g.food;
+  put(g, p, 0, MID - 5, MID - 4); aim(g, p, stove.x, stove.y, 2); run(g, 7);
+  assert.equal(p.meat, 0); assert.equal(g.food, food + 12);
+});
+
+test("jumping clears walls, and you can stand on them", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 4);
+  for (let x = MID - 6; x <= MID + 6; x++) wall(g, 0, x, MID - 6);
+  p.inp.y = mid(MID - 9); run(g, 2); assert.ok(p.y > mid(MID - 6), "walking is blocked");
+  g.command(p, ["j"]); run(g, 1.2); assert.ok(p.y < mid(MID - 6) - T / 2, "jumping is not");
+  p.y = p.inp.y = mid(MID - 7) + 4; g.command(p, ["j"]); p.inp.y = mid(MID - 6); run(g, 1.5);
+  assert.ok(Math.abs(p.y - mid(MID - 6)) < 2, "landed on top"); p.inp.x += 60; run(g, 1); assert.ok(p.x > mid(MID) + 50, "can walk along it");
+  put(g, p, 0, MID, MID - 3); p.jumped = 0; g.command(p, ["j"]); p.inp.y = mid(MID); run(g, 1); assert.ok(p.y < mid(MID - 1), "nobody jumps onto The Hatch");
+});
+
+test("turrets and coils mount on walls and towers, rotate, and fall with them", () => {
+  const [g, p] = solo("sparky"); put(g, p, 0, MID, MID - 4); g.scrap = 900;
+  const w = wall(g, 0, MID, MID - 5), t = wall(g, 0, MID + 1, MID - 5, "tower"), i = (MID - 5) * W + MID;
+  g.command(p, ["b", "turret", MID, MID - 5, 3]); g.command(p, ["b", "tesla", MID + 1, MID - 5]);
+  const a = g.structs.get(g.over[0][i]), b = g.structs.get(g.over[0][i + 1]);
+  assert.ok(a?.k === "turret" && a.rot === 3 && b?.k === "tesla"); assert.equal(g.structs.get(g.grid[0][i]), w, "wall is still there");
+  g.command(p, ["b", "turret", MID, MID - 5]); assert.equal(g.over[0][i], a.id, "only one per wall");
+  g.command(p, ["o", MID, MID - 5]); assert.equal(a.rot, 0);
+  aim(g, p, a.x, a.y, 2); run(g, 6); assert.equal(a.done, 1, "it can be built up there");
+  g.command(p, ["b", "steel", MID, MID - 5]); aim(g, p, w.x, w.y, 2); run(g, 3); assert.equal(w.k, "steel"); assert.equal(g.structs.get(g.over[0][i]), a, "upgrading the wall keeps the turret");
+  g.hurtStruct(t, 1e6, 0); assert.ok(b.ruin && t.ruin);
+  g.command(p, ["x", MID, MID - 5]); assert.equal(g.over[0][i], 0, "dismantle takes the top one first"); assert.ok(g.grid[0][i]);
+});
+
+test("steel only comes from upgrading a finished barricade, which stands meanwhile", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 4); const i = (MID - 5) * W + MID, steel = () => g.command(p, ["b", "steel", MID, MID - 5]);
+  g.terr[0][i] = 0; steel(); assert.equal(g.grid[0][i], 0, "not on open ground"); assert.equal(g.scrap, 500);
+  g.command(p, ["b", "wall", MID, MID - 5]); const s = g.structs.get(g.grid[0][i]), left = g.scrap;
+  steel(); assert.equal(s.up, 0, "not on a blueprint"); aim(g, p, s.x, s.y, 2); run(g, 1); assert.equal(s.done, 1); aim(g, p, s.x, s.y, 0);
+  steel(); steel(); assert.equal(g.scrap, left - BUILD.steel.cost, "paid once"); assert.ok(s.up && s.k === "wall" && s.done === 1 && s.hp === s.max, "barricade still stands");
+  aim(g, p, s.x, s.y, 2); run(g, 2); assert.ok(s.k === "steel" && !s.up && s.hp === BUILD.steel.hp && g.grid[0][i] === s.id);
+  aim(g, p, s.x, s.y, 0); const t = wall(g, 0, MID + 1, MID - 5); g.command(p, ["b", "steel", MID + 1, MID - 5]); g.hurtStruct(t, 1e6, 0); assert.ok(t.ruin && !t.up && t.k === "wall");
+});
+
+test("holding E upgrades a barricade, one per press, never by accident", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 4); run(g, 0.1); const cost = BUILD.steel.cost;
+  const s = wall(g, 0, MID, MID - 5), t = wall(g, 0, MID + 1, MID - 5), hold = (o, on = 2) => aim(g, p, o.x, o.y, on);
+  hold(s); run(g, 0.2); hold(s, 0); run(g, 0.1); assert.equal(g.scrap, 500, "a tap is free");
+  hold(s); run(g, 3); assert.equal(s.k, "steel"); assert.equal(g.scrap, 500 - cost);
+  hold(t); run(g, 2); assert.equal(t.k, "wall", "same press does not buy another"); assert.equal(t.up, 0);
+  t.hp = 60; hold(t, 0); run(g, 0.1); hold(t); run(g, 3); assert.ok(t.hp === t.max && t.k === "wall", "repairing does not roll into an upgrade");
+  hold(t, 0); run(g, 0.1); g.scrap = 5; hold(t); run(g, 1); assert.ok(!t.up && g.scrap === 5, "needs the scrap");
+  g.scrap = 100; hold(t, 0); run(g, 0.1); hold(t); run(g, 3); assert.equal(t.k, "steel");
+});
+
+test("a turret sees further the way it faces", () => {
+  const shoots = (rot) => { const [g] = solo(); g.phase = "wave"; g.timer = 0; const s = g.addStruct("turret", 0, MID + 6, MID, true, null, rot); wall(g, 1, MID - 3, MID - 3, "gen"); const e = g.spawnRobot("brute", 0, s.x + T * 9, s.y); for (let i = 0; i < 20; i++) { e.x = s.x + T * 9; e.y = s.y; g.step(0.05); } return e.hp < e.max; };
+  assert.equal(shoots(0), true); assert.equal(shoots(2), false);
+});
+
+test("weapons are crafted at the hatch, and each one hurts", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 12); g.command(p, ["g", "shotgun"]); assert.ok(!p.own.has("shotgun"), "too far from the hatch");
+  g.command(p, ["w", "rocket"]); assert.equal(p.gun, "rifle", "cannot hold what you do not own");
+  put(g, p, 0, MID, MID - 3); g.scrap = 2000;
+  for (const k of Object.keys(WEAPONS)) {
+    g.command(p, ["g", k]); assert.equal(p.gun, k); p.cd = 0;
+    const e = g.spawnRobot("brute", 0, p.x, p.y - 110); e.still = 99; let n = 0;
+    while (e.hp === e.max && n++ < 40) { e.x = p.x; e.y = p.y - 110; aim(g, p, e.x, e.y, 1); g.step(0.05); }
+    assert.ok(e.hp < e.max, k + " does damage"); g.robots.delete(e.id);
+  }
+});
+
+test("grenades hurt groups and bandages heal you or a friend", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 6); p.inp.fire = false;
+  const es = [0, 1, 2].map((k) => { const e = g.spawnRobot("scuttler", 0, p.x + 140 + k * 14, p.y); e.still = 99; return e; });
+  aim(g, p, p.x + 150, p.y); g.command(p, ["n"]); assert.equal(p.nade, 1); run(g, 1); assert.ok(es.every((e) => e.hp <= 0));
+  const q = g.addPlayer("b", "Bo", "gunner"); put(g, q, 0, MID + 1, MID - 6); p.hp = 20; q.hp = 20;
+  aim(g, p, p.x, p.y - 200); g.command(p, ["h"]); run(g, 3); assert.ok(p.hp >= 70 && q.hp < 60, "heals yourself");
+  aim(g, p, q.x, q.y); g.command(p, ["h"]); run(g, 3); assert.ok(q.hp >= 70, "heals who you point at"); assert.equal(p.band, 0);
+});
+
+test("every boss attacks, can be beaten and pays the crew", () => {
+  for (const k of BOSSES) {
+    const [g, p] = solo(); put(g, p, 0, MID, MID - 4); g.phase = "wave"; g.queue = [{ k: "scuttler", at: 1e9 }];
+    const e = g.spawnRobot(k, 0, mid(MID), mid(MID - 12)); let hurt = false, seen = 0;
+    for (let i = 0; i < 20 * 60 && g.phase !== "over"; i++) { const d = g.delta(); if (d.F?.some((f) => ["bul", "lob", "warn", "burst", "hit", "ow"].includes(f[0]))) seen++; g.step(0.05); assert.ok(Number.isFinite(e.x) && Number.isFinite(e.y)); if (g.main.hp < g.main.max || p.hp < 100) hurt = true; }
+    assert.ok(hurt && seen > 5, k + " is dangerous");
+    const own = p.own.size, max = p.max; for (let i = 0; i < 80 && e.hp > 0; i++) g.hurtRobot(e, 1e4);
+    assert.ok(![...g.robots.values()].some((o) => o === e || o.of === e), k + " leaves nothing behind"); assert.equal(p.own.size, own + 1); assert.equal(p.max, max + 10);
+    assert.ok(BOTS[k].name);
+  }
 });

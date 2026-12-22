@@ -1,12 +1,15 @@
 // The browser's copy of the world, rebuilt from server messages.
-import { W, T, KINDS, BOT_KINDS, BOTS } from "../defs.js";
+import { W, T, KINDS, BOT_KINDS, BOTS, ANIMAL_KINDS, GUNS } from "../defs.js";
+import { World } from "../sim.js";
 
 export class View {
   constructor() { this.reset(); }
   reset() {
     this.terr = [new Uint8Array(W * W), new Uint8Array(W * W)];
     this.grid = [new Int32Array(W * W), new Int32Array(W * W)];
+    this.over = [new Int32Array(W * W), new Int32Array(W * W)];
     this.structs = new Map();
+    this.animals = new Map();
     this.players = new Map();
     this.robots = new Map();
     this.main = null;
@@ -30,21 +33,26 @@ export class View {
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) out.push((s.cy + y) * W + s.cx + x);
     return out;
   }
-  struct([id, k, cx, cy, l, hp, max, done, grow, flags]) {
+  struct([id, k, cx, cy, l, hp, max, done, grow, flags, rot]) {
     let s = this.structs.get(id);
     if (!s) {
-      s = { id, k: KINDS[k], cx, cy, l, x: (cx + 0.5) * T, y: (cy + 0.5) * T, aim: 0, flash: 0, born: performance.now() };
+      s = { id, k: KINDS[k], cx, cy, l, x: (cx + 0.5) * T, y: (cy + 0.5) * T, aim: (rot * Math.PI) / 2, mnt: !!(flags & 4), flash: 0, born: performance.now() };
       this.structs.set(id, s);
-      for (const ly of l === 2 ? [0, 1] : [l]) for (const i of this.cells(s)) this.grid[ly][i] = id;
+      if (s.mnt) this.over[l][this.cells(s)[0]] = id;
+      else for (const ly of l === 2 ? [0, 1] : [l]) for (const i of this.cells(s)) this.grid[ly][i] = id;
       if (s.k === "main") this.main = s;
     }
     if (hp < s.hp) s.flash = performance.now();
-    s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2;
+    s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2; s.up = flags & 8;
+    if (s.k !== KINDS[k]) { s.k = KINDS[k]; s.doneAt = 0; } // a barricade became steel
+    if (s.rot !== rot) { s.rot = rot; s.aim = (rot * Math.PI) / 2; }
   }
   drop(id) {
     const s = this.structs.get(id);
     if (!s) return;
-    for (const ly of s.l === 2 ? [0, 1] : [s.l]) for (const i of this.cells(s)) if (this.grid[ly][i] === id) this.grid[ly][i] = 0;
+    const i = this.cells(s)[0];
+    if (s.mnt) { if (this.over[s.l][i] === id) this.over[s.l][i] = 0; }
+    else for (const ly of s.l === 2 ? [0, 1] : [s.l]) for (const i of this.cells(s)) if (this.grid[ly][i] === id) this.grid[ly][i] = 0;
     this.structs.delete(id);
   }
   delta(m, crew) {
@@ -57,14 +65,14 @@ export class View {
     for (const s of m.S || []) this.struct(s);
     for (const [l, i, v] of m.T || []) { this.terr[l][i] = v; if (this.redraw !== "all") (this.redraw ||= []).push([l, i]); }
     const seen = new Set();
-    for (const [id, x, y, aim, hp, l, f, warp, down, ax, ay, prog] of m.P) {
+    for (const [id, x, y, aim, hp, l, f, warp, down, gun, nade, band, meat, own, max, ax, ay, prog] of m.P) {
       seen.add(id);
       let p = this.players.get(id);
       if (!p) this.players.set(id, (p = { id, rx: x, ry: y, walk: 0, inp: { ax: x, ay: y } }));
       if (hp < p.hp) p.flash = now;
       if (p.warp !== warp || p.l !== l) { p.rx = x; p.ry = y; }
       const c = crew.get(id);
-      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max: 100, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", bot: c?.bot });
+      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], nade, band, meat, own: GUNS.filter((_, i) => own & (1 << i)), air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", bot: c?.bot });
     }
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     seen.clear();
@@ -79,6 +87,17 @@ export class View {
       Object.assign(e, { fx: e.rx, fy: e.ry, x, y, hp, l, at: now });
     }
     for (const id of [...this.robots.keys()]) if (!seen.has(id)) this.robots.delete(id);
+    seen.clear();
+    for (const [id, k, x, y, dead] of m.A || []) {
+      seen.add(id);
+      let a = this.animals.get(id);
+      if (!a) this.animals.set(id, (a = { id, k: ANIMAL_KINDS[k], r: 11, l: 0, rx: x, ry: y, dir: id, walk: 0 }));
+      const dx = x - a.x, dy = y - a.y;
+      if (dx * dx + dy * dy > 1) a.want = Math.atan2(dy, dx);
+      if (dead && !a.dead) a.fell = now;
+      Object.assign(a, { fx: a.rx, fy: a.ry, x, y, dead, at: now });
+    }
+    for (const id of [...this.animals.keys()]) if (!seen.has(id)) this.animals.delete(id);
   }
   // Glide everyone toward their newest position over roughly one packet interval.
   tween(now, dt) {
@@ -90,9 +109,11 @@ export class View {
       o.walk += v * 0.09;
     };
     for (const p of this.players.values()) go(p);
-    for (const e of this.robots.values()) {
+    for (const e of [...this.robots.values(), ...this.animals.values()]) {
       go(e);
       if (e.want !== undefined) { let d = e.want - e.dir; d = Math.atan2(Math.sin(d), Math.cos(d)); e.dir += d * Math.min(1, dt * 9); }
     }
   }
 }
+// The placement rules ask this too, so the browser and the server always agree.
+View.prototype.mountable = World.prototype.mountable;

@@ -13,9 +13,9 @@ There are two maps stacked on top of each other. The surface is what you fortify
 | Job | Best at |
 | --- | --- |
 | Builder | Building and repairing |
-| Gunner | Shooting, especially from a guard tower |
+| Gunner | Weapon damage and hunting |
 | Digger | Tunnels, scrap seams and salvage |
-| Farmer | Food, which the whole crew eats at the start of each wave |
+| Farmer | Harvests and cooking. Food is what the whole crew eats at the start of each wave |
 | Sparky | Generators, turrets and tesla coils |
 | Medic | Reviving and healing |
 
@@ -25,12 +25,18 @@ Anyone can do any job. The role only makes you faster at it.
 | --- | --- |
 | Move | WASD or arrows |
 | Shoot, dig, place | Left click |
+| Jump, over walls, bullets and boss slams | Space |
+| Switch weapon | Number keys, mouse wheel or Z |
+| Craft weapons, grenades and bandages | C, beside The Hatch or a workshop |
+| Throw a grenade | G |
+| Bandage yourself, or a friend you point at | H |
+| Turn a blueprint or a finished structure | R |
 | Build, repair, farm, revive | Hold E or right click |
 | Go up or down | F beside The Hatch or an escape hatch |
-| Pick a structure | Number keys, Esc to stop, X to dismantle |
-| Eat to heal, ready up, shout | Q, R, T |
+| Build menu | B to open or close, then number keys to pick, X to dismantle |
+| Eat to heal, ready up, shout | Q, Enter, T |
 
-Phones get two thumbsticks and a Work button.
+Phones get two thumbsticks and buttons for everything else.
 
 A few things worth knowing:
 
@@ -38,7 +44,11 @@ A few things worth knowing:
 - Too little power slows every turret. Generators spark and need fixing by hand.
 - Drillers open breaches that let other robots into your tunnels. Seal them.
 - After each wave the crew votes on an upgrade and a supply drop lands outside the walls.
-- Every fifth wave brings a Colossus. Some waves come with fog, acid rain, a power storm or a swarm.
+- Rabbits, deer and boar roam outside. Shoot one, butcher it, and cook the meat at a cookfire to feed the crew. Boars fight back.
+- Walls start as barricades. Hold E beside a finished one to upgrade it to steel, which is three times tougher, or drag the Barricade tool across several. The barricade keeps standing while you work.
+- Turrets and tesla coils can sit on top of walls and towers, where they reach further. A turret sees furthest the way it faces.
+- Every third wave brings a boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and more health. From wave 15 they come in pairs.
+- Some waves come with fog, acid rain, a power storm or a swarm.
 
 ## Development
 
@@ -58,8 +68,9 @@ With the server running, `node test/browser.mjs` plays through a room in two rea
 ### How it fits together
 
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
+- `src/bosses.js` holds the flying and burrowing bosses.
 - `src/room.js` handles seats, hosting, kicking and helper bots. `src/worker.js` wraps it in one Durable Object per room.
 - The server steps 20 times a second and sends changes 10 times a second. Your own movement is predicted in the browser and checked by the server.
-- `src/client/` draws everything with Canvas 2D and synthesises all the audio, so there are no image or sound files to load.
+- `src/client/` draws everything with Three.js, with every model built from code, and synthesises all the audio, so there are no image or sound files to load.
 
 Games live in memory. Deploying a new version ends games in progress.

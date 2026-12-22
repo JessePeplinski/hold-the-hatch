@@ -1,6 +1,6 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS } from "../defs.js";
 import { World } from "../sim.js";
-import { slide } from "../grid.js";
+import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, icon } from "./render.js";
 import { play, wake, setMuted, isMuted, setMood } from "./audio.js";
@@ -12,7 +12,9 @@ const show = (id, on) => { $(id).hidden = !on; };
 const setText = (n, s) => { if (n.textContent !== s) n.textContent = s; };
 
 const canvasEl = $("view");
-const R = new Renderer(canvasEl);
+let R;
+try { R = new Renderer(canvasEl, $("over")); }
+catch (e) { $("err").textContent = "This game needs WebGL, which this browser has turned off. Try another browser or turn on hardware acceleration."; $("enter").disabled = true; throw e; }
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isTouch = matchMedia("(pointer: coarse)").matches;
 document.body.classList.toggle("touch", isTouch);
@@ -109,7 +111,7 @@ function receive(m) {
   } else if (m.k === "full") {
     demo = null;
     V = new View();
-    R.bits = []; R.lines = []; R.text = []; R.rings = [];
+    R.clear();
     V.full(m);
     warp = -1; pick(null); feedSeen = "";
     $("feed").replaceChildren();
@@ -124,9 +126,18 @@ function receive(m) {
   } else if (m.k === "over") finish(m);
 }
 
+const GUNSHOT = ["shot", "shotgun", "smg", "sniper", "flame", "rocket"];
 function sound([k, l, x, y, a, b, c]) {
   const m = me(), near = (px, py) => (m && l === R.cam.l ? Math.max(0, 1 - Math.hypot(px - R.cam.x, py - R.cam.y) / 720) : 0);
-  if (k === "s") { if (c !== room?.you) play("shot", near(x, y) * 0.5); }
+  if (k === "s") { if (c !== room?.you) play(GUNSHOT[arguments[0][8]] || "shot", near(x, y) * 0.5); }
+  else if (k === "fl") { if (b !== room?.you) play("flame", near(x, y) * 0.6); }
+  else if (k === "rk") play("rocket", near(x, y));
+  else if (k === "nade" || k === "jump") play(k, near(x, y) * 0.7);
+  else if (k === "lob") play("lob", near(x, y));
+  else if (k === "bul") play("orb", near(x, y) * 0.7);
+  else if (k === "tink" || k === "cook" || k === "loot") play(k, near(x, y));
+  else if (k === "burst") play("boom", near(x, y) * 0.6);
+  else if (k === "roar") play("roar", 0.9);
   else if (k === "t") play("turret", near(x, y));
   else if (k === "z") play("zap", near(x[0], x[1]));
   else if (k === "g") play("spit", near(x, y));
@@ -215,18 +226,20 @@ stockIcon("scrap", (c) => { c.fillStyle = "#dd9a5e"; c.beginPath(); for (let k =
 stockIcon("food", (c) => { c.fillStyle = "#ff5a3c"; c.beginPath(); c.arc(0, 3, 14, 0, 7); c.fill(); c.fillStyle = "#8fce5a"; for (let k = 0; k < 5; k++) { c.save(); c.translate(0, -8); c.rotate((k - 2) * 0.75); c.beginPath(); c.ellipse(0, -5, 3, 8, 0, 0, 7); c.fill(); c.restore(); } });
 stockIcon("power", (c) => icon(c, "gen", 0, 0, 1.25));
 
-let building = null;
+let building = null, turned = null; // turned: the way you chose to face it, or null for automatic
+const facing = (k, cx, cy) => { if (turned !== null) return turned; if (k !== "gate") return outward(cx - MID, cy - MID); const wall = (i) => /^(wall|steel|gate)$/.test(V.structs.get(V.grid[me()?.l || 0][i])?.k), i = cy * W + cx; return wall(i - W) || wall(i + W) ? 1 : 0; };
 const bar = $("build");
 let barLayer = -1;
-const listFor = (l) => Object.keys(BUILD).filter((k) => BUILD[k].cost && (BUILD[k].on === 2 || BUILD[k].on === 3 || BUILD[k].on === l) && !(l === 0 && BUILD[k].on === 3));
+const listFor = (l) => Object.keys(BUILD).filter((k) => BUILD[k].cost && !BUILD[k].from && (BUILD[k].on === 2 || BUILD[k].on === 3 || BUILD[k].on === l) && !(l === 0 && BUILD[k].on === 3));
 function drawBar(l) {
   barLayer = l;
   const items = [...listFor(l), "x"];
-  bar.replaceChildren(...items.map((k, i) => {
+  const done = isTouch ? [el("button", { type: "button", className: "shut", textContent: "Done", onclick: () => { toggleBuild(false); play("ui"); } })] : [];
+  bar.replaceChildren(...done, ...items.map((k, i) => {
     const cv = el("canvas", { width: 72, height: 72 }), c = cv.getContext("2d");
-    c.translate(36, 36); icon(c, k, 0, 0, 1.9);
+    if (R.pics[k]) c.drawImage(R.pics[k], 0, 0, 72, 72); else { c.translate(36, 36); icon(c, k, 0, 0, 1.9); }
     const d = BUILD[k];
-    const b = el("button", { type: "button" }, el("u", { textContent: k === "x" ? "X" : (i + 1) % 10 }), cv, el("span", { textContent: d?.name || "Dismantle" }), el("em", { textContent: d ? d.cost : "" }));
+    const b = el("button", { type: "button" }, el("u", { textContent: k === "x" ? "X" : i < 10 ? (i + 1) % 10 : "" }), cv, el("span", { textContent: d?.name || "Dismantle" }), el("em", { textContent: d ? d.cost : "" }));
     b.dataset.k = k;
     b.onclick = () => { pick(building === k ? null : k); play("ui"); };
     b.onmouseenter = () => { if (!isTouch) tip(d ? d.tip : "Take a structure down for half its scrap back."); };
@@ -237,7 +250,14 @@ function drawBar(l) {
   markBar();
 }
 function markBar() { for (const b of bar.children) { b.setAttribute("aria-pressed", b.dataset.k === building); b.classList.toggle("poor", !!BUILD[b.dataset.k] && V.scrap < BUILD[b.dataset.k].cost); } }
-function pick(k) { building = k; markBar(); tip(k ? (k === "x" ? "Click a structure to take it down." : BUILD[k].tip + (isTouch ? " Tap the map to place it." : "")) : null); }
+let buildOpen = false, everBuilt = false;
+function toggleBuild(on = !buildOpen) {
+  buildOpen = on; everBuilt ||= on;
+  if (on) { show("craft", false); show("shout", false); } else if (building) pick(null);
+  show("build", on && !!me()); $("hud").classList.toggle("building", on);
+  $("buildBtn").setAttribute("aria-expanded", on); $("buildBtn").setAttribute("aria-pressed", on);
+}
+function pick(k) { if (k !== building) turned = null; building = k; if (k && !buildOpen) toggleBuild(true); markBar(); show("tTurn", isTouch && !!k && k !== "x"); tip(k ? (k === "x" ? "Click a structure to take it down." : BUILD[k].tip + (isTouch ? " Tap the map to place it." : " R turns it.")) : null); }
 let tipHold = 0;
 function tip(s) { if (performance.now() < tipHold) return; show("tip", !!s); if (s) setText($("tip"), s); }
 function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; tip(building ? (BUILD[building]?.tip ?? null) : null); }, 1450); }
@@ -289,21 +309,69 @@ function hud() {
   if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready").firstChild, r && r[0] ? `Ready ${r[0]}/${r[1]} ` : "Ready up "); }
   if (m) {
     setText($("selfName"), `${m.name}, ${ROLES[m.role].name}`); $("selfName").style.color = ROLES[m.role].color;
-    $("hpBar").style.transform = `scaleX(${m.hp / 100})`; $("hpBar").parentNode.classList.toggle("low", m.hp < 35);
+    $("hpBar").style.transform = `scaleX(${Math.min(1, m.hp / m.max)})`; $("hpBar").parentNode.classList.toggle("low", m.hp < 35);
+    gear(m);
     setText($("hpTxt"), m.down ? `Down, back in ${m.down}` : m.hungry ? `${m.hp} hungry` : String(m.hp));
     if (m.l !== barLayer) drawBar(m.l);
   }
-  show("self", !!m); show("build", !!m);
+  show("self", !!m); show("build", !!m && buildOpen); $("buildBtn").classList.toggle("nudge", !everBuilt && V.wave === 0);
   setText($("where"), R.cam.l ? "Underground" : "Surface");
+  bossBar();
   markBar();
   jobs(eaters);
   drawVote();
   R.minimap($("map"), V, m);
 }
+// ---------- weapons, grenades, bandages and meat ----------
+for (const [id, k] of [["gNade", "nade"], ["gBand", "band"], ["gMeat", "meat"]]) $(id).querySelector("canvas").getContext("2d").drawImage(R.pics[k], 0, 0, 72, 72);
+$("craftBtn").querySelector("canvas").getContext("2d").drawImage(R.pics.shop, 0, 0, 72, 72);
+{ // a hammer
+  const c = $("buildBtn").querySelector("canvas").getContext("2d");
+  c.translate(36, 36); c.rotate(0.7); c.fillStyle = "#c98a4b"; c.fillRect(-5, -12, 10, 42); c.fillStyle = "#a3b3bd"; c.fillRect(-21, -27, 42, 17); c.fillStyle = "#d5dee3"; c.fillRect(-21, -27, 42, 5);
+}
+let gunSeen = "", craftSig = "";
+const canCraft = (m) => World.prototype.canCraft.call(V, { x: body.x, y: body.y, l: m.l });
+function gear(m) {
+  for (const [id, n] of [["gNade", m.nade], ["gBand", m.band], ["gMeat", m.meat]]) { setText($(id).querySelector("b"), String(n)); $(id).classList.toggle("none", !n); }
+  const held = m.gun + m.own;
+  if (gunSeen !== held) {
+    gunSeen = held;
+    $("guns").replaceChildren(...m.own.map((k, i) => {
+      const cv = el("canvas", { width: 72, height: 72 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 72, 72);
+      const b = el("button", { type: "button", title: WEAPONS[k].tip, onclick: () => { equip(k); play("ui"); } }, el("u", { textContent: i + 1 }), cv, el("span", { textContent: { flamer: "Flamer", rocket: "Rockets" }[k] || WEAPONS[k].name }));
+      b.setAttribute("aria-pressed", m.gun === k);
+      return b;
+    }));
+  }
+  if ($("craft").hidden) return;
+  const ok = canCraft(m), sig = [ok, m.gun, m.own.length, m.nade, m.band, ...[...GUNS, "nade", "band"].map((k) => V.scrap >= (WEAPONS[k] || GEAR[k]).cost)].join();
+  if (sig === craftSig) return;
+  craftSig = sig;
+  setText($("craftNote"), ok ? "Paid from the crew's scrap." : "Stand by The Hatch or a workshop to craft.");
+  $("craftList").replaceChildren(...[...GUNS, "nade", "band"].map((k) => {
+    const gun = WEAPONS[k], d = gun || GEAR[k], own = gun && m.own.includes(k), full = !gun && m[k] >= d.max;
+    const cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
+    const b = el("button", { type: "button", disabled: !own && (!ok || full || V.scrap < d.cost) }, cv, el("b", { textContent: d.name }), el("em", { textContent: own ? (m.gun === k ? "in hand" : "equip") : full ? "full" : `${d.cost} scrap` }), el("span", { textContent: d.tip }));
+    b.setAttribute("aria-pressed", m.gun === k);
+    b.onclick = () => { play("ui"); own ? equip(k) : send("g", k); };
+    return b;
+  }));
+}
+function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; m.gun = k; send("w", k); }
+function nextGun(d = 1) { const m = me(); if (!m || m.own.length < 2) return m && flashTip("Craft more weapons with C, beside The Hatch"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
+const toggleCraft = () => { craftSig = ""; const on = $("craft").hidden; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
+function bossBar() {
+  const b = [...V.robots.values()].filter((e) => BOTS[e.k].boss);
+  show("boss", b.length > 0);
+  if (!b.length) return;
+  setText($("bossName"), b.map((e) => BOTS[e.k].name + (e.l !== R.cam.l ? (e.l ? ", underground" : ", on the surface") : "")).join(" and "));
+  const f = b.reduce((a, e) => a + e.hp, 0) / b.length / 100;
+  $("bossFill").style.transform = `scaleX(${f})`; $("boss").classList.toggle("rage", b.some((e) => e.hp < 50));
+}
 function jobs(eaters) {
   let broken = 0, sparks = 0, hurt = 0, breach = 0, frames = 0, beds = 0, ripe = 0, guns = 0, down = 0, low = 0, gens = 0;
   for (const s of V.structs.values()) {
-    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1) s.ruin ? broken++ : frames++; else if (s.k !== "main" && s.hp < s.max * 0.6) hurt++;
+    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) s.ruin ? broken++ : frames++; else if (s.k !== "main" && s.hp < s.max * 0.6) hurt++;
     if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") guns++; if (s.k === "gen") gens++;
   }
   for (const p of V.players.values()) if (p.down) down++;
@@ -320,6 +388,9 @@ function jobs(eaters) {
   if (ripe) out.push([n(ripe, "Harvest a garden bed", "Harvest # garden beds")]);
   if (hurt) out.push([n(hurt, "Repair 1 damaged defense", "Repair # damaged defenses")]);
   if (!beds) out.push(["Plant a garden bed underground"]); else if (V.food < eaters) out.push([`Grow food, ${V.food} of ${eaters} for the next wave`]);
+  const mine = me();
+  if (mine?.meat) out.push([[...V.structs.values()].some((s) => s.k === "stove" && s.done >= 1) ? `Cook your ${mine.meat} raw meat at a cookfire` : "Build a cookfire for your raw meat"]);
+  else if (V.food < eaters && V.phase !== "wave" && V.animals.size) out.push(["Hunt deer outside for food"]);
   if (V.scrap < 30) out.push(["Dig up more scrap underground"]);
   if (!gens) out.push(["Build a generator underground"]); else if (!guns) out.push(["Wire up some turrets"]);
   for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { out.push(["Grab the supply drop outside"]); break; }
@@ -367,10 +438,28 @@ addEventListener("keydown", (e) => {
   if (e.repeat) return;
   wake(); keys.add(e.code);
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
-  if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
-  if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyR") send("r"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
-  else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { pick(null); show("shout", false); } else if (e.code === "KeyM") toggleMute();
+  if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
+  if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") turn(); else if (e.code === "Enter") send("r");
+  else if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
+  else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
 });
+let wheelAt = 0;
+canvasEl.addEventListener("wheel", (e) => { if (!playing() || typing() || performance.now() - wheelAt < 130 || Math.abs(e.deltaY) < 4) return; wheelAt = performance.now(); building && building !== "x" ? turn(e.deltaY > 0 ? 1 : -1) : nextGun(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+// Turns what you are about to build, or whatever finished thing you are pointing at.
+function turn(d = 1) {
+  const m = me();
+  if (!m) return;
+  const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T);
+  play("ui");
+  if (building && building !== "x") turned = (facing(building, cx, cy) + d + 4) % 4;
+  else if (!isTouch) send("o", cx, cy);
+}
+function jump() {
+  const m = me(), now = performance.now();
+  if (!m || m.down || now < body.next) return;
+  body.air = JUMP; body.next = now + JUMP * 1000 + 160; m.jumpAt = now;
+  send("j"); play("jump", 0.7); R.puff(m.l, body.x, body.y, 5, "#c9b790", 26, 0.4, 9, 2, 6);
+}
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => { keys.clear(); mouse.left = mouse.right = false; });
 canvasEl.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -379,7 +468,7 @@ canvasEl.addEventListener("pointerdown", (e) => {
   if (!playing()) return;
   document.activeElement?.blur?.();
   mouse.x = e.clientX; mouse.y = e.clientY;
-  if (e.pointerType === "touch") { if (building) placeAt(e.clientX, e.clientY); return; }
+  if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
   canvasEl.setPointerCapture(e.pointerId);
   if (e.button === 0) { mouse.left = true; painted = ""; } else if (e.button === 2) mouse.right = true;
 });
@@ -389,6 +478,8 @@ addEventListener("pointercancel", () => (mouse.left = mouse.right = false));
 const toggleMute = () => { wake(); setMuted(!isMuted()); setText($("mute"), isMuted() ? "Muted" : "Sound"); };
 $("mute").onclick = toggleMute; setText($("mute"), isMuted() ? "Muted" : "Sound");
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
+$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = $("craftShut").onclick = toggleCraft; $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn();
+for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = () => send("r"); $("eat").onclick = () => send("q"); $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
 
@@ -409,28 +500,32 @@ if (isTouch) {
   for (const t of ["pointerup", "pointercancel"]) $("tWork").addEventListener(t, () => (workHeld = false));
 }
 
-let painted = "";
+let painted = "", stroke = null;
+// The barricade tool upgrades to steel when you use it on a finished barricade.
+const toolAt = (cx, cy) => { const s = building === "wall" && V.structs.get(V.grid[me()?.l || 0][cy * W + cx]); return s && s.k === "wall" && s.done >= 1 ? "steel" : building; };
 function placeAt(sx, sy) {
   const m = me();
   if (!m || !building) return;
-  const [x, y] = R.toWorld(sx, sy), cx = Math.floor(x / T), cy = Math.floor(y / T), key = building + cx + "," + cy;
+  const [x, y] = R.toWorld(sx, sy), cx = Math.floor(x / T), cy = Math.floor(y / T), first = !painted;
+  // One drag either places or upgrades, so a new line never spends scrap on walls it crosses.
+  if (first) stroke = toolAt(cx, cy);
+  const key = stroke + cx + "," + cy;
   if (painted === key) return;
-  const first = !painted;
   painted = key;
   if (building === "x") return send("x", cx, cy);
-  const no = World.prototype.canPlace.call(V, m, building, cx, cy);
-  if (!no) { send("b", building, cx, cy); V.scrap -= BUILD[building].cost; }
+  const no = World.prototype.canPlace.call(V, m, stroke, cx, cy);
+  if (!no) { send("b", stroke, cx, cy, facing(stroke, cx, cy)); V.scrap -= BUILD[stroke].cost; }
   else if (first) { play("no"); flashTip(no); }
 }
 
 // ---------- own movement: predicted here, checked by the server ----------
 let warp = -1, sentAt = 0, shotAt = 0, hammerAt = 0;
-const body = { x: 0, y: 0, l: 0 };
+const body = { x: 0, y: 0, l: 0, air: 0, next: 0 };
 function control(dt, now) {
   const m = me();
   if (!m) return;
   if (warp !== m.warp || Math.hypot(body.x - m.x, body.y - m.y) > T * 3.5) { warp = m.warp; body.x = m.x; body.y = m.y; }
-  body.l = m.l;
+  body.l = m.l; body.air -= dt;
   let dx = 0, dy = 0;
   if (!typing()) {
     dx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
@@ -438,9 +533,9 @@ function control(dt, now) {
   }
   if (isTouch) [dx, dy] = sticks.move;
   const d = Math.hypot(dx, dy);
-  if (d > 0.12 && !m.down && V.phase !== "over") {
-    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * dt * Math.min(1, d);
-    slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R);
+  if (d > 0.12 && V.phase !== "over") {
+    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : 1) * dt * Math.min(1, d);
+    slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R, false, !m.down && (body.air > 0 || onTop(V, body)));
   }
   m.rx = body.x; m.ry = body.y; m.walk += (d > 0.12 ? 1 : 0) * dt * 14; m.moving = d > 0.12 ? 150 : 0;
   let ax, ay, fire = false, work = keys.has("KeyE") || mouse.right || workHeld;
@@ -450,27 +545,27 @@ function control(dt, now) {
     fire = pull > 0.35;
     if (fire) { // gentle aim help for thumbs
       let best = 0.32;
-      for (const e of V.robots.values()) if (e.l === m.l && Math.hypot(e.rx - body.x, e.ry - body.y) < T * 11) { const q = Math.atan2(e.ry - body.y, e.rx - body.x) - a, w = Math.abs(Math.atan2(Math.sin(q), Math.cos(q))); if (w < best) (best = w), (ax = e.rx), (ay = e.ry); }
+      for (const e of [...V.robots.values(), ...V.animals.values()]) if (e.l === m.l && !e.dead && Math.hypot(e.rx - body.x, e.ry - body.y) < T * 11) { const q = Math.atan2(e.ry - body.y, e.rx - body.x) - a, w = Math.abs(Math.atan2(Math.sin(q), Math.cos(q))); if (w < best) (best = w), (ax = e.rx), (ay = e.ry); }
     }
     if (ax === undefined) { const r = fire ? 200 : 36; ax = body.x + Math.cos(a) * r; ay = body.y + Math.sin(a) * r; }
   } else {
-    [ax, ay] = R.toWorld(mouse.x, mouse.y);
+    [ax, ay] = (!building && R.target(V, m.l, mouse.x, mouse.y)) || R.toWorld(mouse.x, mouse.y, building ? 0 : 12);
     if (building) { if (mouse.left) placeAt(mouse.x, mouse.y); }
     else fire = mouse.left && !typing();
   }
   m.aim = Math.atan2(ay - body.y, ax - body.x);
   m.inp = { ax, ay };
   // Left click also works on whatever you point at, as long as no robot is close.
-  const job = World.prototype.findWork.call(V, { x: body.x, y: body.y, l: m.l, inp: m.inp });
-  if (fire && !work && job) {
+  const job = World.prototype.findWork.call(V, { x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true });
+  if (fire && !work && job && !job.up) {
     let close = false;
     for (const e of V.robots.values()) if (e.l === m.l && Math.hypot(e.rx - body.x, e.ry - body.y) < T * 9) { close = true; break; }
-    const o = job.q || job.s || { x: ((job.i % W) + 0.5) * T, y: (Math.floor(job.i / W) + 0.5) * T };
+    const o = job.q || job.a || job.s || { x: ((job.i % W) + 0.5) * T, y: (Math.floor(job.i / W) + 0.5) * T };
     if (!close && Math.hypot(ax - o.x, ay - o.y) < T * (job.s?.k === "main" ? 1.8 : 1.1)) work = true;
   }
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
-  if (fire && !work && !m.down && now - shotAt > 220 && V.phase !== "over") {
-    shotAt = now; play("shot", 0.8); shoot(m, ax, ay);
+  if (fire && !work && !m.down && now - shotAt > WEAPONS[m.gun].cd * 1000 && V.phase !== "over") {
+    shotAt = now; if (m.gun !== "rocket") play(GUNSHOT[GUNS.indexOf(m.gun)], 0.8); shoot(m, ax, ay);
   }
   if (work && m.act && now - hammerAt > 240) { hammerAt = now; play(m.act && V.terr[m.l][Math.floor(m.act[1] / T) * W + Math.floor(m.act[0] / T)] ? "dig" : "hammer", 0.8); }
   hint(m, job, work);
@@ -479,12 +574,17 @@ function shoot(m, ax, ay) {
   // Tracer only. The server decides what was hit.
   const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), up = s?.k === "tower" && s.done >= 1;
   const a = Math.atan2(ay - body.y, ax - body.x), ux = Math.cos(a), uy = Math.sin(a);
-  let reach = (up ? 15 : 9) * T;
+  const w = WEAPONS[m.gun], kind = GUNS.indexOf(m.gun);
+  if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6][kind]);
+  if (w.blast) return;
+  if (w.cone) return R.spew(m.l, body.x, body.y, 14 + (m.lift || 0), a);
+  if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? 1.6 : 1) * (0.8 + Math.random() * 0.2); R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, kind); } R.muzzle(m.l, body.x + ux * 22, body.y + uy * 22, 15 + (m.lift || 0), a, kind); return; }
+  let reach = w.range * T * (up ? 1.6 : 1);
   if (m.l) for (let d = 12; d < reach; d += 12) if (V.terr[1][Math.floor((body.y + uy * d) / T) * W + Math.floor((body.x + ux * d) / T)]) { reach = d; break; }
-  for (const e of V.robots.values()) if (e.l === m.l) { const rx = e.rx - body.x, ry = e.ry - body.y, t = rx * ux + ry * uy; if (t > 0 && t < reach && Math.abs(rx * uy - ry * ux) < e.r + 7) reach = t; }
-  const y = body.y - (up ? 26 : 0);
-  R.shot(m.l, body.x + ux * 22, y + uy * 22, body.x + ux * reach, body.y + uy * reach);
-  if (!calm) R.shake = Math.max(R.shake, 1.6);
+  if (!w.pierce) for (const e of V.robots.values()) if (e.l === m.l) { const rx = e.rx - body.x, ry = e.ry - body.y, t = rx * ux + ry * uy; if (t > 0 && t < reach && Math.abs(rx * uy - ry * ux) < e.r + 7) reach = t; }
+  const b = w.spread ? a + (Math.random() - 0.5) * w.spread : a;
+  const s0 = R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, kind);
+  R.muzzle(m.l, ...s0, kind);
 }
 const ui = { calm, hint: null, ghost: null };
 function hint(m, job, work) {
@@ -493,20 +593,21 @@ function hint(m, job, work) {
   const hatch = World.prototype.hatchNear.call(V, { x: body.x, y: body.y, l: m.l });
   if (isTouch) { show("tHatch", !!hatch && !m.down); setText($("tHatch"), m.l ? "Go up" : "Go down"); }
   if (m.down || work || building) return;
-  if (job) {
+  // Mid-fight, only offer an upgrade for the wall you are pointing at.
+  if (job && !(job.up && V.phase === "wave" && Math.hypot(m.inp.ax - job.s.x, m.inp.ay - job.s.y) > T)) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
-    const verb = job.q ? `help ${job.q.name}` : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
-      : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.hp < s.max ? "repair" : s.grow >= 1 ? "harvest" : "tend the plants";
-    const x = job.q ? job.q.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.q ? job.q.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
+    const verb = job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
+      : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${m.meat} raw meat` : s.grow >= 1 ? "harvest" : "tend the plants";
+    const x = job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
-    if (s || job.q || V.terr[m.l][job.i] !== 1 || V.wave === 0) ui.hint = { s: `${key} to ${verb}`, x, y: y + (s?.k === "main" ? 66 : 32), name };
+    if (s || job.q || job.a || V.terr[m.l][job.i] !== 1 || V.wave === 0) ui.hint = { s: `${key} to ${verb}`, x, y: y + (s?.k === "main" ? 66 : 32), name };
   }
   if (!ui.hint && hatch) ui.hint = { s: `${isTouch ? "Tap Hatch" : "F"} to go ${m.l ? "up to the surface" : "underground"}`, x: hatch.x, y: hatch.y + (hatch.k === "main" ? 68 : 34) };
   else if (ui.hint && hatch && !isTouch && job?.s?.k === "main") ui.hint.s += ", F to go " + (m.l ? "up" : "down");
 }
 
 // ---------- main loop ----------
-let last = performance.now(), hudAt = 0;
+let last = performance.now(), hudAt = 0, toolTip = null;
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -522,7 +623,8 @@ function loop(now) {
     const edge = (v, half) => (SIZE + 120 < half * 2 ? SIZE / 2 : Math.max(half - 60, Math.min(SIZE + 60 - half, v)));
     R.cam.x = edge(R.cam.x, R.w / R.zoom / 2); R.cam.y = edge(R.cam.y, R.h / R.zoom / 2);
     ui.ghost = null;
-    if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); ui.ghost = { k: building, cx, cy, no: building !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, building, cx, cy) }; }
+    if (!building) toolTip = null;
+    if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (building === "wall" && k !== toolTip) tip(k === "steel" ? `Upgrade to a steel wall for ${BUILD.steel.cost} scrap. Three times tougher.` : BUILD.wall.tip + " R turns it."); toolTip = k; }
   } else {
     ui.ghost = ui.hint = null;
     const c = (MID + 0.5) * T, a = now / 9000;
@@ -531,7 +633,7 @@ function loop(now) {
   R.frame(V, m, ui, now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
-window.__hatch = () => ({ x: body.x, y: body.y, l: body.l, demo, V, R }); // read by the browser tests
+window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, V, R }); // read by the browser tests
 startDemo();
 go("home");
 if (invited && !isTouch) $("name").focus({ preventScroll: true });
