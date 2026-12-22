@@ -392,3 +392,11 @@ test("everybody sees the look you picked, and nonsense gets a valid one", () => 
   assert.equal(cleanLook([0, 0, 0, 0, 0, 6]), null); assert.equal(cleanLook([0.5, 0, 0, 0, 0, 0]), null);
   assert.deepEqual(lookFor("Rusty"), lookFor("Rusty")); assert.ok(new Set(["Rusty", "Dot", "Gizmo", "Hank", "Olive"].map((n) => lookFor(n).join())).size === 5);
 });
+
+test("the lobby shows exactly the helper bots that will join", () => {
+  const r = new Room("TEST", 1, () => 0), a = join(r, 1, "digger"); join(r, 2, "medic"); r.message(a, '["crew",9]');
+  const said = a.last("room").helpers; assert.equal(said.length, 7);
+  r.message(a, '["start"]'); assert.deepEqual([...r.world.players.values()].filter((p) => p.bot).map((p) => ({ name: p.name, role: p.role })), said);
+  assert.equal(a.last("room").helpers, undefined);
+  const s = new Room("TEST", 1, () => 0), b = join(s, 1); s.message(b, '["crew",0]'); assert.deepEqual(b.last("room").helpers, []);
+});

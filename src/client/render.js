@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -787,10 +787,10 @@ export class Renderer {
   }
 }
 
-// The survivor on the title screen, on a small see-through canvas of their own.
+// The survivor on the title screen, or the whole crew in the lobby, on a small see-through canvas of their own.
 export class Stage {
   constructor(el, calm) {
-    this.el = el; this.calm = calm; this.batches = new Map(); this.yaw = this.turn = 0; this.hopAt = this.waveAt = -9e9;
+    this.el = el; this.calm = calm; this.batches = new Map(); this.yaw = this.turn = 0; this.hopAt = this.waveAt = -9e9; this.cast = new Map();
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas: el, antialias: true, alpha: true }));
     gl.toneMapping = THREE.NeutralToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap;
     const sc = (this.scene = new THREE.Scene()), room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(gl);
@@ -798,8 +798,9 @@ export class Stage {
     const sun = new THREE.DirectionalLight("#ffe9c8", 3), rim = new THREE.DirectionalLight("#8fb4ff", 1.6);
     sun.position.set(-50, 110, 90); rim.position.set(60, 50, -90); sun.castShadow = true; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.5; sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 20, far: 300 });
+    this.sun = sun;
     sc.add(sun, rim, new THREE.HemisphereLight("#fff", "#765", 1.1));
-    this.cam = new THREE.PerspectiveCamera(22, 1, 20, 600);
+    this.cam = new THREE.PerspectiveCamera(22, 1, 20, 2000);
     this.mats = { m: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }), s: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 }), g: new THREE.MeshBasicMaterial({ vertexColors: true }) };
     // Drag sideways to spin. Vertical swipes still scroll the page on phones.
     el.onpointerdown = (e) => { this.drag = e.clientX; el.setPointerCapture(e.pointerId); };
@@ -810,21 +811,59 @@ export class Stage {
   face(back) { const to = back ? Math.PI - 0.5 : 0; this.turn = this.yaw + Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)); }
   hop() { this.hopAt = performance.now(); }
   wave() { this.waveAt = performance.now(); }
+  // Fits a box this wide, between these two heights, into the canvas. False while there is nothing to draw on.
+  fit(wide, low, high) {
+    const w = this.el.clientWidth, h = this.el.clientHeight, dpr = Math.min(2, devicePixelRatio || 1), key = [w, h, dpr, wide, low, high].join();
+    if (!w || !h) return false;
+    if (key === this.key) return true;
+    this.key = key; this.w = w; this.h = h; this.gl.setPixelRatio(dpr); this.gl.setSize(w, h, false);
+    const tan = Math.tan((22 * Math.PI) / 360), mid = (low + high) / 2, d = Math.max((high - low) / 2 / tan, wide / 2 / tan / (w / h)), c = this.cam, sh = this.sun.shadow.camera;
+    c.aspect = w / h; c.position.set(0, mid + 3 + d * 0.27, d * 0.963); c.lookAt(0, mid, 0); c.updateProjectionMatrix(); c.updateMatrixWorld();
+    sh.right = Math.max(45, wide / 2 + 20); sh.left = -sh.right; sh.updateProjectionMatrix();
+    return true;
+  }
   frame(role, look, now, dt) {
-    const w = this.el.clientWidth, h = this.el.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
-    if (!w || !h) return;
-    if (w !== this.w || h !== this.h || dpr !== this.dpr) {
-      Object.assign(this, { w, h, dpr }); this.gl.setPixelRatio(dpr); this.gl.setSize(w, h, false);
-      const tan = Math.tan((22 * Math.PI) / 360), d = Math.max(34 / tan, 27 / tan / (w / h));
-      this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.cam.position.set(0, 24 + d * 0.27, d * 0.963); this.cam.lookAt(0, 21, 0);
-    }
+    if (!this.fit(54, -13, 55)) return;
     this.yaw += (this.turn - this.yaw) * (this.calm ? 1 : Math.min(1, dt * 8));
     used = 0;
-    const t = this.calm ? 0 : now / 1000, up = (now - this.hopAt) / 380, wv = (now - this.waveAt) / 1100;
-    const air = up < 1 && !this.calm ? 34 * up * (1 - up) : 0, waving = wv < 1 && !this.calm ? Math.sin(wv * Math.PI) : 0;
     // Models face +x and the camera looks from +z, so a quarter turn faces it.
-    const base = M(null, 0, 0, 0, -Math.PI / 2 + 0.35 + this.yaw + Math.sin(t * 0.7) * 0.1), tint = ROLES[role].color, b = M(base, 0, 19 + air + Math.sin(t * 2.2) * 0.25, 0, 0, 0, 0, 1.2);
-    this.put("pad", base); this.dress(b, { role, look });
+    const base = M(null, 0, 0, 0, -Math.PI / 2 + 0.35 + this.yaw + Math.sin(this.calm ? 0 : now / 1430) * 0.1);
+    this.put("pad", base); this.figure(base, role, look, now, this);
+    this.finish();
+  }
+  // Everybody in the lobby, first in the list front and center. Returns where each name goes.
+  lineup(list, now, dt) {
+    const front = list.length > 8 ? Math.ceil(list.length / 2) : list.length, cols = Math.max(front, 4), two = list.length > front;
+    if (!this.fit(cols * 28 + 8, -9, two ? 80 : 56)) return [];
+    used = 0;
+    const seen = new Set(), fresh = !this.cast.size, names = [];
+    list.forEach((p, i) => {
+      const back = i >= front, k = back ? i - front : i, n = back ? list.length - front : front;
+      // From the middle outward: 0, 1, -1, 2, -2 ... shifted half a place when the row is even.
+      const x = ((k % 2 ? (k + 1) / 2 : -k / 2) - (n % 2 ? 0 : 0.5)) * 28, y = back ? 20 : 0, z = back ? -27 : 0;
+      let a = this.cast.get(p.id);
+      if (!a) this.cast.set(p.id, (a = { x, y, z, role: p.role, hopAt: fresh ? -9e9 : now, waveAt: now + (fresh ? i * 90 : 250) }));
+      if (a.role !== p.role) { a.role = p.role; a.hopAt = now; }
+      const s = this.calm ? 1 : Math.min(1, dt * 7); a.x += (x - a.x) * s; a.y += (y - a.y) * s; a.z += (z - a.z) * s;
+      seen.add(p.id);
+      this.put("step", M(null, x, y, z, 0, 0, 0, 1, back ? 4.4 : 1, 1));
+      const base = M(null, a.x, a.y, a.z, -Math.PI / 2 - a.x * 0.0022 + Math.sin((this.calm ? 0 : now / 1500) + i * 1.9) * 0.12);
+      this.figure(base, p.role, p.look || lookFor(p.name), now, a, i * 1.3, true);
+      // Front row names go on the step, back row names overhead.
+      _p.set(a.x, back ? a.y + 52 : -7, back ? a.z : 14).project(this.cam);
+      names.push({ x: ((_p.x + 1) / 2) * this.w, y: ((1 - _p.y) / 2) * this.h, back });
+    });
+    for (const id of this.cast.keys()) if (!seen.has(id)) this.cast.delete(id);
+    this.finish();
+    if (list.length) { const a = _p.set(0, 0, 0).project(this.cam).x, b = _p.set(28, 0, 0).project(this.cam).x; this.gap = ((b - a) / 2) * this.w; }
+    return names;
+  }
+  // One survivor standing on `base`, holding what their job uses. `o` says when they last hopped and waved.
+  figure(base, role, look, now, o, phase = 0, low = false) {
+    const up = (now - o.hopAt) / 380, wv = (now - o.waveAt) / 1100, tint = ROLES[role].color;
+    const air = up > 0 && up < 1 && !this.calm ? 34 * up * (1 - up) : 0, waving = wv > 0 && wv < 1 && !this.calm ? Math.sin(wv * Math.PI) : 0;
+    const b = M(base, 0, 19 + air + (this.calm ? 0 : Math.sin(now / 455 + phase) * 0.25), 0, 0, 0, 0, 1.2);
+    this.dress(b, { role, look });
     for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.35 * s : 0));
     const held = HELD[role], both = role === "gunner" || role === "farmer" || role === "medic";
     if (both && !waving) { this.put("arm", M(b, 1, 1.6, 7, 0.42), tint); this.put("arm", M(b, 1, 1.6, -7, role === "gunner" ? -0.72 : -0.42), tint); }
@@ -832,10 +871,10 @@ export class Stage {
     if (role === "gunner") this.put(held, M(b, 7, 1, 2.4, 0.02));
     else if (role === "farmer") this.put(held, M(b, 13, 1.5, 0));
     else if (role === "medic") this.put(held, M(b, 12.5, -2.5, 0, 0, 0, 0, 0.8));
+    else if (low) this.put(held, M(b, 10.5, 1, 7.6, 0, 0, -1.15)); // hanging down, clear of the neighbours
     else this.put(held, M(M(b, 10.8, 0.5, 8, 0, 0.85), 0, 0, 0, 0, 0, 1.35)); // leaning out, clear of the face
-    for (const q of this.batches.values()) q.end();
-    this.gl.render(this.scene, this.cam);
   }
+  finish() { for (const q of this.batches.values()) q.end(); this.gl.render(this.scene, this.cam); }
 }
 Stage.prototype.put = Renderer.prototype.put;
 Stage.prototype.dress = Renderer.prototype.dress;

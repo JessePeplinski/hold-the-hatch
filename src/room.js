@@ -146,13 +146,22 @@ export class Room {
     const bots = [...w.players.values()].filter((p) => p.bot);
     while (bots.length > want) w.players.delete(bots.pop().id);
     while (bots.length < want) {
-      const count = Object.fromEntries(ROLE_IDS.map((r) => [r, 0]));
-      for (const p of w.players.values()) count[p.role]++;
-      const order = ["digger", "builder", "gunner", "sparky", "farmer", "medic"];
-      const role = order.reduce((a, r) => (count[r] < count[a] ? r : a));
-      const used = new Set([...w.players.values()].map((p) => p.name));
-      bots.push(w.addPlayer("b" + this.next++, HELPERS.find((n) => !used.has(n)) || "Helper", role, true));
+      const { name, role } = this.nextHelper([...w.players.values()]);
+      bots.push(w.addPlayer("b" + this.next++, name, role, true));
     }
+  }
+  // Who would join this crew next: an unused name, in the job it is shortest of.
+  nextHelper(crew) {
+    const count = Object.fromEntries(ROLE_IDS.map((r) => [r, 0]));
+    for (const p of crew) count[p.role]++;
+    const role = ["digger", "builder", "gunner", "sparky", "farmer", "medic"].reduce((a, r) => (count[r] < count[a] ? r : a));
+    return { name: HELPERS.find((n) => !crew.some((p) => p.name === n)) || "Helper", role };
+  }
+  // The helper bots that would come along if the host started right now, for the lobby to show.
+  helpers() {
+    const crew = [...this.seats.values()], people = crew.length;
+    while (crew.length < Math.min(this.target, MAX_PLAYERS)) crew.push(this.nextHelper(crew));
+    return crew.slice(people);
   }
   start() {
     this.world = new World((this.seed = (this.seed * 48271 + 11) >>> 0));
@@ -202,7 +211,7 @@ export class Room {
     return list;
   }
   syncRoom() {
-    const base = { k: "room", code: this.code, state: this.state, host: this.host, target: this.target, crew: this.crewList(), watchers: this.watchers.length };
+    const base = { k: "room", code: this.code, state: this.state, host: this.host, target: this.target, crew: this.crewList(), watchers: this.watchers.length, helpers: this.state === "lobby" ? this.helpers() : undefined };
     for (const c of this.conns) if (c.seat || c.watching) c.send(JSON.stringify({ ...base, you: c.seat?.id ?? null }));
   }
   fullState() { return JSON.stringify({ k: "full", ...this.world.full(), over: this.state === "over" ? this.world.results() : undefined }); }

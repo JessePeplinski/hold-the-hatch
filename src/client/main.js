@@ -165,18 +165,42 @@ function sound([k, l, x, y, a, b, c]) {
 function go(name) {
   screen = name;
   document.body.classList.toggle("playing", name === "play");
+  document.body.classList.toggle("in-lobby", name === "lobby"); // hides the demo crew's names behind the real one
+  placeStage();
   show("home", name === "home"); show("lobby", name === "lobby"); show("hud", name === "play"); show("end", false);
   if (name !== "play") { show("vote", false); setMood("calm"); }
   if (name === "home") { show("codeRow", !invited); show("ownRoom", !!invited); show("invited", !!invited); $("enter").textContent = invited ? "Jump in" : "Host a shelter"; if (invited) $("invited").textContent = `You're invited to shelter ${invited}`; }
 }
+// One canvas serves both screens, so it moves to whichever is showing.
+function placeStage() {
+  if (!stage) return show("lineup", false);
+  if (screen === "home") { $("home").insertBefore(stage.el, $("join")); stage.el.setAttribute("aria-label", "Your survivor. Drag to turn them around."); stage.cast.clear(); }
+  else if (screen === "lobby") { $("lineup").prepend(stage.el); stage.el.setAttribute("aria-label", "Everybody in your crew, standing together"); stage.cast.clear(); }
+}
+// You stand in the middle, then the other people, then the helper bots that will fill in.
+function drawLineup(now, dt) {
+  const list = [...room.crew].sort((a, b) => (b.id === room.you) - (a.id === room.you)).concat((room.helpers || []).map((h) => ({ ...h, id: "helper " + h.name, bot: true })));
+  const spots = stage.lineup(list, now, dt), box = $("lineNames");
+  while (box.children.length < spots.length) box.append(el("span"));
+  while (box.children.length > spots.length) box.lastChild.remove();
+  const tight = stage.gap < 40; box.classList.toggle("small", stage.gap < 72); // no room for names on a small phone with a big crew; the list below has them
+  spots.forEach((s, i) => {
+    const n = box.children[i], p = list[i], mine = p.id === room.you;
+    setText(n, p.name); n.className = mine ? "mine" : p.bot ? "bot" : ""; n.hidden = tight && !mine;
+    n.style.maxWidth = `${tight ? 120 : stage.gap - 4}px`; n.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${s.back ? "-100%" : "0"})`;
+  });
+}
 function closeDialogs() { for (const d of document.querySelectorAll("dialog[open]")) d.close(); }
+// Jobs grouped by where they work: the surface first, then underground.
+const SHIFTS = [["Works up top", ROLE_IDS.filter((id) => !ROLES[id].below)], ["Works below", ROLE_IDS.filter((id) => ROLES[id].below)]];
 function roleButtons(box) {
-  box.replaceChildren(...ROLE_IDS.map((id) => {
-    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("small", { textContent: ROLES[id].below ? "Works below" : "Works up top" }), el("span", { textContent: ROLES[id].perk }));
+  const button = (id) => {
+    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("span", { textContent: ROLES[id].perk }));
     b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
     b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
     return b;
-  }));
+  };
+  box.replaceChildren(...SHIFTS.map(([title, ids]) => { const g = el("div", {}, el("h3", { textContent: title }), ...ids.map(button)); g.setAttribute("role", "group"); g.setAttribute("aria-label", title); return g; }));
 }
 function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); }
 for (const id of ["lobbyRoles", "playRoles"]) roleButtons($(id));
@@ -185,7 +209,7 @@ for (const id of ["lobbyRoles", "playRoles"]) roleButtons($(id));
 let stage = null;
 try { stage = new Stage($("stage"), calm); } catch { show("stage", false); } // the game itself still runs without it
 const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band" };
-$("homeRoles").append(...ROLE_IDS.map((id) => {
+$("homeRoles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
   const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
   const b = el("button", { type: "button" }, cv, el("b", { textContent: ROLES[id].name }));
   b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
@@ -745,6 +769,7 @@ function loop(now) {
   R.guns = V.rack; if (!m) R.beckon = false;
   R.frame(V, m, ui, now, dt);
   if (screen === "home") stage?.frame(role, look, now, dt);
+  else if (screen === "lobby" && stage && room) drawLineup(now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
 window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, V, R }); // read by the browser tests

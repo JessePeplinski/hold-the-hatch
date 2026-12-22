@@ -30,16 +30,21 @@ input::placeholder { color: #8a8576; }
 #join { grid-area: f; }
 .card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
 .card.wide { max-width: 860px; margin: auto; gap: 20px; }
+/* The crew stands on top of the panel. */
+#lobby { align-content: safe center; justify-items: center; } #lobby .card { width: 100%; margin: 0 auto; }
+#lineup { position: relative; width: 100%; max-width: 1000px; height: clamp(120px, calc(100vh - 570px), 300px); pointer-events: none; }
+#lineup #stage { max-width: none; display: block; }
+#lineNames span { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 15px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 4px #000; } #lineNames.small span { font-size: 13px; } .in-lobby #over { visibility: hidden; } #lineNames .mine { color: var(--sign); } #lineNames .bot { color: #d3cab2; font-weight: 500; }
 #lobby, #end { display: grid; background: rgba(20,23,31,.45); }
 label { font-weight: 700; }
 fieldset { border: 0; padding: 0; display: grid; gap: 8px; }
 legend { font-weight: 700; padding: 6px 0; }
 legend span { display: block; font-weight: 500; font-size: 14px; color: var(--dim); }
-.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.roles button { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; text-align: left; padding: 9px 10px; border: 2px solid transparent; align-items: center; align-content: start; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.roles > div { display: grid; grid-template-rows: auto repeat(3, 1fr); gap: 6px; min-width: 0; } .roles h3 { font-size: 14px; border-bottom: 2px solid var(--line); padding-bottom: 5px; }
+.roles button { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; text-align: left; padding: 9px 10px; border: 2px solid transparent; align-items: center; align-content: start; }
 .roles button i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
 .roles button span { grid-column: 1 / -1; font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--dim); }
-.roles button small { font-weight: 500; font-size: 13px; color: var(--dim); }
 .roles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
 .nameRow { display: grid; gap: 10px; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; background: #10131a; border-radius: 8px; padding: 4px; gap: 4px; }
@@ -146,12 +151,14 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (max-width: 760px) {
   #home { grid-template: "t" "s" "f" / minmax(0, 1fr); align-content: start; gap: 10px; } #home h1 { margin-bottom: 0; } #home .pitch { display: none; }
   #home h1 { font-size: min(46px, 12vw); } #home h1 br { display: none; } .nameRow { grid-template-columns: auto 1fr; align-items: center; }
-  #stage { height: clamp(140px, 25vh, 230px); justify-self: center; } #home .card { padding: 14px; } .tiles canvas { width: 38px; height: 38px; } .tiles button { padding: 5px 4px 7px; } #paneJob .note { display: none; } .panes > .off { display: none; }
+  #home #stage { height: clamp(140px, 25vh, 230px); justify-self: center; } #home .card { padding: 14px; } .tiles canvas { width: 38px; height: 38px; } .tiles button { padding: 5px 4px 7px; } #paneJob .note { display: none; } .panes > .off { display: none; }
+  #lineup { height: clamp(110px, 40vw, 260px); }
   .invite, .cols { grid-template-columns: 1fr; gap: 14px; }
 }
 /* Short screens (phones held sideways): everything needed to join fits without scrolling. */
 @media (max-height: 480px) {
   #home h1 { font-size: 58px; } .pitch { font-size: 17px; } .screen { padding: 10px 14px; } .card { padding: 12px; gap: 7px; }
+  #lineup { height: 100px; }
   #home h1 { margin-bottom: 0; } #home .pitch, #paneJob p { display: none; } .panes > .off { display: none; } .tabs button { padding: 5px; }
   .nameRow { grid-template-columns: auto 1fr; align-items: center; } #shuffle { padding: 6px; }
   .tiles button { padding: 5px 4px; } .tiles canvas { display: none; } #lookRows { gap: 4px; } .stepper button { padding: 1px 0 4px; } .swatches button { height: 26px; }
