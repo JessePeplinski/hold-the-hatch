@@ -14,6 +14,17 @@ const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const TOP = { wall: 22, steel: 26, tower: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
 const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band" };
+// Where each gun sits against the body, and the spots on it that the right and left hands hold.
+const GRIP = {
+  pistol: [[8, 2, 1.5], [2.2, -3, 0], [2.6, -4, -1.8]],
+  rifle: [[5.5, 1.6, 3], [2.2, -3, 0], [8.5, -1.2, 0]],
+  shotgun: [[4, 1.6, 3], [3, -3, 0], [10.5, -1.6, 0]],
+  smg: [[6, 1.6, 3], [1.6, -3, 0], [8, -3.6, -1.6]],
+  sniper: [[5.5, 1.6, 3], [2, -3, 0], [9, -1.2, 0]],
+  flamer: [[7, 1.6, 3], [-2, -3, 0], [8.5, -1.2, 0]],
+  rocket: [[6, 0.6, 2.4], [5, -3, 0], [10, -0.6, 0]],
+};
+const HAFT = { hammer: 3, pick: 5, wrench: 2 }; // how far up the handle a tool is held
 const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y / T) * W + Math.floor(x / T)]); return !s || s.done < 1 ? 0 : TOP[s.k] || (BUILD[s.k].solid === 2 && s.k !== "main" ? 22 : 0); };
 
 // Matrices are reused every frame, so nothing is thrown away while playing.
@@ -595,13 +606,37 @@ export class Renderer {
     else { this.put(w.hat, M(b, 0.8, 12.2, 0), w.color, WHITE, lamp); this.put("fringe", head, w.hair); }
     if (w.face !== "plain") this.put(w.face, head, w.face === "beard" ? w.hair : w.face === "bandana" ? w.color : WHITE);
   }
+  // An arm at a set angle, with its hand on the end.
+  limb(m, tint) { this.put("arm", m, tint); this.put("hand", M(m, 9.6, 0, 0)); }
+  // An arm from the right (1) or left (-1) shoulder that ends exactly at a point on the body's own scale. `grip` turns the hand to match what it holds.
+  grasp(b, side, x, y, z, tint, grip, sx = 1.5) {
+    const sy = 2.2, sz = side * 6.6, dx = x - sx, dy = y - sy, dz = z - sz, f = Math.hypot(dx, dz);
+    this.put("arm", M(b, sx, sy, sz, -Math.atan2(dz, dx), 0, Math.atan2(dy, f), Math.hypot(f, dy) / 9.6, 1, 1), tint);
+    this.put("hand", grip || M(b, x, y, z));
+  }
+  // A gun with a hand on each of its grips. The left one can be busy waving.
+  hold(b, k, tint, left = true) {
+    const [[x, y, z], r, l] = GRIP[k];
+    this.put(k, M(b, x, y, z));
+    this.grasp(b, 1, x + r[0], y + r[1], z + r[2], tint, M(b, x + r[0], y + r[1], z + r[2], 0, 0, 1.3));
+    if (left) this.grasp(b, -1, x + l[0], y + l[1], z + l[2], tint);
+  }
+  // Swinging a tool: a hammer in one hand, a pick in both.
+  work(b, k, tint, sw, step) {
+    const two = k === "pick", ry = two ? 0.5 : 0.25, rz = two ? 0.25 + sw * 0.8 : 0.45 + sw, tilt = rz + 0.8, len = two ? 12.5 : 9.6, f = Math.cos(rz) * len, X = 1.5 + Math.cos(ry) * f, Y = 2.2 + Math.sin(rz) * len, Z = 6.6 - Math.sin(ry) * f;
+    const tool = M(b, X, Y, Z, ry, 0, tilt);
+    this.put(k, M(tool, -HAFT[k], 0, 0));
+    this.grasp(b, 1, X, Y, Z, tint, tool);
+    if (two) { const d = 4.6, g = Math.cos(tilt) * d; this.grasp(b, -1, X - Math.cos(ry) * g, Y - Math.sin(tilt) * d, Z + Math.sin(ry) * g, tint, M(tool, -d, 0, 0), 4.5); }
+    else this.limb(M(b, 1.5, 2.2, -6.8, 0.3, 0, -0.5 - step * 0.4), tint);
+  }
   player(p, mine, v, dt) {
     const now = this.now, tint = ROLES[p.role].color, x = p.rx, y = p.ry, h = this.height(p, v);
     this.hot = now - (p.flash || 0) < 110 ? 2.4 : 1;
     if (p.down) {
       const b = M(null, x, 6, y, -p.aim, 0, 1.45);
       this.dress(b, p, 0.3);
-      for (const s of [-1, 1]) { this.put("leg", M(b, 0, -6, s * 3.6, 0, 0, s * 0.3)); this.put("arm", M(b, 0, 3, s * 7, -s * 1.1, 0, 0.6), tint); }
+      for (const s of [-1, 1]) { this.put("leg", M(b, 0, -6, s * 3.6, 0, 0, s * 0.3)); this.limb(M(b, 0, 3, s * 7, -s * 1.1, 0, 0.6), tint); }
       this.flat("ring", x, y, 1.5, 22 + Math.sin(now / 160) * 3, "#ff4a36", 1); this.light(x, y, 30, 95, "#ff5a4a", 0.9); this.hot = 1; return;
     }
     const run = Math.min(1, p.moving / 60), step = Math.sin(p.walk * 1.7) * run, air = h - p.floor > 2, bob = air ? 0 : Math.abs(Math.cos(p.walk * 1.7)) * run * 1.8, a = p.aim;
@@ -613,17 +648,15 @@ export class Renderer {
     const spare = p.own?.find((k) => k !== p.gun && k !== "fists");
     if (spare) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, M(b, -12.4, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
     if (p.busy) {
-      const sw = Math.sin(now / 75) * 0.75, hand = M(b, 3, 3, 6, 0.25, 0, 0.45 + sw);
-      this.put("arm", hand, tint); this.put(p.role === "digger" || p.l ? "pick" : "hammer", M(hand, 8, 0, 0, 0, 0, 0.7)); this.put("arm", M(b, 2, 2, -7, 0.3, 0, -0.5 - step * 0.4), tint);
+      this.work(b, p.role === "digger" || p.l ? "pick" : "hammer", tint, Math.sin(now / 75) * 0.75, step);
     } else {
       if (!p.gun || p.gun === "fists") {
         // Guard up, and a jab with the left then the right.
         if (p.swungAt !== p.jabbed) { p.jabbed = p.swungAt; p.lead = -(p.lead || -1); }
         const t = (now - (p.swungAt || -9e9)) / 220, jab = t < 1 ? Math.sin(t * Math.PI) : 0;
-        for (const s of [-1, 1]) { const j = s === p.lead ? jab : 0; this.put("arm", M(b, 1 + j * 8, 2.6 + j, s * (7 - j * 3), s * 0.3 * (1 - j), 0, 0.35 * (1 - j)), tint); }
+        for (const s of [-1, 1]) { const j = s === p.lead ? jab : 0; this.limb(M(b, 1 + j * 8, 2.6 + j, s * (7 - j * 3), s * 0.3 * (1 - j), 0, 0.35 * (1 - j)), tint); }
       } else {
-        this.put("arm", M(b, 1, 2.6, 7, 0.42), tint); this.put("arm", M(b, 1, 2.6, -7, -0.72, 0, 0, 1.12), tint);
-        this.put(p.gun, M(b, 7, 2, 2.4, 0.02));
+        this.hold(b, p.gun, tint);
       }
     }
     this.ghosting = false; this.wash = null; this.hot = 1;
@@ -865,19 +898,24 @@ export class Stage {
     const b = M(base, 0, 19 + air + (this.calm ? 0 : Math.sin(now / 455 + phase) * 0.25), 0, 0, 0, 0, 1.2);
     this.dress(b, { role, look });
     for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.35 * s : 0));
-    const held = HELD[role], both = role === "gunner" || role === "farmer" || role === "medic";
-    if (both && !waving) { this.put("arm", M(b, 1, 1.6, 7, 0.42), tint); this.put("arm", M(b, 1, 1.6, -7, role === "gunner" ? -0.72 : -0.42), tint); }
-    else { this.put("arm", M(b, 1, 1.6, 7, 0.1), tint); this.put("arm", M(b, 0, 2.4, -7.6, -0.25 - waving * 0.9, 0, -1.15 + waving * (2.2 + Math.sin(now / 85) * 0.3)), tint); }
-    if (role === "gunner") this.put(held, M(b, 7, 1, 2.4, 0.02));
-    else if (role === "farmer") this.put(held, M(b, 13, 1.5, 0));
-    else if (role === "medic") this.put(held, M(b, 12.5, -2.5, 0, 0, 0, 0, 0.8));
-    else if (low) this.put(held, M(b, 10.5, 1, 7.6, 0, 0, -1.15)); // hanging down, clear of the neighbours
-    else this.put(held, M(M(b, 10.8, 0.5, 8, 0, 0.85), 0, 0, 0, 0, 0, 1.35)); // leaning out, clear of the face
+    const held = HELD[role];
+    if (waving) this.limb(M(b, 0, 2.4, -7.2, -0.25 - waving * 0.9, 0, -1.15 + waving * (2.2 + Math.sin(now / 85) * 0.3)), tint);
+    if (GRIP[held]) this.hold(b, held, tint, !waving);
+    else if (role === "farmer" || role === "medic") {
+      // Carried in front, a hand on each side.
+      const farm = role === "farmer", x = farm ? 13 : 12.5;
+      this.put(held, farm ? M(b, x, 0.5, 0) : M(b, x, -3.5, 0, 0, 0, 0, 0.8));
+      for (const s of waving ? [1] : [1, -1]) this.grasp(b, s, x - 0.5, 0, s * 6.2, tint);
+    } else {
+      // Hanging down in the lobby, clear of the neighbours. Otherwise leaning out, clear of the face.
+      const tool = low ? M(b, 10.5, 1, 7.2, 0, 0, -1.15) : M(b, 10.5, 1, 7.2, 0, 0.85, 1.35);
+      this.put(held, M(tool, -HAFT[held], 0, 0)); this.grasp(b, 1, 10.5, 1, 7.2, tint, tool);
+      if (!waving) this.limb(M(b, 0, 2.4, -7.2, -0.25, 0, -1.15), tint);
+    }
   }
   finish() { for (const q of this.batches.values()) q.end(); this.gl.render(this.scene, this.cam); }
 }
-Stage.prototype.put = Renderer.prototype.put;
-Stage.prototype.dress = Renderer.prototype.dress;
+for (const k of ["put", "dress", "limb", "grasp", "hold"]) Stage.prototype[k] = Renderer.prototype[k];
 
 // Flat icons for the few things that are not models.
 export function icon(c, k, x, y, s = 1, color = "#f7c12d") {
