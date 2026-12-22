@@ -1,0 +1,65 @@
+# Hold the Hatch
+
+A top-down co-op bunker defense game for 1 to 16 players, in the browser. You get three minutes to dig, farm, wire and wall. Then waves of wind-up robots come for The Hatch, and they keep getting worse until it falls.
+
+![Hold the Hatch](public/og.jpg)
+
+## Playing
+
+Host a shelter, then share the link or the four-letter code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
+
+There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from.
+
+| Job | Best at |
+| --- | --- |
+| Builder | Building and repairing |
+| Gunner | Shooting, especially from a guard tower |
+| Digger | Tunnels, scrap seams and salvage |
+| Farmer | Food, which the whole crew eats at the start of each wave |
+| Sparky | Generators, turrets and tesla coils |
+| Medic | Reviving and healing |
+
+Anyone can do any job. The role only makes you faster at it.
+
+| Control | Keys |
+| --- | --- |
+| Move | WASD or arrows |
+| Shoot, dig, place | Left click |
+| Build, repair, farm, revive | Hold E or right click |
+| Go up or down | F beside The Hatch or an escape hatch |
+| Pick a structure | Number keys, Esc to stop, X to dismantle |
+| Eat to heal, ready up, shout | Q, R, T |
+
+Phones get two thumbsticks and a Work button.
+
+A few things worth knowing:
+
+- Wrecked defenses leave a frame. Hold E on it to rebuild at half price.
+- Too little power slows every turret. Generators spark and need fixing by hand.
+- Drillers open breaches that let other robots into your tunnels. Seal them.
+- After each wave the crew votes on an upgrade and a supply drop lands outside the walls.
+- Every fifth wave brings a Colossus. Some waves come with fog, acid rain, a power storm or a swarm.
+
+## Development
+
+Needs Node 24 and Wrangler 4.
+
+```
+npm install
+npm run dev        # http://localhost:8787
+npm test           # rules, rooms and state sync
+npm run balance    # bots play full games and report how far they get
+```
+
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. Both accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+
+`npm run deploy` publishes to Cloudflare.
+
+### How it fits together
+
+- `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
+- `src/room.js` handles seats, hosting, kicking and helper bots. `src/worker.js` wraps it in one Durable Object per room.
+- The server steps 20 times a second and sends changes 10 times a second. Your own movement is predicted in the browser and checked by the server.
+- `src/client/` draws everything with Canvas 2D and synthesises all the audio, so there are no image or sound files to load.
+
+Games live in memory. Deploying a new version ends games in progress.

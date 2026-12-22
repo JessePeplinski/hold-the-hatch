@@ -1,0 +1,144 @@
+// Helper survivors. They fill empty seats, drive the title screen and double as the balance test.
+import { W, T, MID, BUILD, REACH, TERR } from "./defs.js";
+import { at, solid } from "./grid.js";
+const mid = (c) => (c + 0.5) * T;
+const C = mid(MID);
+const dist = (a, b, c, d) => Math.hypot(a - c, b - d);
+
+// Shared blueprint: a ring wall with gates, towers just inside it, then guns, then the farm.
+const PLAN = [];
+const ring = (r, k) => {
+  for (let a = -r; a <= r; a++) for (const [x, y] of [[a, -r], [r, a], [a, r], [-r, a]]) {
+    PLAN.push([Math.abs(a) === 0 ? "gate" : k, 0, MID + x, MID + y, "builder"]);
+  }
+};
+for (const [x, y] of [[-2, -4], [2, -4], [0, -4]]) PLAN.push(["garden", 1, MID + x, MID + y, "farmer"]);
+for (const [x, y] of [[-4, -2], [4, 2], [-4, 2], [4, -2]]) PLAN.push(["gen", 1, MID + x, MID + y, "sparky"]);
+for (const [x, y] of [[-4, -4], [4, 4], [4, -4], [-4, 4]]) PLAN.push(["tower", 0, MID + x, MID + y, "gunner"]);
+for (const [x, y] of [[0, -5], [5, 1], [0, 5], [-5, -1], [-5, 3], [5, -3], [3, 5], [-3, -5]]) PLAN.push(["turret", 0, MID + x, MID + y, "sparky"]);
+ring(7, "wall");
+PLAN.push(["medbay", 1, MID - 3, MID + 4, "medic"], ["shop", 1, MID + 3, MID + 4, "builder"]);
+for (const [x, y] of [[-1, 4], [1, 4], [3, -4], [-3, -4]]) PLAN.push(["garden", 1, MID + x, MID + y, "farmer"]);
+for (const [x, y] of [[3, -6], [-3, 6], [6, 3], [-6, -3]]) PLAN.push(["tesla", 0, MID + x, MID + y, "sparky"]);
+ring(7, "steel");
+
+function route(g, p, tx, ty, dig) {
+  // Breadth-first from the player's tile. Diggers may path through dirt; others stay on open floor.
+  const start = at(p.x, p.y), goal = at(tx, ty);
+  if (start < 0 || goal < 0) return null;
+  if (start === goal) return [];
+  const from = new Int32Array(W * W).fill(-1), q = [start];
+  from[start] = start;
+  // The hatch itself is solid, so arriving beside it counts.
+  const hatch = Math.max(Math.abs((goal % W) - MID), Math.abs(((goal / W) | 0) - MID)) <= 1;
+  const there = (n) => n === goal || (hatch && Math.max(Math.abs((n % W) - MID), Math.abs(((n / W) | 0) - MID)) <= 2 && !solid(g, p.l, n));
+  if (there(start)) return [];
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], cx = i % W;
+    for (const n of [i + 1, i - 1, i + W, i - W]) {
+      if (n < 0 || n >= W * W || from[n] >= 0 || Math.abs((n % W) - cx) > 1) continue;
+      if (there(n)) { const path = [n]; for (let k = i; k !== start; k = from[k]) path.push(k); return path.reverse(); }
+      if (solid(g, p.l, n) && !(dig && p.l === 1 && TERR[g.terr[1][n]]?.time)) continue;
+      from[n] = i;
+      q.push(n);
+    }
+  }
+  return null;
+}
+
+function go(g, p, l, x, y, dt, dig) {
+  const b = p.brain;
+  if (p.l !== l) {
+    if (dist(p.x, p.y, C, C) < T * 2.8) { if ((b.swap = (b.swap || 0) + dt) > 0.4) (b.swap = 0), (b.path = null), g.useHatch(p); return; }
+    (x = C), (y = C);
+  }
+  const key = p.l * 1e7 + at(x, y);
+  if (!b.path || b.key !== key || (b.age += dt) > 1.4) { b.path = route(g, p, x, y, dig); b.key = key; b.age = 0; }
+  if (!b.path) return void (b.stuck = (b.stuck || 0) + dt);
+  while (b.path.length && at(p.x, p.y) === b.path[0]) b.path.shift();
+  const n = b.path[0], gx = n === undefined ? x : mid(n % W), gy = n === undefined ? y : mid((n / W) | 0);
+  if (n !== undefined && g.terr[p.l][n] && TERR[g.terr[p.l][n]]?.time) { p.inp.ax = gx; p.inp.ay = gy; p.inp.work = true; }
+  const d = dist(p.x, p.y, gx, gy) || 1, s = Math.min(d, g.speedOf(p) * dt * 0.95);
+  // Line up with the tile centre first so corners don't catch.
+  p.inp.x = p.x + ((gx - p.x) / d) * s;
+  p.inp.y = p.y + ((gy - p.y) / d) * s;
+}
+function workOn(g, p, l, x, y, dt, reach = REACH * 0.8, dig = false) {
+  if (p.l === l && dist(p.x, p.y, x, y) < reach) { p.inp.ax = x; p.inp.ay = y; p.inp.work = true; }
+  else go(g, p, l, x, y, dt, dig);
+}
+
+export function think(g, p, dt) {
+  const b = (p.brain ||= { next: g.rand(), job: null });
+  const inp = p.inp;
+  inp.fire = inp.work = false;
+  inp.x = p.x; inp.y = p.y;
+  if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
+  if (p.hp < 45 && g.food > g.crew * 2) g.eat(p);
+  const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
+  if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
+    const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
+    inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = true;
+    if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !g.towerOf(p)) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
+    if (p.role !== "builder" || g.main.hp > g.main.max * 0.5) return;
+    inp.fire = false;
+  }
+  b.next -= dt;
+  if (b.next <= 0 || !b.job || !b.job.ok()) { b.next = 1.5 + g.rand(); b.job = choose(g, p); b.stuck = 0; }
+  if (b.stuck > 1.5) (b.skip ||= new Set()).add(b.job?.id), (b.job = null), (b.stuck = 0);
+  b.job?.run(dt);
+}
+
+function choose(g, p) {
+  if (g.rand() < 0.01) p.brain.skip = null; // walls come and go, so try again now and then
+  const fight = g.phase === "wave", r = p.role;
+  const structJob = (s, l = s.l === 2 ? p.l : s.l) => ({ id: s.id, ok: () => g.structs.has(s.id), run: (dt) => workOn(g, p, l, s.x, s.y, dt, s.k === "main" ? T * 2.7 : REACH * 0.8) });
+  const near = (list, f) => list.reduce((a, s) => { if (p.brain.skip?.has(s.id)) return a; const d = dist(s.x, s.y, p.x, p.y) + (s.l !== 2 && s.l !== p.l ? 300 : 0) + (f ? f(s) : 0); return !a || d < a[0] ? [d, s] : a; }, null)?.[1];
+  for (const q of g.players.values()) if (q.down && q.l === p.l && dist(p.x, p.y, q.x, q.y) < (r === "medic" ? 20 : 7) * T)
+    return { ok: () => q.down > 0 && q.l === p.l, run: (dt) => workOn(g, p, q.l, q.x, q.y, dt) };
+  const all = [...g.structs.values()];
+  const breach = near(all.filter((s) => s.k === "breach"));
+  if (breach && (r === "digger" || r === "farmer")) return structJob(breach, 1);
+  if (r === "sparky" || r === "farmer") { const s = near(all.filter((q) => q.spark)); if (s) return structJob(s); }
+  if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1 && q.grow >= 1)); if (s) return structJob(s); }
+  if (r !== "digger" && !(fight && (r === "farmer" || r === "gunner"))) {
+    const mine = near(all.filter((s) => (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 ? 0 : (s.hp / s.max) * 200));
+    if (mine) return structJob(mine);
+  }
+  // Leave some scrap on the table so people always have something to spend.
+  const spare = g.scrap - (g.wave ? 25 : 10);
+  if (r !== "digger") for (const [k, l, cx, cy, who] of PLAN) {
+    if (who !== r && !(who === "builder" && (r === "gunner" || r === "medic") && !fight)) continue;
+    const s = g.structs.get(g.grid[l][cy * W + cx]);
+    if (s && !(k === "steel" && s.k === "wall" && s.done >= 1)) continue;
+    if (BUILD[k].power && g.demand + BUILD[k].power > g.supply) continue;
+    if (spare < BUILD[k].cost + (k === "steel" ? 120 : 0)) break;
+    if (g.terr[l][cy * W + cx]) return digJob(g, p, l, cy * W + cx);
+    return { ok: () => !g.grid[l][cy * W + cx] || k === "steel", run: (dt) => {
+      if (p.l === l && dist(p.x, p.y, mid(cx), mid(cy)) < T * 2.2) { g.place(p, k, cx, cy); p.brain.job = null; }
+      else go(g, p, l, mid(cx), mid(cy), dt);
+    } };
+  }
+  if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1), (q) => q.grow * 50); if (s) return structJob(s); }
+  if (r === "digger" || (!fight && r !== "farmer")) {
+    const l = r === "digger" ? 1 : 0;
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < W * W; i++) {
+      const c = g.terr[l][i];
+      if (p.brain.skip?.has(-i) || (l ? c !== 2 && c !== 4 && c !== 5 : c !== 8 && c !== 9)) continue;
+      const d = dist(mid(i % W), mid((i / W) | 0), p.x, p.y) * (0.8 + g.rand() * 0.4);
+      if (d < bd) (bd = d), (best = i);
+    }
+    if (best >= 0 && (l || bd < 16 * T)) return digJob(g, p, l, best);
+  }
+  // Nothing to build: man a tower, or hold the side the robots are coming from.
+  const taken = new Set([...g.players.values()].filter((q) => q !== p).map((q) => at(q.x, q.y)));
+  const tower = near(all.filter((s) => s.k === "tower" && s.done >= 1 && !taken.has(s.cy * W + s.cx)));
+  if (tower && r !== "farmer") return { ok: () => tower.done >= 1, run: (dt) => go(g, p, 0, tower.x, tower.y, dt) };
+  const a = [-1.57, 0, 1.57, 3.14][g.dirs[p.id.length % Math.max(1, g.dirs.length)] || 0] + (g.rand() - 0.5) * 1.6;
+  const x = C + Math.cos(a) * T * 3.5, y = C + Math.sin(a) * T * 3.5;
+  return { ok: () => true, run: (dt) => go(g, p, r === "farmer" ? 1 : 0, x, y, dt) };
+}
+function digJob(g, p, l, i) {
+  return { id: -i, ok: () => g.terr[l][i] !== 0, run: (dt) => workOn(g, p, l, mid(i % W), mid((i / W) | 0), dt, REACH * 0.8, true) };
+}

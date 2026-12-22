@@ -1,0 +1,141 @@
+@font-face { font-family: "Saira Stencil One"; src: url(/fonts/saira-stencil-one-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; src: url(/fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; src: url(/fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); font-display: swap; }
+:root { --ink: #14171f; --panel: rgba(20,23,31,.93); --line: #3a4050; --paper: #f3e7c9; --dim: #b9b19c; --sign: #f7c12d; --red: #e5483a; --teal: #4fb7a8; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font: 500 16px/1.35 "Barlow Semi Condensed", system-ui, sans-serif; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.playing #view { cursor: crosshair; }
+h1 { font: 400 clamp(46px, 8.5vw, 104px)/.88 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-wrap: balance; }
+h2 { font-size: 15px; font-weight: 700; color: var(--dim); }
+button { font: 700 17px/1.1 "Barlow Semi Condensed", system-ui, sans-serif; color: var(--paper); background: #2a303d; border: 0; border-radius: 6px; padding: 11px 14px; cursor: pointer; touch-action: manipulation; }
+button:hover { background: #38404f; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.go { background: var(--sign); color: #1c1708; }
+.go:hover { background: #ffd35a; }
+.link { background: none; color: var(--dim); text-decoration: underline; padding: 6px; }
+kbd { font: 700 12px/1 "Barlow Semi Condensed", system-ui, sans-serif; border: 1px solid currentColor; border-radius: 3px; padding: 1px 5px; opacity: .7; margin-left: 4px; }
+input { font: 700 18px/1 "Barlow Semi Condensed", system-ui, sans-serif; color: var(--paper); background: #0d1017; border: 2px solid var(--line); border-radius: 6px; padding: 10px 12px; width: 100%; min-width: 0; }
+input::placeholder { color: #8a8576; }
+
+.screen { position: fixed; inset: 0; overflow: auto; padding: max(20px, env(safe-area-inset-top)) 20px 24px; z-index: 5; }
+#home { display: grid; grid-template: "t f" auto "p f" 1fr / minmax(0, 1fr) minmax(320px, 430px); gap: 18px 40px; align-content: safe center; max-width: 1180px; margin: auto; }
+#home::before { content: ""; position: fixed; inset: 0; background: linear-gradient(90deg, rgba(20,23,31,.82), rgba(20,23,31,.3) 55%, rgba(20,23,31,.62)); z-index: -1; }
+#home h1 { grid-area: t; align-self: end; }
+.pitch { grid-area: p; font-size: clamp(18px, 2vw, 24px); max-width: 24ch; }
+#join { grid-area: f; }
+.card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
+.card.wide { max-width: 860px; margin: auto; gap: 20px; }
+#lobby, #end { display: grid; background: rgba(20,23,31,.45); }
+label { font-weight: 700; }
+fieldset { border: 0; padding: 0; display: grid; gap: 8px; }
+legend { font-weight: 700; padding: 6px 0; }
+legend span { display: block; font-weight: 500; font-size: 14px; color: var(--dim); }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.roles button { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; text-align: left; padding: 9px 10px; border: 2px solid transparent; align-items: center; align-content: start; }
+.roles button i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+.roles button span { grid-column: 1 / -1; font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--dim); }
+.roles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
+.or { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+#code { text-transform: uppercase; }
+#err { color: #ff9a8c; font-weight: 700; min-height: 1.35em; }
+#invited { font-size: 19px; font-weight: 700; color: var(--sign); }
+.invite { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; }
+#bigCode { font: 400 clamp(54px, 9vw, 92px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); display: block; user-select: text; }
+.share { display: flex; flex-wrap: wrap; gap: 8px; }
+.share p { flex-basis: 100%; font-size: 18px; font-weight: 700; user-select: text; overflow-wrap: anywhere; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.cols > div { display: grid; gap: 8px; align-content: start; }
+#crew, #crew2 { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+#crew li, #crew2 li { display: flex; align-items: center; gap: 7px; min-height: 28px; font-weight: 700; min-width: 0; }
+#crew li b, #crew2 li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#crew li i, #crew2 li i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); flex: none; }
+#crew li small, #crew2 li small { color: var(--dim); font-weight: 500; }
+#crew li button, #crew2 li button { margin-left: auto; padding: 5px 8px; font-size: 13px; }
+.launch { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+#helpers { display: flex; align-items: center; gap: 8px; }
+#helpers button { padding: 8px 13px; } #target { min-width: 1.6em; text-align: center; font-size: 20px; }
+#start { font-size: 20px; padding: 15px 26px; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+#hud button, #hud [title] { pointer-events: auto; }
+#hud > * { position: absolute; }
+#stock { left: 12px; top: 12px; display: flex; gap: 6px; }
+#stock div { background: var(--panel); border-radius: 8px; padding: 6px 12px 6px 6px; display: grid; grid-template-columns: 30px auto; column-gap: 6px; align-items: center; }
+#stock canvas { width: 30px; height: 30px; grid-row: span 2; }
+#stock b { font-size: 20px; line-height: 1; font-variant-numeric: tabular-nums; } #stock span { font-size: 13px; line-height: 1; color: var(--dim); }
+#stock .bad b { color: #ff9a8c; }
+#jobs { left: 12px; top: 74px; width: 220px; }
+#jobs h2 { text-shadow: 0 1px 3px #000; }
+#jobs ul { list-style: none; padding: 0; display: grid; gap: 4px; margin-top: 4px; }
+#jobs li { background: var(--panel); border-radius: 6px; padding: 6px 10px; font-weight: 700; font-size: 15px; line-height: 1.2; }
+#jobs li.hot { background: #7c231b; }
+#clock { left: 50%; top: 12px; transform: translateX(-50%); width: min(330px, 40vw); text-align: center; background: var(--panel); border-radius: 10px; padding: 8px 14px 10px; display: grid; gap: 6px; justify-items: stretch; }
+#clock .row { display: flex; justify-content: space-between; align-items: baseline; }
+#phase { font: 400 22px/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); }
+#time { font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+#time.soon { color: #ff9a8c; }
+#sub { font-size: 14px; line-height: 1.2; color: var(--dim); }
+#ready { padding: 7px 12px; font-size: 14px; justify-self: center; } #ready.on { background: var(--teal); color: #08201c; }
+.health { position: relative; height: 18px; background: #0d1017; border-radius: 4px; overflow: hidden; }
+.health i { position: absolute; inset: 0; background: #6b9c42; transform-origin: left; transition: transform .2s; } .health.low i { background: var(--red); }
+.health span { position: relative; font-size: 13px; font-weight: 700; line-height: 18px; text-shadow: 0 1px 2px #000; display: block; text-align: center; }
+#corner { right: 12px; top: 12px; width: 171px; display: grid; gap: 4px; justify-items: end; }
+#map { width: 171px; height: 171px; border-radius: 8px; border: 3px solid var(--panel); }
+#where { position: absolute; left: 9px; top: 7px; font-weight: 700; font-size: 13px; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+#invite2 { background: var(--sign); color: #1c1708; font-weight: 700; border-radius: 6px; padding: 4px 9px; font-size: 14px; line-height: 1.2; width: 100%; text-align: center; overflow-wrap: anywhere; user-select: text; pointer-events: auto; }
+.tools { display: flex; gap: 4px; width: 100%; } .tools button { flex: 1; padding: 8px 4px; font-size: 13px; }
+#feed { right: 12px; bottom: 100px; width: 290px; list-style: none; padding: 0; display: grid; gap: 3px; justify-items: end; }
+#feed li { background: var(--panel); border-radius: 6px; padding: 4px 10px; font-size: 14px; text-align: right; animation: fade 9s forwards; }
+@keyframes fade { 85% { opacity: 1; } to { opacity: 0; } }
+#self { left: 12px; bottom: 12px; width: 190px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+#self b, #self .health { grid-column: 1 / -1; } #self b { line-height: 1.1; } #self button { padding: 8px 4px; font-size: 14px; }
+#build { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 4px; max-width: calc(100vw - 420px); flex-wrap: wrap-reverse; justify-content: center; }
+#build button { width: 70px; padding: 4px 2px 5px; display: grid; justify-items: center; gap: 1px; font-size: 12px; line-height: 1.05; background: var(--panel); position: relative; border: 2px solid transparent; align-content: start; }
+#build button canvas { width: 36px; height: 36px; } #build button em { font-style: normal; color: var(--sign); font-size: 14px; }
+#build button u { position: absolute; left: 5px; top: 4px; text-decoration: none; color: var(--dim); font-size: 12px; }
+#build button.poor { opacity: .55; } #build button.poor em { color: #ff9a8c; } #build button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; opacity: 1; }
+#tip { left: 50%; bottom: 112px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 7px 14px; font-weight: 700; text-align: center; max-width: 80vw; }
+#vote { left: 50%; top: 128px; transform: translateX(-50%); background: var(--panel); border-radius: 12px; padding: 12px; width: min(560px, 94vw); display: grid; gap: 8px; }
+#vote > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#vote button { display: grid; gap: 5px; text-align: left; padding: 12px; border: 2px solid var(--line); align-content: start; line-height: 1.15; } #vote button span { font-weight: 500; font-size: 14px; color: var(--dim); } #vote button em { font-style: normal; color: var(--sign); font-size: 14px; } #vote button[aria-pressed=true] { border-color: var(--sign); }
+#shout { left: 214px; bottom: 12px; display: grid; gap: 4px; background: var(--panel); border-radius: 8px; padding: 8px; } #shout button { text-align: left; padding: 9px 12px; font-size: 15px; }
+#banner { left: 50%; top: 27%; transform: translateX(-50%); text-align: center; width: 92vw; animation: pop .3s; } #banner b { display: block; font: 400 clamp(40px, 7vw, 84px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-shadow: 0 3px 0 #1c1708, 0 0 24px rgba(0,0,0,.7); } #banner span { font-size: 20px; font-weight: 700; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
+#banner.bad b { color: #ff6a58; }
+@keyframes pop { from { opacity: 0; scale: 1.25; } }
+.stick { position: absolute; bottom: 26px; width: 120px; height: 120px; border-radius: 50%; background: rgba(243,231,201,.12); border: 2px solid rgba(243,231,201,.3); } .stick i { position: absolute; left: 35px; top: 35px; width: 46px; height: 46px; border-radius: 50%; background: rgba(243,231,201,.55); }
+#touch { inset: 0; } #moveStick { left: 24px; } #aimStick { right: 24px; } #touch button { position: absolute; width: 74px; height: 74px; border-radius: 50%; padding: 0; font-size: 15px; } #tWork { right: 154px; bottom: 26px; background: var(--sign); color: #1c1708; touch-action: none; } #tHatch { right: 118px; bottom: 112px; background: var(--teal); color: #08201c; }
+dialog { margin: auto; border: 0; border-radius: 12px; background: #1b202b; color: var(--paper); padding: 22px; width: min(560px, 94vw); max-height: 92vh; overflow: auto; } dialog::backdrop { background: rgba(10,12,18,.6); } dialog[open] { display: grid; gap: 14px; } dialog h2 { font-size: 22px; color: var(--paper); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; } dt { font-weight: 700; color: var(--sign); } dd { margin: 0; } .note { color: var(--dim); }
+#end h1 { font-size: clamp(38px, 6vw, 68px); } #endSub { font-size: 20px; }
+#awards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; } #awards li { background: #262c39; border-radius: 8px; padding: 10px 12px; display: grid; line-height: 1.25; } #awards b { color: var(--c); font-size: 19px; overflow-wrap: anywhere; } #awards span { color: var(--sign); font-weight: 700; } #awards small { color: var(--dim); font-size: 14px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } th { color: var(--dim); font-size: 13px; } th, td { padding: 3px 6px; text-align: right; } th:first-child, td:first-child { text-align: left; font-weight: 700; } tr + tr { border-top: 1px solid #2f3543; } tr.me { color: var(--sign); }
+#lost { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); background: var(--red); padding: 12px 20px; border-radius: 8px; z-index: 9; }
+
+@media (max-width: 1080px) { #build { max-width: calc(100vw - 230px); left: auto; right: 12px; transform: none; justify-content: flex-end; } #build button { width: 58px; font-size: 11px; } #feed { bottom: 190px; } #tip { bottom: 196px; } }
+@media (max-width: 760px) {
+  #home { grid-template: "t" "p" "f" / minmax(0, 1fr); align-content: start; gap: 12px; } .pitch { max-width: none; }
+  .invite, .cols { grid-template-columns: 1fr; gap: 14px; }
+}
+/* Short screens (phones held sideways): everything needed to join fits without scrolling. */
+@media (max-height: 480px) {
+  #home h1 { font-size: 58px; } .pitch { font-size: 17px; } .screen { padding: 10px 14px; } .card { padding: 12px; gap: 7px; }
+  #join .roles { grid-template-columns: repeat(3, 1fr); } #join .roles span, #join legend span { display: none; } #join legend { padding: 0; }
+  #invited { font-size: 16px; } #err:empty { display: none; } .link { padding: 2px; } input { padding: 8px 10px; }
+}
+/* Phones: the map and sticks need the room, so panels shrink to the edges. */
+.touch #feed { top: 178px; bottom: auto; width: 190px; } .touch #feed li:nth-last-child(n+3) { display: none; } .touch #feed li { font-size: 12px; }
+.touch #self { bottom: auto; top: 60px; width: 150px; padding: 6px; } .touch kbd, .touch #build u { display: none; }
+.touch #jobs { top: 146px; width: 150px; } .touch #jobs h2, .touch #jobs li:nth-child(n+3) { display: none; } .touch #jobs li { font-size: 12px; padding: 4px 7px; }
+.touch #build { left: 160px; right: 130px; bottom: 6px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; pointer-events: auto; touch-action: pan-x; } .touch #build button { flex: none; width: 56px; font-size: 11px; touch-action: pan-x; } .touch #build button canvas { width: 28px; height: 28px; }
+.touch #tip { bottom: 92px; font-size: 13px; } .touch #corner { width: 104px; } .touch #map { width: 104px; height: 104px; } .touch .tools button { padding: 7px 2px; font-size: 11px; } .touch #invite2 { font-size: 11px; padding: 2px 4px; } .touch #where { font-size: 11px; }
+.touch #stock div { padding: 3px 8px 3px 3px; grid-template-columns: 22px auto; } .touch #stock canvas { width: 22px; height: 22px; } .touch #stock b { font-size: 15px; } .touch #stock span { font-size: 11px; }
+.touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #vote { top: 90px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
+.touch #tWork { bottom: 96px; right: 150px; }
+@media (orientation: portrait) {
+  .touch #build { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tWork { bottom: 236px; right: 30px; } .touch #tHatch { bottom: 236px; right: 116px; } .touch #tip { bottom: 330px; }
+  .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 186px; } .touch #jobs { top: 276px; } .touch #vote { top: 176px; }
+}
+@media (prefers-reduced-motion: reduce) { #banner { animation: none; } }

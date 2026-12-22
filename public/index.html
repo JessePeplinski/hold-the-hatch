@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Hold the Hatch</title>
+<meta name="description" content="Dig in, wall up and survive the robots. A co-op bunker defense game for up to 16 players, right in your browser.">
+<meta name="theme-color" content="#14171f">
+<meta property="og:title" content="Hold the Hatch">
+<meta property="og:description" content="Three minutes to build a bunker. Then the robots come. Up to 16 players, no download.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://hold-the-hatch.peplinski-jesse.workers.dev/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg">
+<link rel="preload" href="/fonts/saira-stencil-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="at-home">
+<canvas id="view" aria-label="Game view"></canvas>
+
+<main id="home" class="screen">
+  <h1>Hold<br>the Hatch</h1>
+  <p class="pitch">You get three minutes to dig, farm, wire and wall. Then the robots come.</p>
+  <form id="join" class="card" autocomplete="off">
+    <p id="invited" hidden></p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false">
+    <fieldset><legend>Pick a job <span>You can still do everything, this is just what you're best at.</span></legend><div class="roles" id="homeRoles"></div></fieldset>
+    <button type="submit" id="enter" class="go">Host a shelter</button>
+    <div class="or" id="codeRow"><label for="code">Got a code?</label><input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" id="joinCode">Join</button></div>
+    <button type="button" id="ownRoom" class="link" hidden>Host my own shelter instead</button>
+    <p id="err" role="alert"></p>
+  </form>
+</main>
+
+<section id="lobby" class="screen" hidden>
+  <div class="card wide">
+    <div class="invite">
+      <div><h2>Shelter code</h2><output id="bigCode">----</output></div>
+      <div class="share"><p id="link"></p><button type="button" id="copyChat" class="go">Copy invite for chat</button><button type="button" id="copyLink">Copy link only</button></div>
+    </div>
+    <div class="cols">
+      <div><h2 id="crewHead">Crew</h2><ul id="crew"></ul></div>
+      <div><h2>Your job</h2><div class="roles tight" id="lobbyRoles"></div></div>
+    </div>
+    <div class="launch">
+      <div id="helpers"><span>Helper bots fill the crew up to</span><button type="button" id="less" aria-label="Fewer helper bots">−</button><b id="target">6</b><button type="button" id="more" aria-label="More helper bots">+</button></div>
+      <button type="button" id="start" class="go">Start the clock</button>
+      <p id="waiting">Waiting for the host to start. Have a look around.</p>
+    </div>
+  </div>
+</section>
+
+<div id="hud" hidden>
+  <div id="stock">
+    <div id="scrap" title="Scrap: dig for it, or salvage wrecks"><canvas width="44" height="44"></canvas><b>0</b><span>scrap</span></div>
+    <div id="food" title="Food: the crew eats at the start of every wave"><canvas width="44" height="44"></canvas><b>0</b><span>food</span></div>
+    <div id="power" title="Power used / power made"><canvas width="44" height="44"></canvas><b>0/6</b><span>power</span></div>
+  </div>
+  <div id="jobs"><h2>Needs doing</h2><ul></ul></div>
+  <div id="clock"><div class="row"><b id="phase">Build</b><time id="time">3:00</time></div><div class="health"><i id="hatchBar"></i><span id="hatchTxt">The Hatch</span></div><p id="sub"></p><button type="button" id="ready">Ready <kbd>R</kbd></button></div>
+  <div id="corner"><canvas id="map" width="171" height="171" aria-label="Map"></canvas><p id="where">Surface</p><p id="invite2"></p>
+    <div class="tools"><button type="button" id="mute" aria-label="Mute sound">Sound</button><button type="button" id="help">Help</button><button type="button" id="crewBtn">Crew</button></div></div>
+  <ul id="feed" aria-live="polite"></ul>
+  <div id="self"><b id="selfName"></b><div class="health"><i id="hpBar"></i><span id="hpTxt">100</span></div><button type="button" id="eat">Eat <kbd>Q</kbd></button><button type="button" id="talk">Shout <kbd>T</kbd></button></div>
+  <div id="build" role="toolbar" aria-label="Build"></div>
+  <p id="tip" hidden></p>
+  <div id="vote" hidden><h2>Pick an upgrade <span id="voteLeft"></span></h2><div></div></div>
+  <div id="shout" hidden></div>
+  <div id="banner" hidden><b></b><span></span></div>
+  <div id="touch" hidden><div class="stick" id="moveStick"><i></i></div><div class="stick" id="aimStick"><i></i></div><button type="button" id="tWork">Work</button><button type="button" id="tHatch" hidden>Hatch</button></div>
+</div>
+
+<dialog id="helpBox"><h2>How to hold the hatch</h2>
+  <dl><dt>Move</dt><dd>WASD or arrows</dd><dt>Shoot, dig, place</dt><dd>Left click</dd><dt>Work</dt><dd>Hold E or right click to build, repair, dig, farm and revive</dd><dt>Use a hatch</dt><dd>F, next to the bunker or an escape hatch</dd><dt>Build</dt><dd>Number keys, then click. Esc to stop, X to dismantle</dd><dt>Eat to heal</dt><dd>Q, costs 2 food</dd><dt>Shout</dt><dd>T, then 1 to 6</dd></dl>
+  <p>Dig underground for scrap. Grow food for the wave. Run generators to power turrets. When robots wreck something, hold E on the frame to rebuild it at half price. If The Hatch falls, it's over.</p>
+  <form method="dialog"><button class="go">Got it</button></form></dialog>
+<dialog id="crewBox"><h2>Crew</h2><ul id="crew2"></ul><p class="note">You can switch jobs between waves.</p><div class="roles tight" id="playRoles"></div><form method="dialog"><button class="go">Close</button></form></dialog>
+
+<section id="end" class="screen" hidden><div class="card wide"><h1 id="endTitle"></h1><p id="endSub"></p><ul id="awards"></ul><table id="rows"></table><button type="button" id="again" class="go">Dig a new shelter</button><p id="endWait">Waiting for the host to start another round.</p></div></section>
+<div id="lost" hidden><b>Reconnecting to the shelter</b></div>
+<script type="module" src="/game.js"></script>
+</body>
+</html>

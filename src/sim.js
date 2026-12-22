@@ -1,0 +1,899 @@
+import {
+  W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
+  BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
+} from "./defs.js";
+import { at, solid, slide } from "./grid.js";
+import { think } from "./bots.js";
+
+const mid = (c) => (c + 0.5) * T;
+const CENTER = mid(MID);
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const r1 = (v) => Math.round(v * 10) / 10;
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export class World {
+  constructor(seed = 1) {
+    this.rand = rng(seed);
+    this.t = 0;
+    this.players = new Map();
+    this.structs = new Map();
+    this.robots = new Map();
+    this.nextId = 1;
+    this.terr = [new Uint8Array(W * W), new Uint8Array(W * W)];
+    this.dug = [new Float32Array(W * W), new Float32Array(W * W)];
+    this.grid = [new Int32Array(W * W), new Int32Array(W * W)];
+    this.flow = [new Float32Array(W * W), new Float32Array(W * W)];
+    this.flowDirty = true;
+    this.flowAt = -1;
+    this.dirtyS = new Set();
+    this.gone = [];
+    this.dirtyT = [];
+    this.fx = [];
+    this.news = [];
+    this.scrap = 0;
+    this.food = 0;
+    this.supply = 6;
+    this.demand = 0;
+    this.phase = "build";
+    this.timer = BUILD_TIME;
+    this.wave = 0;
+    this.kills = 0;
+    this.wrecked = 0;
+    this.queue = [];
+    this.dirs = [];
+    this.event = null;
+    this.vote = null;
+    this.taken = {};
+    this.mods = { ammo: 1, turret: 1, wall: 1, tool: 1, gen: 0, crop: 1, salvage: 1, boots: 1, vest: 1 };
+    this.repairDebt = 0;
+    this.generate();
+    this.planWave();
+  }
+
+  pick(a) { return a[Math.floor(this.rand() * a.length)]; }
+
+  // ---------- map ----------
+  generate() {
+    const [top, low] = this.terr;
+    for (let cy = 0; cy < W; cy++) for (let cx = 0; cx < W; cx++) {
+      const i = cy * W + cx, d = Math.max(Math.abs(cx - MID), Math.abs(cy - MID));
+      const edge = cx < 1 || cy < 1 || cx > W - 2 || cy > W - 2;
+      low[i] = edge ? 3 : d <= 4 ? 0 : 1;
+      if (d > 8 && !edge) {
+        const v = this.rand();
+        top[i] = v < 0.028 ? 6 : v < 0.04 ? 7 : v < 0.048 ? 8 : 0;
+      }
+    }
+    const blob = (code, n, min, size) => {
+      for (let k = 0; k < n; k++) {
+        let cx, cy;
+        do {
+          cx = 3 + Math.floor(this.rand() * (W - 6));
+          cy = 3 + Math.floor(this.rand() * (W - 6));
+        } while (Math.max(Math.abs(cx - MID), Math.abs(cy - MID)) < min);
+        for (let j = 0; j < size; j++) {
+          const i = cy * W + cx;
+          if (low[i] === 1) low[i] = code;
+          cx = clamp(cx + Math.floor(this.rand() * 3) - 1, 2, W - 3);
+          cy = clamp(cy + Math.floor(this.rand() * 3) - 1, 2, W - 3);
+        }
+      }
+    };
+    blob(3, 16, 9, 9);
+    blob(2, 46, 6, 6);
+    blob(4, 16, 11, 3);
+    blob(5, 12, 9, 1);
+    // A few wrecks close to home so the first minute on the surface has something to do.
+    for (let k = 0; k < 7; k++) {
+      const a = this.rand() * 6.28, d = 7 + this.rand() * 4;
+      top[Math.round(MID + Math.sin(a) * d) * W + Math.round(MID + Math.cos(a) * d)] = 8;
+    }
+    this.main = this.addStruct("main", 2, MID, MID, true);
+  }
+
+  setTerr(l, i, v) {
+    this.terr[l][i] = v;
+    this.dug[l][i] = 0;
+    this.dirtyT.push([l, i, v]);
+    this.flowDirty = true;
+  }
+
+  cellsOf(s) {
+    if (s.k !== "main") return [s.cy * W + s.cx];
+    const out = [];
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) out.push((s.cy + y) * W + s.cx + x);
+    return out;
+  }
+  layersOf(s) { return s.l === 2 ? [0, 1] : [s.l]; }
+  addStruct(k, l, cx, cy, built, by) {
+    const max = Math.round(BUILD[k].hp * (k === "main" || k === "breach" ? 1 : this.mods.wall));
+    const s = { id: this.nextId++, k, l, cx, cy, x: mid(cx), y: mid(cy), max, hp: built ? max : 1, done: built ? 1 : 0, grow: 0, spark: 0, cd: this.rand(), ruin: 0, by };
+    this.structs.set(s.id, s);
+    for (const ly of this.layersOf(s)) for (const i of this.cellsOf(s)) this.grid[ly][i] = s.id;
+    this.dirtyS.add(s);
+    this.flowDirty = true;
+    return s;
+  }
+  removeStruct(s) {
+    for (const ly of this.layersOf(s)) for (const i of this.cellsOf(s)) if (this.grid[ly][i] === s.id) this.grid[ly][i] = 0;
+    this.structs.delete(s.id);
+    this.dirtyS.delete(s);
+    this.gone.push(s.id);
+    this.flowDirty = true;
+  }
+
+  // ---------- players ----------
+  addPlayer(id, name, role, bot = false) {
+    const p = {
+      id, name, role: ROLES[role] ? role : "builder", bot, l: 0, x: 0, y: 0, aim: 0, hp: 100, max: 100, warp: 0,
+      down: 0, bleed: 0, rev: 0, cd: 0, eat: 0, fed: true, act: null, prog: 0, hurt: 0, away: false, ready: false,
+      inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false },
+      stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
+    };
+    this.players.set(id, p);
+    this.spawn(p, ROLES[p.role].start);
+    return p;
+  }
+  spawn(p, layer) {
+    for (let k = 0; k < 40; k++) {
+      const a = this.rand() * 6.28;
+      p.l = layer;
+      p.x = CENTER + Math.cos(a) * T * 2.9;
+      p.y = CENTER + Math.sin(a) * T * 2.9;
+      if (!solid(this, layer, at(p.x, p.y))) break;
+    }
+    p.inp.x = p.x;
+    p.inp.y = p.y;
+    p.hp = p.max;
+    p.down = 0;
+    p.rev = 0;
+    p.warp++;
+  }
+  get crew() { let n = 0; for (const p of this.players.values()) if (!p.away) n++; return n; }
+
+  speedOf(p) { return PLAYER_SPEED * this.mods.boots * (p.fed ? 1 : 0.82); }
+
+  command(p, m) {
+    const [c, a, b, d] = m;
+    if (c === "i") {
+      const n = m.slice(1, 6);
+      if (n.length < 5 || !n.every(Number.isFinite)) return;
+      p.inp.x = clamp(n[0], 0, SIZE);
+      p.inp.y = clamp(n[1], 0, SIZE);
+      p.inp.ax = clamp(n[2], -SIZE, SIZE * 2);
+      p.inp.ay = clamp(n[3], -SIZE, SIZE * 2);
+      p.inp.fire = !!(n[4] & 1);
+      p.inp.work = !!(n[4] & 2);
+      return;
+    }
+    if (this.phase === "over") return;
+    if (c === "v" && this.vote && this.vote.cards[a]) { this.vote.by.set(p.id, a); this.vote.dirty = true; return; }
+    if (c === "r" && this.phase !== "wave") { p.ready = !p.ready; return; }
+    if (p.down) return;
+    if (c === "b") this.place(p, a, b, d);
+    else if (c === "x") this.dismantle(p, a, b);
+    else if (c === "f") this.useHatch(p);
+    else if (c === "q") this.eat(p);
+  }
+
+  canPlace(p, k, cx, cy) {
+    const def = Object.hasOwn(BUILD, k) && BUILD[k];
+    if (!def || !def.cost || !Number.isInteger(cx) || !Number.isInteger(cy)) return "Can't build that";
+    if (cx < 1 || cy < 1 || cx > W - 2 || cy > W - 2) return "Out of bounds";
+    if (dist(p.x, p.y, mid(cx), mid(cy)) > PLACE_REACH) return "Too far away";
+    if (def.on === 0 && p.l !== 0) return "Surface only";
+    if (def.on === 1 && p.l !== 1) return "Underground only";
+    const i = cy * W + cx;
+    for (const l of def.on === 3 ? [0, 1] : [p.l]) {
+      if (this.terr[l][i]) return def.on === 3 ? (l ? "Dig out the spot below first" : "Something is in the way up top") : "Clear the spot first";
+      const s = this.structs.get(this.grid[l][i]);
+      if (s && !(s.ruin || (k === "steel" && s.k === "wall"))) return "Something is already there";
+    }
+    if (this.scrap < def.cost) return "Not enough scrap";
+    return null;
+  }
+  place(p, k, cx, cy) {
+    const no = this.canPlace(p, k, cx, cy);
+    if (no) { this.fx.push(["no", p.id, no]); return null; }
+    const def = BUILD[k], i = cy * W + cx;
+    for (const l of def.on === 3 ? [0, 1] : [p.l]) {
+      const s = this.structs.get(this.grid[l][i]);
+      if (s) this.removeStruct(s);
+    }
+    this.scrap -= def.cost;
+    this.fx.push(["put", p.l, mid(cx), mid(cy)]);
+    return this.addStruct(k, def.on === 3 ? 2 : p.l, cx, cy, false, p.id);
+  }
+  dismantle(p, cx, cy) {
+    if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= W || cy >= W) return;
+    const s = this.structs.get(this.grid[p.l][cy * W + cx]);
+    if (!s || !BUILD[s.k].cost || dist(p.x, p.y, s.x, s.y) > PLACE_REACH) return;
+    if (!s.ruin) this.scrap += Math.floor(BUILD[s.k].cost * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)));
+    this.fx.push(["put", p.l, s.x, s.y]);
+    this.removeStruct(s);
+  }
+  hatchNear(p) {
+    if (dist(p.x, p.y, CENTER, CENTER) < T * 2.9) return this.main;
+    for (const s of this.structs.values()) if (s.k === "ladder" && s.done >= 1 && dist(p.x, p.y, s.x, s.y) < T * 1.3) return s;
+    return null;
+  }
+  useHatch(p) {
+    const s = this.hatchNear(p);
+    if (!s) return;
+    const l = 1 - p.l;
+    let x = p.x, y = p.y;
+    if (s !== this.main) (x = s.x), (y = s.y);
+    else if (solid(this, l, at(x, y))) {
+      // The matching spot on the other side is blocked, so step out beside the hatch instead.
+      let best = null, bd = 1e9;
+      for (let cy = MID - 4; cy <= MID + 4; cy++) for (let cx = MID - 4; cx <= MID + 4; cx++) {
+        const d = dist(mid(cx), mid(cy), x, y);
+        if (d < bd && !solid(this, l, cy * W + cx)) (bd = d), (best = [mid(cx), mid(cy)]);
+      }
+      if (!best) return;
+      [x, y] = best;
+    }
+    p.l = l; p.x = p.inp.x = x; p.y = p.inp.y = y;
+    p.warp++;
+    this.fx.push(["hatch", l, x, y]);
+  }
+  eat(p) {
+    if (p.eat > 0 || p.hp >= p.max || this.food < 2) return;
+    this.food -= 2;
+    p.eat = 6;
+    p.hp = Math.min(p.max, p.hp + 45);
+    this.fx.push(["+", p.l, p.x, p.y, "+45", "heal"]);
+  }
+
+  // Everything a held work button can do, picked by what is closest to the player and their aim.
+  findWork(p) {
+    const ax = p.inp.ax, ay = p.inp.ay;
+    let best = null, bs = 1e9;
+    const consider = (s, x, y, reach, bias) => {
+      const d = dist(p.x, p.y, x, y);
+      if (d > reach) return;
+      const v = d * 0.5 + Math.min(80, dist(ax, ay, x, y)) + bias;
+      if (v < bs) (bs = v), (best = s);
+    };
+    for (const q of this.players.values()) if (q.down && q !== p && q.l === p.l) consider({ q }, q.x, q.y, REACH, -120);
+    const cx0 = Math.floor(p.x / T), cy0 = Math.floor(p.y / T), seen = new Set();
+    for (let cy = cy0 - 2; cy <= cy0 + 2; cy++) for (let cx = cx0 - 2; cx <= cx0 + 2; cx++) {
+      if (cx < 0 || cy < 0 || cx >= W || cy >= W) continue;
+      const i = cy * W + cx, s = this.structs.get(this.grid[p.l][i]);
+      if (s) {
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        const reach = s.k === "main" ? T * 2.9 : REACH;
+        if (s.k === "breach") consider({ s }, s.x, s.y, REACH, -100);
+        else if (s.spark) consider({ s }, s.x, s.y, REACH, -80);
+        else if (s.done < 1) consider({ s }, s.x, s.y, reach, -30);
+        else if (s.hp < s.max) consider({ s }, s.x, s.y, reach, -10 + 20 * (s.hp / s.max));
+        else if (s.k === "garden") consider({ s }, s.x, s.y, REACH, s.grow >= 1 ? -25 : 25);
+      } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
+    }
+    return best;
+  }
+  toolSpeed(p) { return this.mods.tool * (p.fed ? 1 : 0.8); }
+
+  work(p, dt) {
+    const w = this.findWork(p);
+    if (!w) { p.act = null; p.prog = 0; return; }
+    const v = this.toolSpeed(p) * dt, role = p.role;
+    if (w.q) {
+      p.act = [w.q.x, w.q.y];
+      w.q.rev += (v / 2.4) * (role === "medic" ? 3 : 1);
+      p.prog = w.q.rev;
+      if (w.q.rev >= 1) {
+        const q = w.q;
+        q.down = 0; q.rev = 0; q.hp = 55; q.warp++;
+        q.inp.x = q.x; q.inp.y = q.y;
+        p.stats.revived++;
+        this.news.push(`${p.name} got ${q.name} back up`);
+        this.fx.push(["+", q.l, q.x, q.y, "UP!", "heal"]);
+      }
+      return;
+    }
+    if (w.s) return this.workStruct(p, w.s, v);
+    const i = w.i, code = this.terr[p.l][i], def = TERR[code];
+    p.act = [mid(i % W), mid(Math.floor(i / W))];
+    this.dug[p.l][i] += (v / def.time) * (role === "digger" ? 2.5 : 1);
+    p.prog = this.dug[p.l][i];
+    if (this.dug[p.l][i] >= 1) {
+      this.setTerr(p.l, i, 0);
+      const raw = def.scrap * this.mods.salvage, got = Math.floor(raw) + (this.rand() < raw % 1 ? 1 : 0);
+      this.scrap += got;
+      p.stats.dug += got;
+      if (def.food) this.food += def.food;
+      this.fx.push(["dig", p.l, p.act[0], p.act[1], code]);
+      if (got > 1) this.fx.push(["+", p.l, p.act[0], p.act[1], `+${got}`, "scrap"]);
+      if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food`);
+      if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food`);
+    }
+  }
+  workStruct(p, s, v) {
+    const role = p.role, def = BUILD[s.k];
+    p.act = [s.x, s.y];
+    if (s.k === "breach") {
+      s.done -= v / 3.5 * (role === "digger" || role === "builder" ? 2 : 1);
+      p.prog = 1 - s.done;
+      this.dirtyS.add(s);
+      if (s.done <= 0) { this.removeStruct(s); p.stats.fixed += 60; this.news.push(`${p.name} sealed a breach`); }
+      return;
+    }
+    if (s.spark) {
+      s.spark -= (v / 2.2) * (role === "sparky" ? 2.5 : 1);
+      p.prog = 1 - s.spark;
+      if (s.spark <= 0) { s.spark = 0; p.stats.fixed += 40; this.fx.push(["+", s.l, s.x, s.y, "FIXED", "power"]); }
+      this.dirtyS.add(s);
+      return;
+    }
+    const electric = s.k === "gen" || s.k === "turret" || s.k === "tesla";
+    const skill = role === "builder" ? 2 : role === "sparky" && electric ? 2.5 : role === "farmer" && s.k === "garden" ? 2 : 1;
+    if (s.done < 1) {
+      if (s.ruin) {
+        const cost = Math.ceil(def.cost * 0.5);
+        if (this.scrap < cost) { p.prog = 0; if (!p.bot && this.rand() < 0.05) this.fx.push(["no", p.id, `Needs ${cost} scrap to rebuild`]); return; }
+        this.scrap -= cost;
+        s.ruin = 0;
+      }
+      s.done += (v / def.time) * skill;
+      s.hp = Math.max(1, Math.round(s.max * Math.min(1, s.done)));
+      p.prog = s.done;
+      if (s.done >= 1) {
+        s.done = 1; s.hp = s.max;
+        p.stats.built++;
+        this.flowDirty = true;
+        this.fx.push(["done", s.l === 2 ? p.l : s.l, s.x, s.y]);
+      }
+      this.dirtyS.add(s);
+      return;
+    }
+    if (s.hp < s.max) {
+      const broke = this.scrap < 1;
+      const add = Math.min(s.max - s.hp, 46 * v * skill * (broke ? 0.3 : 1));
+      s.hp += add;
+      p.stats.fixed += add;
+      p.prog = s.hp / s.max;
+      this.repairDebt += add / 16;
+      if (this.repairDebt >= 1 && !broke) { this.repairDebt--; this.scrap--; }
+      this.dirtyS.add(s);
+      return;
+    }
+    if (s.k === "garden") {
+      if (s.grow >= 1) {
+        const got = Math.round(3 * (role === "farmer" ? 2 : 1) * this.mods.crop);
+        s.grow = 0;
+        this.food += got;
+        p.stats.food += got;
+        this.fx.push(["+", s.l, s.x, s.y, `+${got}`, "food"]);
+      } else s.grow = Math.min(1, s.grow + (v / 40) * skill);
+      p.prog = s.grow;
+      this.dirtyS.add(s);
+    }
+  }
+
+  towerOf(p) {
+    const s = this.structs.get(this.grid[p.l][at(p.x, p.y)]);
+    return s && s.k === "tower" && s.done >= 1 ? s : null;
+  }
+  // Marches a ray and returns the first robot on it. Terrain stops shots underground.
+  shoot(p) {
+    const tower = this.towerOf(p);
+    const range = (tower ? 15 : 9) * T;
+    const a = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x), ux = Math.cos(a), uy = Math.sin(a);
+    let reach = range;
+    if (p.l === 1) for (let d = 12; d < range; d += 12) if (this.terr[1][at(p.x + ux * d, p.y + uy * d)]) { reach = d; break; }
+    let best = null, bt = reach;
+    for (const e of this.robots.values()) {
+      if (e.l !== p.l) continue;
+      const rx = e.x - p.x, ry = e.y - p.y, along = rx * ux + ry * uy;
+      if (along < 0 || along > bt + e.r) continue;
+      if (Math.abs(rx * uy - ry * ux) < e.r + 7) (best = e), (bt = along);
+    }
+    const dmg = 13 * this.mods.ammo * (p.role === "gunner" ? 1.5 : 1) * (tower ? 1.8 : 1) * (1 + 0.15 * this.shops);
+    this.fx.push(["s", p.l, r1(p.x), r1(p.y), r1(p.x + ux * bt), r1(p.y + uy * bt), p.id, best ? 1 : 0]);
+    if (best) this.hurtRobot(best, dmg, p);
+  }
+
+  updatePlayer(p, dt) {
+    p.cd -= dt; p.eat -= dt; p.hurt -= dt;
+    if (p.down) {
+      p.act = null;
+      p.down -= dt;
+      if (p.down <= 0) { this.spawn(p, 1); p.hp = 60; }
+      return;
+    }
+    if (p.bot) think(this, p, dt);
+    if (p.away) { p.inp.fire = p.inp.work = false; p.inp.x = p.x; p.inp.y = p.y; }
+    const dx = p.inp.x - p.x, dy = p.inp.y - p.y, d = Math.hypot(dx, dy);
+    if (d > 0.01) {
+      // Claimed positions are only ever approached at walking speed, with a little slack for jitter.
+      const step = Math.min(d, this.speedOf(p) * dt * 1.3);
+      slide(this, p, (dx / d) * step, (dy / d) * step, PLAYER_R);
+    }
+    p.aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
+    if (p.inp.work) this.work(p, dt);
+    else { p.act = null; p.prog = 0; }
+    if (p.inp.fire && !p.inp.work && p.cd <= 0) { p.cd = 0.22; this.shoot(p); }
+    if (p.fed && p.hurt <= 0 && p.hp < p.max) p.hp = Math.min(p.max, p.hp + 3 * dt);
+    if (p.role === "medic") for (const q of this.players.values())
+      if (q.l === p.l && !q.down && q.hp < q.max && dist(p.x, p.y, q.x, q.y) < T * 4) q.hp = Math.min(q.max, q.hp + 5 * dt);
+  }
+  hurtPlayer(p, dmg) {
+    if (p.down || p.away) return;
+    if (this.towerOf(p)) dmg *= 0.5;
+    p.hp -= dmg * this.mods.vest;
+    p.hurt = 5;
+    this.fx.push(["ow", p.l, r1(p.x), r1(p.y), p.id]);
+    if (p.hp <= 0) {
+      p.hp = 0; p.down = 22; p.rev = 0;
+      this.news.push(`${p.name} is down! Hold E on them to help`);
+    }
+  }
+
+  // ---------- structures ----------
+  hurtStruct(s, dmg, l) {
+    if (!this.structs.has(s.id)) return;
+    s.hp -= dmg;
+    this.dirtyS.add(s);
+    this.fx.push(["hit", l, s.x, s.y]);
+    if (s === this.main) { this.mainHurt = 3; if (s.hp <= 0) { s.hp = 0; this.finish(); } return; }
+    if (s.hp > 0) return;
+    this.fx.push(["x", l, s.x, s.y, 26]);
+    this.flowDirty = true;
+    if (s.k === "mine" || s.done < 1) return this.removeStruct(s);
+    // Wrecked defenses leave a rebuildable frame: half price, no need to place it again.
+    this.wrecked++;
+    s.done = 0; s.hp = 1; s.ruin = 1; s.spark = 0; s.grow = 0;
+  }
+  blast(l, x, y, r, dmg, onRobots) {
+    this.fx.push(["x", l, r1(x), r1(y), r]);
+    if (onRobots) { for (const e of [...this.robots.values()]) if (e.l === l && dist(e.x, e.y, x, y) < r + e.r) this.hurtRobot(e, dmg); return; }
+    for (const s of [...this.structs.values()]) {
+      if ((s.l !== 2 && s.l !== l) || s.done < 1 || s.k === "breach") continue;
+      const d = dist(s.x, s.y, x, y) - (s === this.main ? T : 0);
+      if (d < r) this.hurtStruct(s, dmg * (1 - (0.6 * Math.max(0, d)) / r), l);
+    }
+    for (const p of this.players.values()) if (p.l === l && dist(p.x, p.y, x, y) < r) this.hurtPlayer(p, dmg * 0.4);
+  }
+  nearestRobot(l, x, y, range, skip) {
+    let best = null, bd = range;
+    for (const e of this.robots.values()) {
+      if (e.l !== l || skip?.has(e)) continue;
+      const d = dist(e.x, e.y, x, y) - e.r;
+      if (d < bd) (bd = d), (best = e);
+    }
+    return best;
+  }
+  clearShot(x0, y0, x1, y1) {
+    const d = dist(x0, y0, x1, y1);
+    for (let k = 16; k < d; k += 16) if (this.terr[1][at(x0 + ((x1 - x0) * k) / d, y0 + ((y1 - y0) * k) / d)]) return false;
+    return true;
+  }
+  updateStructs(dt) {
+    let supply = 6, demand = 0, shops = 0;
+    const fighting = this.phase === "wave";
+    for (const s of this.structs.values()) {
+      if (s.done < 1) continue;
+      if (s.k === "gen") {
+        if (!s.spark) supply += 8 + this.mods.gen;
+        if (!s.spark && this.wave > 0 && this.rand() < dt * (fighting ? 0.013 : 0.004) / (1 + this.mods.gen / 3)) {
+          s.spark = 1;
+          this.dirtyS.add(s);
+          this.news.push("A generator is sparking! Hold E to fix it");
+        }
+      }
+      if (s.k === "shop") shops++;
+      demand += BUILD[s.k].power || 0;
+    }
+    if (this.event === "storm" && fighting) supply = Math.floor(supply / 2);
+    this.supply = supply; this.demand = demand; this.shops = Math.min(3, shops);
+    const juice = demand > supply ? supply / demand : 1;
+    for (const s of [...this.structs.values()]) {
+      if (s.done < 1) continue;
+      if (s.k === "garden" && s.grow < 1) {
+        const was = Math.floor(s.grow * 10);
+        s.grow = Math.min(1, s.grow + dt / 80);
+        if (Math.floor(s.grow * 10) !== was) this.dirtyS.add(s);
+      } else if (s.k === "turret") {
+        s.cd -= dt * juice;
+        if (s.cd > 0) continue;
+        const e = this.nearestRobot(s.l, s.x, s.y, 7.5 * T);
+        if (!e || (s.l === 1 && !this.clearShot(s.x, s.y, e.x, e.y))) { s.cd = 0.15; continue; }
+        s.cd = 0.34;
+        this.fx.push(["t", s.l, s.x, s.y, r1(e.x), r1(e.y), s.id]);
+        this.hurtRobot(e, 9.5 * this.mods.turret);
+      } else if (s.k === "tesla") {
+        s.cd -= dt * juice;
+        if (s.cd > 0) continue;
+        const hit = new Set(), path = [s.x, s.y];
+        let x = s.x, y = s.y;
+        for (let k = 0; k < 6; k++) {
+          const e = this.nearestRobot(0, x, y, (k ? 3 : 5.5) * T, hit);
+          if (!e) break;
+          hit.add(e); (x = e.x), (y = e.y);
+          path.push(r1(x), r1(y));
+        }
+        if (!hit.size) { s.cd = 0.2; continue; }
+        s.cd = 1.3;
+        this.fx.push(["z", 0, path]);
+        for (const e of hit) this.hurtRobot(e, 26 * this.mods.turret);
+      } else if (s.k === "medbay") {
+        for (const p of this.players.values()) if (p.l === 1 && !p.down && p.hp < p.max && dist(p.x, p.y, s.x, s.y) < T * 2.6) p.hp = Math.min(p.max, p.hp + 14 * juice * dt);
+      } else if (s.k === "mine") {
+        for (const e of this.robots.values()) if (e.l === s.l && !BOTS[e.k].fly && dist(e.x, e.y, s.x, s.y) < e.r + 13) {
+          this.removeStruct(s);
+          this.blast(s.l, s.x, s.y, 70, 85 * this.mods.turret, true);
+          break;
+        }
+      } else if (this.event === "acid" && fighting && s.l === 0 && this.rand() < dt * 0.5) this.hurtStruct(s, s.max * 0.018, 0);
+    }
+  }
+
+  // ---------- robots ----------
+  computeFlow(l) {
+    // Dijkstra from the hatch. Defenses cost extra by toughness, so robots favour gaps and weak spots.
+    const f = this.flow[l].fill(Infinity), terr = this.terr[l], heap = [];
+    const push = (i, c) => {
+      if (c >= f[i]) return;
+      f[i] = c;
+      let k = heap.length;
+      heap.push([c, i]);
+      while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; }
+    };
+    for (const i of this.cellsOf(this.main)) push(i, 0);
+    while (heap.length) {
+      const [c, i] = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let k = 0; ;) { let m = k, a = 2 * k + 1; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (a + 1 < heap.length && heap[a + 1][0] < heap[m][0]) m = a + 1; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; }
+      }
+      if (c > f[i]) continue;
+      const cx = i % W, cy = (i / W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= W) continue;
+        const n = ny * W + nx;
+        let step = 1;
+        if (terr[n]) { if (l === 0 || terr[n] === 3) continue; step = 3; }
+        else {
+          const s = this.structs.get(this.grid[l][n]);
+          if (s && s.done >= 1 && BUILD[s.k].solid) step = 3 + Math.min(16, Math.round(s.hp / 28)); // whole numbers: f is 32-bit
+        }
+        push(n, c + step);
+      }
+    }
+  }
+  spawnRobot(k, l, x, y) {
+    const def = BOTS[k], n = this.wave;
+    const hp = def.hp * 1.085 ** (n - 1) * (k === "boss" ? 0.45 + 0.14 * this.fielded : 0.95 + 0.055 * this.fielded);
+    const e = { id: this.nextId++, k, l, x, y, hp, max: hp, r: def.r, cd: this.rand(), hunt: this.rand() < 0.25, raid: this.rand() < 0.6, dive: 0, slam: 5, sum: 8 };
+    this.robots.set(e.id, e);
+    return e;
+  }
+  hurtRobot(e, dmg, p) {
+    if (e.hp <= 0) return;
+    e.hp -= dmg;
+    if (p) p.stats.damage += dmg;
+    if (e.hp > 0) return;
+    this.robots.delete(e.id);
+    this.kills++;
+    if (p) p.stats.kills++;
+    if (BOTS[e.k].scrap > 1 || this.rand() < 0.35) this.scrap += Math.round(BOTS[e.k].scrap * this.mods.salvage);
+    this.fx.push(["die", e.l, r1(e.x), r1(e.y), BOT_KINDS.indexOf(e.k)]);
+    if (e.k === "boss") this.news.push("The Colossus is scrap metal!");
+  }
+  attack(e, i) {
+    // Whatever tile stopped the robot is what it hits.
+    if (i < 0 || e.cd > 0) return;
+    const def = BOTS[e.k], s = this.structs.get(this.grid[e.l][i]);
+    if (s) {
+      e.cd = def.rate;
+      if (e.k === "bomber") { this.robots.delete(e.id); this.blast(e.l, e.x, e.y, 58, def.dmg * (1 + 0.05 * this.wave)); return; }
+      this.hurtStruct(s, def.dmg * (1 + 0.07 * this.wave), e.l);
+    } else if (e.l === 1 && this.terr[1][i] && this.terr[1][i] !== 3) {
+      e.cd = e.k === "driller" ? 0.28 : 0.9;
+      this.setTerr(1, i, 0);
+      this.fx.push(["dig", 1, mid(i % W), mid((i / W) | 0), 1]);
+    }
+  }
+  updateRobot(e, dt) {
+    const def = BOTS[e.k];
+    e.cd -= dt;
+    let prey = null, pd = 1e9;
+    for (const p of this.players.values()) if (p.l === e.l && !p.down && !p.away) { const d = dist(p.x, p.y, e.x, e.y); if (d < pd) (pd = d), (prey = p); }
+    if (prey && !def.range && e.k !== "bomber" && pd < e.r + PLAYER_R + 9 && e.cd <= 0) {
+      e.cd = def.rate;
+      this.hurtPlayer(prey, Math.min(def.dmg, 45) * (1 + 0.03 * this.wave));
+    }
+    if (def.range && e.cd <= 0) {
+      let tx, ty, s = null, bd = def.range * T;
+      for (const q of this.structs.values()) {
+        if (q.done < 1 || (q.l !== 2 && q.l !== e.l) || q.k === "breach" || q.k === "mine") continue;
+        const d = dist(q.x, q.y, e.x, e.y) - (q === this.main ? T : 0);
+        if (d < bd) (bd = d), (s = q);
+      }
+      if (prey && pd < bd) this.hurtPlayer(prey, def.dmg), (tx = prey.x), (ty = prey.y);
+      else if (s) this.hurtStruct(s, def.dmg * (1 + 0.04 * this.wave), e.l), (tx = s.x), (ty = s.y);
+      if (tx !== undefined) { e.cd = def.rate; e.still = 0.6; this.fx.push(["g", e.l, r1(e.x), r1(e.y), r1(tx), r1(ty)]); }
+      else e.cd = 0.25;
+    }
+    if (e.k === "boss") {
+      e.slam -= dt; e.sum -= dt;
+      if (e.slam <= 0) { e.slam = 6; this.blast(0, e.x, e.y, 95, 60 + 5 * this.wave); }
+      else if (e.slam < 1.2 && !e.told) { e.told = true; this.fx.push(["warn", 0, r1(e.x), r1(e.y), 95]); }
+      if (e.slam > 2) e.told = false;
+      if (e.slam < 1.2) return;
+      if (e.sum <= 0 && this.robots.size < 130) { e.sum = 9; for (let k = 0; k < 3; k++) this.spawnRobot("scuttler", 0, e.x + this.rand() * 40 - 20, e.y + this.rand() * 40 - 20); }
+    }
+    if ((e.still = (e.still || 0) - dt) > 0) return;
+    if (e.l === 0 && (e.k === "driller" || e.k === "scuttler" || e.k === "runner")) this.maybeDive(e, dt);
+    let tx = CENTER, ty = CENTER;
+    if (!def.fly) {
+      if (prey && e.hunt && pd < 5 * T && e.k !== "bomber" && e.k !== "boss") (tx = prey.x), (ty = prey.y);
+      else if (this.raidTarget(e, dt)) {
+        const s = e.mark;
+        tx = s.x; ty = s.y;
+        if (dist(tx, ty, e.x, e.y) < e.r + 14) { this.attack(e, s.cy * W + s.cx); return; }
+      } else {
+        const cx = Math.floor(e.x / T), cy = Math.floor(e.y / T), f = this.flow[e.l];
+        let best = f[cy * W + cx] ?? Infinity;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= W) continue;
+          if (dx && dy && (solid(this, e.l, cy * W + nx, true) || solid(this, e.l, ny * W + cx, true))) continue;
+          const v = f[ny * W + nx];
+          if (v < best) (best = v), (tx = mid(nx)), (ty = mid(ny));
+        }
+      }
+    }
+    let dx = tx - e.x, dy = ty - e.y;
+    const d = Math.hypot(dx, dy) || 1, v = def.speed * (this.event === "swarm" ? 1.1 : 1) * dt;
+    dx = (dx / d) * Math.min(v, d); dy = (dy / d) * Math.min(v, d);
+    if (def.fly) { if (d > T * 2.6) (e.x += dx), (e.y += dy); return; }
+    const hit = slide(this, e, dx, dy, Math.min(e.r, 11), true);
+    if (hit >= 0) this.attack(e, hit);
+  }
+  // Raiders peel off to smash whatever the crew built nearby instead of beelining for the hatch.
+  raidTarget(e, dt) {
+    if (!e.raid && e.k !== "brute" && e.k !== "boss") return null;
+    e.look = (e.look || 0) - dt;
+    if (e.look <= 0) {
+      e.look = 0.8 + this.rand() * 0.5;
+      e.mark = null;
+      let bd = (e.mad ? 7 : 3.2) * T;
+      for (const s of this.structs.values()) {
+        if (s === this.main || s.done < 1 || s.k === "breach" || s.k === "mine" || (s.l !== 2 && s.l !== e.l)) continue;
+        const d = dist(s.x, s.y, e.x, e.y);
+        if (d < bd && (e.l === 0 || this.clearShot(e.x, e.y, s.x, s.y))) (bd = d), (e.mark = s);
+      }
+      if (e.mark) e.mad = true;
+    }
+    if (e.mark && (e.mark.done < 1 || !this.structs.has(e.mark.id))) (e.mark = null), (e.look = 0.1);
+    return e.mark;
+  }
+  maybeDive(e, dt) {
+    const d = dist(e.x, e.y, CENTER, CENTER);
+    if (e.k === "driller") {
+      if (d > 17 * T || d < 6 * T) return;
+      e.dive += dt;
+      if (e.dive < 2.2) { if (e.dive - dt <= 0) this.fx.push(["warn", 0, r1(e.x), r1(e.y), 30]); e.still = 0.1; return; }
+      const i = at(e.x, e.y), cx = i % W, cy = (i / W) | 0;
+      if (this.terr[1][i] === 3 || this.grid[0][i] || this.grid[1][i]) { e.dive = 1; e.still = 0; return; }
+      this.setTerr(1, i, 0);
+      this.addStruct("breach", 2, cx, cy, true);
+      e.l = 1;
+      this.news.push("BREACH! Robots are tunneling in underground");
+      this.fx.push(["breach", 0, mid(cx), mid(cy)]);
+      return;
+    }
+    if (e.hunt) return;
+    for (const s of this.structs.values()) if (s.k === "breach" && dist(s.x, s.y, e.x, e.y) < T * 1.6) { e.l = 1; e.x = s.x; e.y = s.y; return; }
+  }
+  separate() {
+    // Bucketed so a full wave stays cheap.
+    const cells = new Map();
+    for (const e of this.robots.values()) {
+      const key = (e.l * W + Math.floor(e.y / T)) * W + Math.floor(e.x / T);
+      for (const n of [key, key - 1, key - W]) for (const o of cells.get(n) || []) {
+        if (o.l !== e.l) continue;
+        const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 0.1, gap = (e.r + o.r) * 0.85 - d;
+        if (gap <= 0) continue;
+        const push = Math.min(2, gap / 2), a = e.k === "boss" ? 0 : 1, b = o.k === "boss" ? 0 : 1;
+        slide(this, e, (dx / d) * push * a, (dy / d) * push * a, Math.min(e.r, 11), true);
+        slide(this, o, (-dx / d) * push * b, (-dy / d) * push * b, Math.min(o.r, 11), true);
+      }
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(e);
+    }
+  }
+
+  // ---------- waves ----------
+  planWave() {
+    // Decided during the break so the crew can see which sides to fortify.
+    const n = this.wave + 1;
+    const count = n < 2 ? 1 : n < 5 ? 2 : n < 9 ? 3 : 4;
+    const all = [0, 1, 2, 3].sort(() => this.rand() - 0.5);
+    this.dirs = all.slice(0, count);
+    this.event = n >= 3 && n % 5 !== 0 && this.rand() < 0.45 ? this.pick(Object.keys(EVENTS)) : null;
+  }
+  startWave() {
+    this.wave++;
+    const n = this.wave;
+    this.closeVote();
+    this.fielded = Math.max(1, this.crew);
+    const need = this.crew * 2;
+    const ok = this.food >= need;
+    this.food = Math.max(0, this.food - need);
+    for (const p of this.players.values()) { p.fed = ok; p.ready = false; }
+    if (!ok) this.news.push("Not enough food! The crew is hungry: slower, and no healing");
+    let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded);
+    const list = [];
+    if (n % 5 === 0) { list.push("boss"); if (n >= 15) list.push("boss"); budget *= 0.75; }
+    const pool = this.event === "swarm" ? ["runner"] : Object.keys(BOTS).filter((k) => k !== "boss" && BOTS[k].from <= n);
+    const weight = (k) => (k === "scuttler" ? 5 : k === "runner" ? 3 : k === "brute" ? 1.3 : k === "bomber" ? 2 : k === "driller" ? 0.8 : 1.6) * (BOTS[k].from === n ? 2.5 : 1);
+    const total = pool.reduce((a, k) => a + weight(k), 0);
+    while (budget > 0 && list.length < 420) {
+      let r = this.rand() * total, k = pool[0];
+      for (const q of pool) if ((r -= weight(q)) <= 0) { k = q; break; }
+      list.push(k);
+      budget -= BOTS[k].cost;
+    }
+    const span = Math.min(44, 13 + n * 2.2);
+    this.queue = list.map((k, j) => ({ k, at: k === "boss" ? 6 : (j / list.length) * span + this.rand() * 2, dir: this.pick(this.dirs) })).sort((a, b) => a.at - b.at);
+    this.phase = "wave";
+    this.timer = 0;
+    this.fx.push(["siren"]);
+    const fresh = pool.find((k) => BOTS[k].from === n && n > 1);
+    this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${n % 5 === 0 ? ". Something huge is coming" : fresh ? `. New robot: ${fresh}` : ""}`);
+  }
+  edgeSpot(dir) {
+    for (let k = 0; ; k++) {
+      const a = 5 + Math.floor(this.rand() * (W - 10)), b = 1 + Math.floor(this.rand() * 2);
+      const [cx, cy] = dir === 0 ? [a, b] : dir === 1 ? [W - 1 - b, a] : dir === 2 ? [a, W - 1 - b] : [b, a];
+      if (this.flow[0][cy * W + cx] < Infinity || k > 60) return [mid(cx), mid(cy)];
+    }
+  }
+  endWave() {
+    this.phase = "rest";
+    this.timer = REST_TIME;
+    this.event = null;
+    for (const p of this.players.values()) if (p.down) p.down = Math.min(p.down, 0.1);
+    this.scrap += 15 + 5 * this.crew;
+    this.news.push(`Wave ${this.wave} survived! Patch it up. +${15 + 5 * this.crew} scrap`);
+    this.fx.push(["clear"]);
+    this.planWave();
+    const cards = [...UPGRADES].filter((u) => (this.taken[u.id] || 0) < 3).sort(() => this.rand() - 0.5).slice(0, 3);
+    this.vote = { cards: cards.map((u) => u.id), by: new Map(), left: VOTE_TIME, dirty: true };
+    // Supply drop: worth a run outside the walls.
+    for (let k = 0; k < 50; k++) {
+      const a = this.rand() * 6.28, d = 12 + this.rand() * 9;
+      const i = Math.round(MID + Math.sin(a) * d) * W + Math.round(MID + Math.cos(a) * d);
+      if (this.terr[0][i] || this.grid[0][i]) continue;
+      this.setTerr(0, i, 9);
+      this.fx.push(["drop", 0, mid(i % W), mid((i / W) | 0)]);
+      break;
+    }
+    // Scrap keeps coming: a couple of new wrecks blow in every break.
+    for (let k = 0; k < 4; k++) {
+      const i = (4 + Math.floor(this.rand() * (W - 8))) * W + 4 + Math.floor(this.rand() * (W - 8));
+      if (!this.terr[0][i] && !this.grid[0][i] && dist(mid(i % W), mid((i / W) | 0), CENTER, CENTER) > 9 * T) this.setTerr(0, i, 8);
+    }
+  }
+  closeVote() {
+    const v = this.vote;
+    if (!v) return;
+    this.vote = null;
+    const n = [0, 0, 0];
+    for (const c of v.by.values()) n[c]++;
+    const top = Math.max(...n), id = v.cards[this.pick([0, 1, 2].filter((i) => n[i] === top && v.cards[i]))];
+    if (!id) return;
+    this.taken[id] = (this.taken[id] || 0) + 1;
+    const m = this.mods;
+    if (id === "ammo") m.ammo *= 1.2;
+    else if (id === "turret") m.turret *= 1.25;
+    else if (id === "tool") m.tool *= 1.25;
+    else if (id === "gen") m.gen += 3;
+    else if (id === "crop") m.crop *= 1.6;
+    else if (id === "salvage") m.salvage *= 1.3;
+    else if (id === "boots") m.boots *= 1.1;
+    else if (id === "vest") m.vest *= 0.8;
+    else if (id === "patch") { this.main.hp = Math.min(this.main.max, this.main.hp + this.main.max / 2); this.dirtyS.add(this.main); }
+    else if (id === "wall") {
+      m.wall *= 1.25;
+      for (const s of this.structs.values()) if (s !== this.main && s.k !== "breach") { s.max = Math.round(s.max * 1.25); if (s.done >= 1) s.hp = Math.min(s.max, s.hp * 1.25); this.dirtyS.add(s); }
+    }
+    this.news.push(`The crew chose ${UPGRADES.find((u) => u.id === id).name}`);
+    this.fx.push(["up"]);
+  }
+  finish() {
+    if (this.phase === "over") return;
+    this.phase = "over";
+    this.timer = 0;
+    this.vote = null;
+    this.fx.push(["x", 0, CENTER, CENTER, 240], ["x", 1, CENTER, CENTER, 240], ["over"]);
+  }
+  results() {
+    const rows = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, bot: p.bot, ...Object.fromEntries(Object.entries(p.stats).map(([k, v]) => [k, Math.round(v)])) }));
+    const awards = [["kills", "Robot Wrecker", "kills"], ["built", "Master Builder", "built"], ["fixed", "Duct Tape Hero", "repaired"], ["dug", "Mole Person", "scrap dug"], ["food", "Tomato Tycoon", "food grown"], ["revived", "Guardian Angel", "revives"]]
+      .map(([k, title, unit]) => { const best = rows.reduce((a, b) => (b[k] > (a?.[k] || 0) ? b : a), null); return best && { title, name: best.name, role: best.role, value: best[k], unit }; }).filter(Boolean);
+    return { wave: this.wave, kills: this.kills, wrecked: this.wrecked, rows, awards };
+  }
+
+  begin() {
+    // Called once the lobby closes: stock scales with the crew.
+    const n = this.crew;
+    this.scrap = 90 + 30 * n;
+    this.food = 4 + n;
+  }
+
+  step(dt) {
+    this.t += dt;
+    if (this.phase === "over") return;
+    if (this.flowDirty && this.t - this.flowAt > 0.4) {
+      this.flowDirty = false;
+      this.flowAt = this.t;
+      this.computeFlow(0);
+      this.computeFlow(1);
+    }
+    for (const p of this.players.values()) this.updatePlayer(p, dt);
+    this.updateStructs(dt);
+    for (const e of [...this.robots.values()]) if (this.robots.has(e.id)) this.updateRobot(e, dt);
+    this.separate();
+    if (this.phase === "over") return;
+    if (this.phase === "wave") {
+      this.timer += dt;
+      while (this.queue.length && this.queue[0].at <= this.timer && this.robots.size < 140) {
+        const q = this.queue.shift(), [x, y] = this.edgeSpot(q.dir);
+        this.spawnRobot(q.k, 0, x, y);
+      }
+      if (!this.queue.length && (!this.robots.size || this.timer > 170)) this.endWave();
+    } else {
+      this.timer -= dt;
+      if (this.vote && (this.vote.left -= dt) <= 0) this.closeVote();
+      let humans = 0, ready = 0;
+      for (const p of this.players.values()) if (!p.bot && !p.away) { humans++; if (p.ready) ready++; }
+      this.ready = [ready, Math.ceil(humans * 0.6)];
+      if (humans && ready >= humans * 0.6 && this.timer > 3) this.timer = 3;
+      if (this.timer <= 0) this.startWave();
+    }
+  }
+
+  // ---------- wire format ----------
+  packStruct(s) {
+    return [s.id, KINDS.indexOf(s.k), s.cx, s.cy, s.l, Math.ceil(s.hp), s.max, Math.round(s.done * 100), Math.round(s.grow * 100), (s.spark ? 1 : 0) | (s.ruin ? 2 : 0)];
+  }
+  full() {
+    return { terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
+  }
+  // Everything that changed since the last call. One string serves the whole room.
+  delta() {
+    const d = {
+      t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave,
+      sc: this.scrap, fo: this.food, pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
+      P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
+        (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0), p.warp,
+        p.down ? Math.ceil(p.down) : 0, ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
+      E: [...this.robots.values()].map((e) => [e.id, BOT_KINDS.indexOf(e.k), Math.round(e.x), Math.round(e.y), Math.max(1, Math.round((e.hp / e.max) * 100)), e.l]),
+    };
+    if (this.dirtyS.size) d.S = [...this.dirtyS].map((s) => this.packStruct(s));
+    if (this.gone.length) d.G = this.gone;
+    if (this.dirtyT.length) d.T = this.dirtyT;
+    if (this.fx.length) d.F = this.fx;
+    if (this.news.length) d.N = this.news;
+    if (this.vote) d.V = [this.vote.cards, [0, 1, 2].map((i) => [...this.vote.by.values()].filter((v) => v === i).length), Math.ceil(this.vote.left)];
+    this.dirtyS.clear();
+    this.gone = []; this.dirtyT = []; this.fx = []; this.news = [];
+    return d;
+  }
+}

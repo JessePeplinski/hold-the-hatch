@@ -1,0 +1,209 @@
+// One shelter: seats, lobby, host controls and the game loop. No Cloudflare code in here,
+// so tests can drive a full 16-player room in plain Node.
+import { World } from "./sim.js";
+import { MAX_PLAYERS, ROLES, ROLE_IDS, CALLOUTS } from "./defs.js";
+
+const HELPERS = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Sprocket", "Biscuit", "Mabel", "Fuse", "Clementine", "Duke", "Penny", "Moss", "Walt", "Beans"];
+const SEAT_HOLD = 45000; // how long a dropped player keeps their seat
+const MAX_CONNS = 80;
+
+export const cleanName = (v) => String(v ?? "").normalize("NFKC").replace(/[^\p{L}\p{N} _.\-!?]/gu, "").replace(/\s+/g, " ").trim().slice(0, 14);
+
+export class Room {
+  constructor(code, seed = 1, now = Date.now) {
+    this.code = code;
+    this.seed = seed;
+    this.now = now;
+    this.state = "lobby";
+    this.conns = new Set();
+    this.seats = new Map(); // id -> { id, token, name, role, conn, leftAt }
+    this.watchers = [];
+    this.host = null;
+    this.target = 6; // helper bots fill the crew up to this size
+    this.banned = new Set();
+    this.world = null;
+    this.next = 1;
+    this.beat = 0;
+  }
+
+  // conn: { send(string), close(reason) }
+  open(conn) {
+    if (this.conns.size >= MAX_CONNS) { conn.send(JSON.stringify({ k: "err", text: "This shelter is packed. Try again soon.", fatal: true })); conn.close("full"); return false; }
+    conn.budget = 90;
+    conn.budgetAt = this.now();
+    this.conns.add(conn);
+    return true;
+  }
+  close(conn) {
+    if (!this.conns.delete(conn)) return;
+    this.watchers = this.watchers.filter((w) => w.conn !== conn);
+    const seat = conn.seat;
+    if (seat && seat.conn === conn) {
+      seat.conn = null;
+      seat.leftAt = this.now();
+      const p = this.world?.players.get(seat.id);
+      if (p) p.away = true;
+      if (this.state === "lobby") this.seats.delete(seat.id);
+      this.pickHost();
+      this.seatWatchers();
+    }
+    this.syncRoom();
+  }
+
+  message(conn, raw) {
+    if (typeof raw !== "string" || raw.length > 300) return;
+    const t = this.now();
+    conn.budget = Math.min(90, conn.budget + ((t - conn.budgetAt) / 1000) * 60);
+    conn.budgetAt = t;
+    if (conn.budget < 1) return;
+    conn.budget--;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!Array.isArray(m)) return;
+    if (m[0] === "hi") return this.hello(conn, m);
+    const seat = conn.seat;
+    if (!seat) return;
+    const host = seat.id === this.host;
+    const p = this.world?.players.get(seat.id);
+    if (m[0] === "role" && ROLES[m[1]] && (this.state !== "play" || this.world.phase !== "wave")) {
+      seat.role = m[1];
+      if (p) p.role = m[1];
+      return this.syncRoom();
+    }
+    if (host && m[0] === "start" && this.state === "lobby") return this.start();
+    if (host && m[0] === "again" && this.state === "over") return this.backToLobby();
+    if (host && m[0] === "crew" && Number.isInteger(m[1])) { this.target = Math.max(0, Math.min(MAX_PLAYERS, m[1])); this.syncBots(); return this.syncRoom(); }
+    if (host && m[0] === "kick" && m[1] !== seat.id) return this.kick(m[1]);
+    if (this.state !== "play" || !p) return;
+    if (m[0] === "c") {
+      if (CALLOUTS[m[1]] && t - (seat.called || 0) > 1500) { seat.called = t; this.world.fx.push(["say", p.id, m[1]]); }
+      return;
+    }
+    this.world.command(p, m);
+  }
+
+  hello(conn, [, token, name, role]) {
+    if (conn.seat || conn.watching) return;
+    token = String(token ?? "").slice(0, 40);
+    if (token.length < 8) return;
+    if (this.banned.has(token)) { conn.send(JSON.stringify({ k: "err", text: "The host removed you from this shelter.", fatal: true })); return conn.close("removed"); }
+    const who = { token, name: cleanName(name), role: ROLES[role] ? role : "builder", conn };
+    const old = [...this.seats.values()].find((s) => s.token === token);
+    if (old) {
+      const stale = old.conn;
+      old.conn = conn;
+      old.leftAt = 0;
+      conn.seat = old;
+      if (stale) { stale.seat = null; stale.send(JSON.stringify({ k: "err", text: "You joined from another tab.", fatal: true })); stale.close("replaced"); this.conns.delete(stale); }
+      const p = this.world?.players.get(old.id);
+      if (p) p.away = false;
+    } else if (this.seats.size < MAX_PLAYERS) this.seat(who);
+    else { conn.watching = true; this.watchers.push(who); }
+    this.pickHost();
+    this.syncBots();
+    this.syncRoom();
+    if (this.world) conn.send(this.fullState());
+  }
+  seat(who) {
+    const id = "p" + this.next++;
+    const seat = { id, token: who.token, name: who.name || `Survivor ${id.slice(1)}`, role: who.role, conn: who.conn, leftAt: 0 };
+    who.conn.seat = seat;
+    who.conn.watching = false;
+    this.seats.set(id, seat);
+    if (this.world && this.state === "play") {
+      // Someone real always beats a helper bot to a seat.
+      this.syncBots();
+      this.world.addPlayer(id, seat.name, seat.role);
+      this.world.scrap += 20;
+      this.world.news.push(`${seat.name} joined the shelter`);
+    }
+    return seat;
+  }
+  seatWatchers() {
+    while (this.watchers.length && this.seats.size < MAX_PLAYERS) this.seat(this.watchers.shift());
+  }
+  pickHost() {
+    if (this.seats.get(this.host)?.conn) return;
+    this.host = [...this.seats.values()].find((s) => s.conn)?.id ?? this.host;
+  }
+  kick(id) {
+    const s = this.seats.get(id);
+    if (!s) return;
+    this.banned.add(s.token);
+    this.seats.delete(id);
+    this.world?.players.delete(id);
+    if (s.conn) { const c = s.conn; c.seat = null; c.send(JSON.stringify({ k: "err", text: "The host removed you from this shelter.", fatal: true })); c.close("removed"); this.conns.delete(c); }
+    this.seatWatchers();
+    this.syncBots();
+    this.syncRoom();
+  }
+
+  syncBots() {
+    const w = this.world;
+    if (!w || this.state !== "play") return;
+    const people = this.seats.size, want = Math.max(0, Math.min(this.target - people, MAX_PLAYERS - people));
+    const bots = [...w.players.values()].filter((p) => p.bot);
+    while (bots.length > want) w.players.delete(bots.pop().id);
+    while (bots.length < want) {
+      const count = Object.fromEntries(ROLE_IDS.map((r) => [r, 0]));
+      for (const p of w.players.values()) count[p.role]++;
+      const order = ["digger", "builder", "gunner", "sparky", "farmer", "medic"];
+      const role = order.reduce((a, r) => (count[r] < count[a] ? r : a));
+      const used = new Set([...w.players.values()].map((p) => p.name));
+      bots.push(w.addPlayer("b" + this.next++, HELPERS.find((n) => !used.has(n)) || "Helper", role, true));
+    }
+  }
+  start() {
+    this.world = new World((this.seed = (this.seed * 48271 + 11) >>> 0));
+    this.state = "play";
+    this.endedAt = 0;
+    for (const s of this.seats.values()) this.world.addPlayer(s.id, s.name, s.role);
+    this.syncBots();
+    this.world.begin();
+    this.world.step(0.01);
+    this.world.delta();
+    this.syncRoom();
+    this.broadcast(this.fullState());
+  }
+  backToLobby() {
+    this.state = "lobby";
+    this.world = null;
+    for (const s of [...this.seats.values()]) if (!s.conn) this.seats.delete(s.id);
+    this.seatWatchers();
+    this.syncRoom();
+  }
+
+  tick(dt) {
+    if (this.state !== "play") return;
+    const w = this.world;
+    for (let left = Math.min(dt, 0.2); left > 0.001; left -= 0.05) w.step(Math.min(0.05, left));
+    if (++this.beat % 2 === 0 || w.phase === "over") {
+      const t = this.now();
+      for (const s of [...this.seats.values()]) if (!s.conn && t - s.leftAt > SEAT_HOLD) {
+        this.seats.delete(s.id);
+        w.players.delete(s.id);
+        this.seatWatchers();
+        this.syncBots();
+        this.syncRoom();
+      }
+      this.broadcast(JSON.stringify({ k: "d", ...w.delta() }));
+    }
+    if (w.phase === "over") {
+      this.state = "over";
+      this.broadcast(JSON.stringify({ k: "over", ...w.results() }));
+      this.syncRoom();
+    }
+  }
+
+  crewList() {
+    const list = [...this.seats.values()].map((s) => ({ id: s.id, name: s.name, role: s.role, away: !s.conn }));
+    if (this.world) for (const p of this.world.players.values()) if (p.bot) list.push({ id: p.id, name: p.name, role: p.role, bot: true });
+    return list;
+  }
+  syncRoom() {
+    const base = { k: "room", code: this.code, state: this.state, host: this.host, target: this.target, crew: this.crewList(), watchers: this.watchers.length };
+    for (const c of this.conns) if (c.seat || c.watching) c.send(JSON.stringify({ ...base, you: c.seat?.id ?? null }));
+  }
+  fullState() { return JSON.stringify({ k: "full", ...this.world.full(), over: this.state === "over" ? this.world.results() : undefined }); }
+  broadcast(text) { for (const c of this.conns) if (c.seat || c.watching) c.send(text); }
+}

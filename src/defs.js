@@ -1,0 +1,91 @@
+// Shared constants. The server, the bots and the browser all read these.
+export const W = 57; // tiles per side, both layers
+export const T = 32; // world units per tile
+export const MID = 28; // centre tile of the bunker
+export const SIZE = W * T;
+export const MAX_PLAYERS = 16;
+export const BUILD_TIME = 180;
+export const REST_TIME = 45;
+export const VOTE_TIME = 18;
+export const REACH = 1.9 * T;
+export const PLACE_REACH = 7 * T;
+export const PLAYER_R = 9;
+export const PLAYER_SPEED = 152;
+
+export const ROLES = {
+  builder: { name: "Builder", color: "#f2a33a", perk: "Builds and repairs twice as fast", start: 0 },
+  gunner: { name: "Gunner", color: "#e8604c", perk: "50% more gun damage, best in a guard tower", start: 0 },
+  digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", start: 1 },
+  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, crops love you", start: 1 },
+  sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", start: 0 },
+  medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", start: 0 },
+};
+export const ROLE_IDS = Object.keys(ROLES);
+
+// solid: 2 blocks everyone, 1 blocks robots only, 0 blocks nobody
+// on: 0 surface, 1 underground, 2 either, 3 occupies both layers at once
+export const BUILD = {
+  main: { name: "The Hatch", hp: 2400, solid: 2, on: 3 },
+  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Cheap wall. Drag to place a line." },
+  steel: { name: "Steel wall", cost: 18, hp: 460, time: 2.4, solid: 2, on: 2, tip: "Three times tougher. Can go over a barricade." },
+  gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 2, tip: "You walk through, robots do not." },
+  tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, tip: "Stand in it for far more range and damage." },
+  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots by itself. Uses 2 power." },
+  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps groups of robots. Uses 4 power." },
+  mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "One big bang when a robot steps on it." },
+  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. Tend it, then harvest." },
+  gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Adds 8 power. Fix it when it sparks." },
+  medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone standing close. Uses 1 power." },
+  shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Everyone's guns hit 15% harder. Up to 3 count." },
+  ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "New way up or down. Dig under the spot first." },
+  breach: { name: "Breach", hp: 100, solid: 0, on: 3 },
+};
+export const KINDS = Object.keys(BUILD);
+
+// Terrain codes. 0 is open floor on either layer.
+export const TERR = {
+  1: { name: "dirt", time: 0.75, scrap: 0.34 },
+  2: { name: "scrap seam", time: 1.6, scrap: 4 },
+  3: { name: "bedrock" },
+  4: { name: "rich seam", time: 2.8, scrap: 12 },
+  5: { name: "old-world cache", time: 2.5, scrap: 35, food: 8 },
+  6: { name: "dead tree", time: 1.4, scrap: 3 },
+  7: { name: "boulder" },
+  8: { name: "wreck", time: 2.6, scrap: 14 },
+  9: { name: "supply drop", time: 1.2, scrap: 60, food: 10 },
+};
+
+export const BOTS = {
+  scuttler: { hp: 34, speed: 54, dmg: 9, rate: 0.8, r: 9, cost: 1, from: 1, scrap: 1 },
+  runner: { hp: 20, speed: 98, dmg: 6, rate: 0.6, r: 7, cost: 1.1, from: 2, scrap: 1 },
+  spitter: { hp: 46, speed: 44, dmg: 13, rate: 1.5, r: 10, cost: 2, from: 5, scrap: 2, range: 7.8 },
+  driller: { hp: 95, speed: 48, dmg: 14, rate: 0.8, r: 12, cost: 4, from: 4, scrap: 4 },
+  bomber: { hp: 58, speed: 74, dmg: 95, rate: 1, r: 10, cost: 2.2, from: 3, scrap: 2 },
+  brute: { hp: 270, speed: 33, dmg: 42, rate: 1.3, r: 16, cost: 7, from: 6, scrap: 7 },
+  drone: { hp: 38, speed: 72, dmg: 8, rate: 1, r: 9, cost: 2.6, from: 7, scrap: 2, range: 3.4, fly: true },
+  boss: { hp: 1500, speed: 24, dmg: 85, rate: 1.6, r: 34, cost: 0, from: 5, scrap: 60 },
+};
+export const BOT_KINDS = Object.keys(BOTS);
+
+export const UPGRADES = [
+  { id: "ammo", name: "Hot loads", text: "Player guns +20% damage" },
+  { id: "turret", name: "Overclocked turrets", text: "Turrets and coils +25% damage" },
+  { id: "wall", name: "Rebar", text: "New and standing defenses +25% health" },
+  { id: "tool", name: "Power tools", text: "Everyone works 25% faster" },
+  { id: "gen", name: "Fat fuses", text: "Generators +3 power, fewer sparks" },
+  { id: "crop", name: "Mutant tomatoes", text: "Harvests +60% food" },
+  { id: "salvage", name: "Scrap magnets", text: "+30% scrap from everything" },
+  { id: "patch", name: "Emergency weld", text: "The Hatch is repaired by 50% right now" },
+  { id: "boots", name: "Good boots", text: "Everyone moves 10% faster" },
+  { id: "vest", name: "Oven-mitt armor", text: "Everyone takes 20% less damage" },
+];
+
+export const EVENTS = {
+  fog: { name: "Ash fog", text: "You can barely see past your lantern." },
+  storm: { name: "Static storm", text: "All power output is halved this wave." },
+  swarm: { name: "Swarm", text: "Nothing but runners. So many runners." },
+  acid: { name: "Acid rain", text: "Surface defenses corrode all wave." },
+};
+
+export const CALLOUTS = ["Help here!", "Need scrap!", "Need food!", "Fix the power!", "They're underground!", "Nice work!"];
+export const DIRS = ["NORTH", "EAST", "SOUTH", "WEST"];
