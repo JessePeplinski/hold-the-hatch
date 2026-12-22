@@ -99,7 +99,7 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #time { font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
 #time.soon { color: #ff9a8c; }
 #sub { font-size: 14px; line-height: 1.2; color: var(--dim); }
-#ready { padding: 7px 12px; font-size: 14px; justify-self: center; } #ready.on { background: var(--teal); color: #08201c; }
+#ready { padding: 13px 16px; font-size: 22px; line-height: 1; } #ready.on { background: var(--teal); color: #08201c; }
 .health { position: relative; height: 18px; background: #0d1017; border-radius: 4px; overflow: hidden; }
 .health i { position: absolute; inset: 0; background: #6b9c42; transform-origin: left; transition: transform .2s; } .health.low i { background: var(--red); }
 .health span { position: relative; font-size: 13px; font-weight: 700; line-height: 18px; text-shadow: 0 1px 2px #000; display: block; text-align: center; }
@@ -112,7 +112,7 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #feed li { background: var(--panel); border-radius: 6px; padding: 4px 10px; font-size: 14px; text-align: right; animation: fade 9s forwards; }
 @keyframes fade { 85% { opacity: 1; } to { opacity: 0; } }
 #self { left: 12px; bottom: 12px; width: 190px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: var(--panel); border-radius: 8px; padding: 8px 10px; }
-#self b, #self .health { grid-column: 1 / -1; } #self b { line-height: 1.1; } #self button { padding: 8px 4px; font-size: 14px; }
+#self b, #self .health { grid-column: 1 / -1; } #self b { line-height: 1.1; } #self button { padding: 8px 4px; font-size: 14px; white-space: nowrap; }
 #build { left: 50%; bottom: 94px; transform: translateX(-50%); width: max-content; display: flex; gap: 4px; max-width: calc(100vw - 420px); flex-wrap: wrap-reverse; justify-content: center; }
 #build button { width: 70px; padding: 4px 2px 5px; display: grid; justify-items: center; gap: 1px; font-size: 12px; line-height: 1.05; background: var(--panel); position: relative; border: 2px solid transparent; align-content: start; }
 #build button canvas { width: 36px; height: 36px; } #build button em { font-style: normal; color: var(--sign); font-size: 14px; }
@@ -120,7 +120,7 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #build button.poor { opacity: .55; } #build button.poor em { color: #ff9a8c; } #build button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; opacity: 1; }
 .building #guns u { display: none; } .building #tip { bottom: 184px; }
 #tip { left: 50%; bottom: 98px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 7px 14px; font-weight: 700; text-align: center; max-width: 80vw; }
-#vote { left: 50%; top: 128px; transform: translateX(-50%); background: var(--panel); border-radius: 12px; padding: 12px; width: min(560px, 94vw); display: grid; gap: 8px; }
+#vote { left: 50%; top: 180px; transform: translateX(-50%); background: var(--panel); border-radius: 12px; padding: 12px; width: min(560px, 94vw); display: grid; gap: 8px; }
 #vote > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #vote button { display: grid; gap: 5px; text-align: left; padding: 12px; border: 2px solid var(--line); align-content: start; line-height: 1.15; } #vote button span { font-weight: 500; font-size: 14px; color: var(--dim); } #vote button em { font-style: normal; color: var(--sign); font-size: 14px; } #vote button[aria-pressed=true] { border-color: var(--sign); }
 #shout { left: 12px; bottom: 122px; display: grid; gap: 4px; background: var(--panel); border-radius: 8px; padding: 8px; } #shout button { text-align: left; padding: 9px 12px; font-size: 15px; }
@@ -172,7 +172,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .touch #tip { bottom: 92px; font-size: 13px; } .touch #corner { width: 104px; } .touch #map { width: 104px; height: 104px; } .touch .tools button { padding: 7px 2px; font-size: 11px; } .touch #invite2 { font-size: 11px; padding: 2px 4px; } .touch #where { font-size: 11px; }
 .touch #larder { display: none; } /* no room, and the job list says how much meat is waiting */
 .touch #stock div { padding: 3px 8px 3px 3px; grid-template-columns: 22px auto; } .touch #stock canvas { width: 22px; height: 22px; } .touch #stock b { font-size: 15px; } .touch #stock span { font-size: 11px; }
-.touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #vote { top: 90px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
+.touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #ready { padding: 9px 10px; font-size: 17px; } .touch #vote { top: 128px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
 .touch #tWork { bottom: 96px; right: 150px; }
 .touch #tJump { right: 40px; bottom: 150px; width: 56px; height: 56px; font-size: 14px; background: #56606f; } .touch #tNade { right: 122px; bottom: 176px; width: 56px; height: 56px; background: #6d3a2c; font-size: 14px; } .touch #tHatch { right: 186px; bottom: 176px; width: 62px; height: 62px; font-size: 14px; } .touch #tTurn { right: 232px; bottom: 96px; width: 62px; height: 62px; background: #56606f; font-size: 14px; }
 /* On phones the build row takes the gear row's place, with a Done button to come back. */
@@ -182,6 +182,6 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (orientation: portrait) {
   .touch #build, .touch #gear { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tWork { bottom: 236px; } .touch #tip { bottom: 392px; }
   .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 194px; } .touch #jobs { top: 304px; } .touch #boss { top: 186px; left: auto; right: 8px; transform: none; width: calc(100vw - 180px); } .touch #craft :is(#craftList, #rackList) { grid-template-columns: repeat(2, 1fr); }
-  .touch #tJump { bottom: 236px; right: 24px; } .touch #tWork { right: 98px; } .touch #tNade { bottom: 318px; right: 28px; } .touch #tHatch { bottom: 318px; right: 96px; } .touch #tTurn { bottom: 244px; right: 182px; } .touch #vote { top: 176px; }
+  .touch #tJump { bottom: 236px; right: 24px; } .touch #tWork { right: 98px; } .touch #tNade { bottom: 318px; right: 28px; } .touch #tHatch { bottom: 318px; right: 96px; } .touch #tTurn { bottom: 244px; right: 182px; } .touch #vote { top: 188px; }
 }
 @media (prefers-reduced-motion: reduce) { #banner { animation: none; } }

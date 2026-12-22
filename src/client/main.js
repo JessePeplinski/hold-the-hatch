@@ -379,7 +379,7 @@ function hud() {
   const ev = EVENTS[V.event];
   setText($("sub"), wave ? `${ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch"}${V.meal[2] ? ". Crew meal active" : ""}` : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}${V.meal[0] >= V.meal[1] ? ". Crew meal ready" : ""}`);
   show("ready", !wave && V.phase !== "over" && !!m);
-  if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready").firstChild, r && r[0] ? `Ready ${r[0]}/${r[1]} ` : "Ready up "); }
+  if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready"), `${m.ready ? "Ready" : "Ready up"}${r && r[0] ? ` ${r[0]}/${r[1]}` : ""}`); }
   if (m) {
     setText($("selfName"), `${m.name}, ${ROLES[m.role].name}`); $("selfName").style.color = ROLES[m.role].color;
     $("hpBar").style.transform = `scaleX(${Math.min(1, m.hp / m.max)})`; $("hpBar").parentNode.classList.toggle("low", m.hp < 35);
@@ -547,15 +547,17 @@ const callout = (i) => { if (CALLOUTS[i]) send("c", i); show("shout", false); };
 $("shout").append(...CALLOUTS.map((s, i) => el("button", { type: "button", textContent: `${isTouch ? "" : i + 1 + "  "}${s}`, onclick: () => callout(i) })));
 addEventListener("keydown", (e) => {
   if (!playing() || typing() || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === "Space" || e.code.startsWith("Arrow") || e.code === "Tab") e.preventDefault();
+  const enter = e.code === "Enter" || e.code === "NumpadEnter";
+  // Enter opens the shouts, so it must not also press whichever button was clicked last.
+  if (enter || e.code === "Space" || e.code.startsWith("Arrow") || e.code === "Tab") e.preventDefault();
   if (e.repeat) return;
   wake(); keys.add(e.code);
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
-  if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") turn(); else if (e.code === "Enter") send("r");
+  if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") turn();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
-  else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
+  else if (enter || e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
 });
 // E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
 function rackFirst(m, job) {
@@ -609,7 +611,7 @@ $("mute").onclick = toggleMute; setText($("mute"), isMuted() ? "Muted" : "Sound"
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
 $("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn();
 for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
-$("ready").onclick = () => send("r"); $("eat").onclick = () => send("q"); $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
+$("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("eat").onclick = () => send("q"); $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
 
 const sticks = { move: [0, 0], aim: [0, 0] };

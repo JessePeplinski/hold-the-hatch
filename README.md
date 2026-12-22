@@ -40,7 +40,9 @@ The Look tab on the title screen dresses your survivor: hat, face, pack, color, 
 | Build, repair, farm, revive | Hold E or right click |
 | Go up or down | F beside The Hatch or an escape hatch |
 | Build menu | B to open or close, then number keys to pick, X to dismantle |
-| Eat to heal, ready up, shout | Q, Enter, T |
+| Eat to heal | Q |
+| Shout | Enter or T, then a number |
+| Ready up | Click the button at the top |
 
 Phones get two thumbsticks and buttons for everything else.
 

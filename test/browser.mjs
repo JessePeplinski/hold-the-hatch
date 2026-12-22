@@ -116,7 +116,11 @@ if (other) {
   await route(px(5), px(-1));
 } else step("no different gun left to swap");
 await a.keyboard.press("b"); await a.keyboard.press("4"); await a.mouse.move(900, 330); await a.keyboard.press("r"); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4e-turret.png" }); await a.keyboard.press("Escape");
-await a.keyboard.press("Enter");
+for (const key of ["Enter", "t"]) { await a.keyboard.press(key); await a.waitForSelector("#shout:not([hidden])"); await a.keyboard.press(key); await a.waitForSelector("#shout", { state: "hidden" }); }
+const isReady = () => a.evaluate(() => !!window.__hatch().me.ready);
+if (await isReady()) throw new Error("a key readied up"); step("Enter and T open the shouts");
+await a.click("#ready"); await a.waitForFunction(() => window.__hatch().me.ready);
+await a.keyboard.press("Enter"); await a.keyboard.press("Enter"); await a.waitForTimeout(300); if (!(await isReady())) throw new Error("Enter pressed the ready button"); step("only a click readies up");
 await p.tap("#ready");
 await a.waitForFunction(() => /^Wave 1/.test(document.querySelector("#phase").textContent), null, { timeout: 15000 });
 step("both readied up, wave 1 started"); await a.waitForTimeout(1200); await a.screenshot({ path: "shots/7-wave.png" });
