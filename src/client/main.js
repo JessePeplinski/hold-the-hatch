@@ -4,7 +4,7 @@ import { suggest } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
-import { play, wake, setMuted, isMuted, setMood } from "./audio.js";
+import { play, wake, setMuted, isMuted } from "./audio.js";
 
 // Where the game is served from: "/" on its own domain, "/hold-the-hatch/" on games.peptech.dev.
 const BASE = new URL("./", import.meta.url).pathname;
@@ -122,7 +122,6 @@ function receive(m) {
     warp = -1; pick(null); feedSeen = "";
     $("feed").replaceChildren();
     go("play");
-    setMood(V.phase === "wave" ? "fight" : "calm"); // someone can join, or reconnect, mid-wave
     if (m.over) finish(m.over);
   } else if (m.k === "d" && V.live && !demo) {
     const phase = V.phase, event = V.event;
@@ -171,7 +170,7 @@ function go(name) {
   document.body.classList.toggle("in-lobby", name === "lobby"); // hides the demo crew's names behind the real one
   placeStage();
   show("home", name === "home"); show("lobby", name === "lobby"); show("hud", name === "play"); show("end", false);
-  if (name !== "play") { show("vote", false); setMood("calm"); }
+  if (name !== "play") show("vote", false);
   if (name === "home") { show("codeRow", !invited); show("ownRoom", !!invited); show("invited", !!invited); $("enter").textContent = invited ? "Jump in" : "Host a shelter"; if (invited) $("invited").textContent = `You're invited to shelter ${invited}`; }
 }
 // One canvas serves both screens, so it moves to whichever is showing.
@@ -359,11 +358,9 @@ function banner(title, text, bad) {
 }
 function phaseChanged(old) {
   if (V.phase === "wave") {
-    setMood("fight");
     const ev = EVENTS[V.event];
     banner(`Wave ${V.wave}`, ev ? `${ev.name}! ${ev.text}` : `Coming from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(" and ")}`, true);
-  } else if (V.phase === "rest") { setMood("calm"); banner("Still standing", "Rebuild, restock and vote on an upgrade"); }
-  else setMood("off");
+  } else if (V.phase === "rest") banner("Still standing", "Rebuild, restock and vote on an upgrade");
 }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 let lastTick = 0;
@@ -555,7 +552,7 @@ function drawVote() {
   [...box.children].forEach((b, i) => { setText(b.lastChild, counts[i] === 1 ? "1 vote" : `${counts[i]} votes`); b.setAttribute("aria-pressed", myVote === i); });
 }
 function finish(m) {
-  setMood("off"); closeDialogs();
+  closeDialogs();
   setTimeout(() => {
     if (room?.state === "lobby") return;
     show("end", true); show("hud", false);
@@ -676,6 +673,8 @@ canvasEl.addEventListener("pointerdown", (e) => {
 addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { mouse.x = e.clientX; mouse.y = e.clientY; } });
 addEventListener("pointerup", (e) => { if (e.pointerType === "touch") return; if (e.button === 0) mouse.left = false; else if (e.button === 2) mouse.right = false; });
 addEventListener("pointercancel", () => (mouse.left = mouse.right = false));
+// Browsers keep a page silent until it is used, so the music starts at the first click or key anywhere.
+for (const type of ["click", "keydown"]) addEventListener(type, wake, true);
 const toggleMute = () => { wake(); setMuted(!isMuted()); setText($("mute"), isMuted() ? "Muted" : "Sound"); };
 $("mute").onclick = toggleMute; setText($("mute"), isMuted() ? "Muted" : "Sound");
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();

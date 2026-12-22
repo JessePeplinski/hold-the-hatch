@@ -15,7 +15,6 @@ export function wake() {
   out.connect(comp); comp.connect(ac.destination);
   noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  hum();
   for (const name in CLIPS) load(name);
   loadMusic();
 }
@@ -110,48 +109,21 @@ export function play(name, vol = 1) {
   last[name] = now;
   if (!playClip(name, vol)) f(vol);
 }
-let drum, drone, mood = "calm";
-export const setMood = (m) => { mood = m; score(); };
-// The wave track. The file holds the loop plus a little of its own end before it and its own start after it,
+// One song plays the whole time. The file holds the loop plus a little of its own end before it and its own start after it,
 // so the loop still joins up if a browser adds or trims a few milliseconds when decoding the MP3.
-const MUSIC = { from: 0.5, len: 54.189, level: 0.3 };
-let music, song;
+const MUSIC = { from: 0.5, len: 54.189, level: 0.5 };
+let song;
 async function loadMusic() {
   try {
     const res = await fetch(`${BASE}music/wave.mp3`);
-    music = await ac.decodeAudioData(await res.arrayBuffer());
-    score();
-  } catch {} // The synth pulse plays instead.
+    const s = ac.createBufferSource();
+    s.buffer = await ac.decodeAudioData(await res.arrayBuffer());
+    s.loop = true; s.loopStart = MUSIC.from; s.loopEnd = MUSIC.from + MUSIC.len;
+    song = ac.createGain(); song.gain.value = 0;
+    s.connect(song); song.connect(out); s.start(0, MUSIC.from);
+    hush();
+  } catch {}
 }
-// Starts, stops or hushes the wave track to match the mood.
-function score() {
-  if (!ac || !music) return;
-  const t = ac.currentTime, fight = mood === "fight";
-  if (fight && !song) {
-    const s = ac.createBufferSource(), g = ac.createGain();
-    s.buffer = music; s.loop = true; s.loopStart = MUSIC.from; s.loopEnd = MUSIC.from + MUSIC.len;
-    g.gain.value = 0; s.connect(g); g.connect(out); s.start(t, MUSIC.from);
-    song = { s, g };
-  } else if (!fight && song) {
-    song.g.gain.setTargetAtTime(0, t, 0.5); song.s.stop(t + 3); song = null;
-  }
-  song?.g.gain.setTargetAtTime(document.hidden ? 0 : MUSIC.level, t, 0.08);
-  drone.gain.setTargetAtTime(song ? 0 : 0.045, t, 0.5);
-}
-document.addEventListener("visibilitychange", score);
-function hum() {
-  // A low bunker drone and a slow pulse. In waves the music takes over, or a quicker pulse until it has loaded.
-  const g = drone = ac.createGain(); g.gain.value = 0.045; g.connect(out);
-  for (const f of [55, 55.4, 82.5]) { const o = ac.createOscillator(); o.type = "triangle"; o.frequency.value = f; o.connect(g); o.start(); }
-  let n = 0;
-  const beat = () => {
-    if (!muted && !document.hidden && mood !== "off" && !song) {
-      const fight = mood === "fight", notes = fight ? [55, 55, 65.4, 55, 73.4, 65.4, 55, 49] : [110, 0, 164.8, 0, 146.8, 0, 130.8, 0];
-      const f = notes[n++ % 8];
-      if (fight) { tone(f * 2, f * 1.98, 0.16, 0.1, "sawtooth"); if (n % 2) tone(95, 38, 0.13, 0.3, "sine"); else hiss(6000, 0.03, 0.05, "highpass"); }
-      else if (f) tone(f, f, 1.1, 0.045, "sine");
-    }
-    drum = setTimeout(beat, mood === "fight" ? 215 : 560);
-  };
-  clearTimeout(drum); beat();
-}
+// Quiet while the tab is in the background.
+const hush = () => song?.gain.setTargetAtTime(document.hidden ? 0 : MUSIC.level, ac.currentTime, 0.08);
+document.addEventListener("visibilitychange", hush);
