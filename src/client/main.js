@@ -560,11 +560,7 @@ addEventListener("keydown", (e) => {
 // E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
 function rackFirst(m, job) {
   if (!atRack(m)) return false;
-  const rack = V.rackUp(), off = (s) => Math.hypot(m.inp.ax - s.x, m.inp.ay - s.y);
-  if (unarmed(m) || !job) return true;
-  if (job.s === rack) return false; // fix it first
-  const o = job.g || job.q || job.a || job.s || { x: ((job.i % W) + 0.5) * T, y: (Math.floor(job.i / W) + 0.5) * T }, near = off(o);
-  return (off(rack) < T && off(rack) < near) || (!!job.up && near > T);
+  return unarmed(m) || World.prototype.rackFirst(m, V.rackUp(), job);
 }
 function openRack(clicked) {
   const m = me();

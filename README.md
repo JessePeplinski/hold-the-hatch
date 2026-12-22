@@ -82,6 +82,6 @@ With the server running, `node test/browser.mjs` plays through a room in two rea
 - `src/bosses.js` holds the flying and burrowing bosses.
 - `src/room.js` handles seats, hosting, kicking and helper bots. `src/worker.js` wraps it in one Durable Object per room.
 - The server steps 20 times a second and sends changes 10 times a second. Your own movement is predicted in the browser and checked by the server.
-- `src/client/` draws everything with Three.js, with every model built from code, and synthesises all the audio, so there are no image or sound files to load.
+- `src/client/` draws everything with Three.js, with every model built from code, and synthesises most of the audio. The weapons, explosion, boss roar, hatch and siren are short ElevenLabs clips in `public/sfx/`, with the synth versions as a fallback.
 
 Games live in memory. Deploying a new version ends games in progress.

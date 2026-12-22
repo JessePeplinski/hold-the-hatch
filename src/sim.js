@@ -464,7 +464,7 @@ export class World {
     if (p.l === 0) for (const a of this.animals.values()) if (a.dead) consider({ a }, a.x, a.y, REACH, -20);
     for (const o of this.strays) if (o.l === p.l && !this.terr[o.l][o.i]) {
       // Trading takes a fresh press, or holding E would pass two guns back and forth.
-      if (this.canSwap(p, o)) p.fresh && consider({ g: o, swap: true }, o.x, o.y, REACH, 10);
+      if (this.canSwap(p, o)) p.fresh && consider({ g: o, swap: true }, o.x, o.y, REACH, dist(p.x, p.y, o.x, o.y) < T * 1.2 ? -10 : 10); // at your feet it beats the tree next to it, unless you point at the tree
       else if (this.canLoot(p, o)) consider({ g: o }, o.x, o.y, REACH, -60);
     }
     const cx0 = Math.floor(p.x / T), cy0 = Math.floor(p.y / T), seen = new Set();
@@ -481,10 +481,18 @@ export class World {
         else if (s.hp < s.max) consider({ s }, s.x, s.y, reach, -10 + 20 * (s.hp / s.max));
         else if (s.k === "stove") { if (this.meat > 0) consider({ s }, s.x, s.y, REACH, -25); }
         else if (s.k === "garden") consider({ s }, s.x, s.y, REACH, s.grow >= 1 ? -25 : 25);
-        else if (s.k === "wall" && p.fresh) consider({ s, up: true }, s.x, s.y, REACH, 15);
+        else if (s.k === "wall" && p.fresh) consider({ s, up: true }, s.x, s.y, REACH, dist(ax, ay, s.x, s.y) < T / 2 ? 5 : 15);
       } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
     }
     return best;
+  }
+  // Whether a press beside the weapon rack opens it, or does the job findWork picked: whichever is closer to your aim.
+  rackFirst(p, rack, job) {
+    if (!job) return true;
+    if (job.s === rack) return false; // fix it first
+    const off = (s) => dist(p.inp.ax, p.inp.ay, s.x, s.y), near = off(job.g || job.q || job.a || job.s || { x: mid(job.i % W), y: mid(Math.floor(job.i / W)) });
+    const urgent = job.q || job.s?.k === "breach" || job.s?.spark; // only a cursor right on the rack beats these
+    return (off(rack) < near && (!urgent || off(rack) < T)) || (!!job.up && near > T);
   }
   toolSpeed(p) { return this.mods.tool * (p.fed ? 1 : 0.8); }
 

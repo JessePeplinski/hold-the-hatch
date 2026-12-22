@@ -343,6 +343,25 @@ test("found guns go to whoever dug them up, spares and bot finds are left for th
   g.find(p, 1); g.rand = () => 0.99; g.find(p, 8); assert.equal(g.rack.length, 2); assert.ok(FINDS[8].odds < 0.99);
 });
 
+test("a gun at your feet swaps before you chop the tree beside it, unless you point at the tree", () => {
+  for (const block of ["tree", "wall"]) for (const [up, ax, ay, want] of [[20, 4, -49, "swap"], [28, 4, -49, "swap"], [20, 0, 0, "swap"], [0, 0, 0, "swap"], [20, -T, 0, block], [0, -T, 0, block]]) {
+    const [g, p] = solo(); g.wave = 1; const cx = MID + 1, cy = MID - 9, i = cy * W + cx;
+    for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) g.terr[0][i + y * W + x] = 0;
+    if (block === "tree") g.terr[0][i - 1] = 6; else wall(g, 0, cx - 1, cy);
+    g.arm(p, "pistol"); g.strays = []; g.dropGun("smg", 0, i); const o = g.strays[0];
+    p.l = 0; p.x = o.x; p.y = o.y - up; p.fresh = true; p.inp.ax = o.x + ax; p.inp.ay = o.y + ay;
+    const w = g.findWork(p); assert.equal(w.swap ? "swap" : w.s ? "wall" : "tree", want, `${block}, ${up} above the gun, aiming ${ax},${ay}`);
+  }
+});
+
+test("a press at the weapon rack opens it unless you point at another job", () => {
+  const [g] = solo(), rack = { k: "rack", x: 100, y: 100 }, at = (ax, ay) => ({ inp: { ax, ay } }), tree = { i: 5 * W + 5 }, tx = mid(5), ty = mid(5);
+  assert.ok(g.rackFirst(at(0, 0), rack, null));
+  assert.ok(g.rackFirst(at(100, 55), rack, { s: { k: "wall", x: 100, y: 180 } }), "closest to the cursor wins, even when it is off the rack");
+  assert.ok(!g.rackFirst(at(tx, ty), rack, tree)); assert.ok(!g.rackFirst(at(100, 100), rack, { s: rack }), "a broken rack gets fixed first");
+  const pal = { q: { x: 100, y: 180 } }; assert.ok(!g.rackFirst(at(100, 55), rack, pal), "a downed friend comes first"); assert.ok(g.rackFirst(at(100, 100), rack, pal));
+});
+
 test("you carry two guns, and a third swaps with the one in your hand", () => {
   const [g, p] = solo(); g.wave = 1; g.scrap = 500; put(g, p, 0, MID, MID - 9); const i = (MID - 9) * W + MID + 1; g.terr[0][i] = 0;
   g.arm(p, "pistol"); g.dropGun("smg", 0, i); const o = g.strays[0]; p.x = p.inp.x = o.x - 20; p.y = p.inp.y = o.y;

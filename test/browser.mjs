@@ -57,7 +57,8 @@ for (let n = 0; n < 12; n++) {
 // Scavenge: walk to the nearest gun on the surface and hold E.
 if ((await mine()).gun !== "fists") throw new Error("should start unarmed");
 await a.screenshot({ path: "shots/4a-fists.png" });
-const walkTo = async (x, y, near, tries = 90) => { for (let n = 0; n < tries; n++) { const m = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; }), dx = x - m.x, dy = y - m.y; if (Math.hypot(dx, dy) < near) return; const key = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW"; await a.keyboard.down(key); await a.waitForTimeout(Math.min(90, Math.max(30, Math.max(Math.abs(dx), Math.abs(dy)) * 5))); await a.keyboard.up(key); } throw new Error("could not walk there"); };
+// Pushing into a corner gets nowhere, so after a press that did not move us, try the other direction.
+const walkTo = async (x, y, near, tries = 90) => { let was, stuck = false; for (let n = 0; n < tries; n++) { const m = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; }), dx = x - m.x, dy = y - m.y; if (Math.hypot(dx, dy) < near) return; stuck = !!was && Math.hypot(m.x - was.x, m.y - was.y) < 0.5 && !stuck; was = m; const key = Math.abs(dx) > Math.abs(dy) !== stuck ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW"; await a.keyboard.down(key); await a.waitForTimeout(Math.min(90, Math.max(30, Math.abs(key === "KeyD" || key === "KeyA" ? dx : dy) * 5))); await a.keyboard.up(key); } throw new Error("could not walk there"); };
 // Around whatever is in the way, tile by tile, turning only at corners.
 const route = async (tx, ty, again = 4) => {
   const path = await a.evaluate(([tx, ty, T]) => {
@@ -109,7 +110,7 @@ for (const [n, x, y] of [["back", 720, 160], ["side", 1100, 420], ["front", 720,
 // A gun on the ground trades with the one in hand, and the old one stays there.
 const other = await a.evaluate(() => { const { V, me } = window.__hatch(); return V.strays.find((o) => !o.l && !me.own.includes(o.k)); });
 if (other) {
-  await route(other.x, other.y - T); const was = (await mine()).gun; const [ox, oy] = await a.evaluate(([x, y]) => { const { R } = window.__hatch(); return R.screen(x, y, 0); }, [other.x, other.y]); await a.mouse.move(ox, oy); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4g-swap.png" });
+  await route(other.x, other.y - T); const was = (await mine()).gun; for (let n = 0; n < 4; n++) { const [ox, oy] = await a.evaluate(([x, y]) => { const { R } = window.__hatch(); return R.screen(x, y, 0); }, [other.x, other.y]); await a.mouse.move(ox, oy); await a.waitForTimeout(300); } /* the camera drifts after the cursor, so aim again */ await a.screenshot({ path: "shots/4g-swap.png" });
   await a.keyboard.press("e", { delay: 10 }); await a.waitForFunction((k) => window.__hatch().me.gun === k, other.k).catch(async (e) => { console.log(await a.evaluate(() => { const { me, V, x, y } = window.__hatch(); return JSON.stringify({ gun: me.gun, own: me.own, took: me.took, x, y, inp: me.inp, act: me.act, strays: V.strays }); })); throw e; }); await a.waitForTimeout(500);
   if (!(await a.evaluate(([k, i]) => window.__hatch().V.strays.some((o) => o.k === k && o.i === i), [was, other.i]))) throw new Error("the old gun is not on the ground"); step(`swapped a ${was} for the ${other.k} on the ground`); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4h-swapped.png" });
   await route(px(5), px(-1));

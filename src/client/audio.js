@@ -1,4 +1,4 @@
-// All sound is synthesised, so there is nothing to download.
+// Most sound is synthesised. The big moments use short clips from public/sfx, with the synth version as a fallback.
 let ac, out, noise, muted = false;
 try { muted = localStorage.getItem("hatch-muted") === "1"; } catch {}
 export const isMuted = () => muted;
@@ -14,6 +14,37 @@ export function wake() {
   noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   hum();
+  for (const name in CLIPS) load(name);
+}
+// name: [loudness, most copies at once]
+const CLIPS = { shotgun: [0.55, 4], sniper: [0.35, 4], boom: [0.8, 5], roar: [0.7, 2], hatch: [0.35, 2], siren: [0.18, 1],
+  shot: [0.4, 4], smg: [0.13, 2], pistol: [0.35, 4], flame: [0.1, 3], rocket: [0.25, 2], swing: [0.3, 3] };
+const clips = {};
+async function load(name) {
+  try {
+    const res = await fetch(`/sfx/${name}.mp3`);
+    // A missing file comes back as the game's own page, which fails to decode and leaves the synth in place.
+    const buf = await ac.decodeAudioData(await res.arrayBuffer());
+    let peak = 0, start = buf.length;
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    for (const d of chans) for (const v of d) peak = Math.max(peak, Math.abs(v));
+    if (!peak) return;
+    // Skip any quiet lead-in so shots land on the trigger pull.
+    for (const d of chans) { const i = d.findIndex((v) => Math.abs(v) > peak * 0.08); if (i >= 0) start = Math.min(start, i); }
+    clips[name] = { buf, level: CLIPS[name][0] / peak, from: Math.max(0, start / buf.sampleRate - 0.004), live: [] };
+  } catch {}
+}
+function playClip(name, vol) {
+  const c = clips[name];
+  if (!c) return false;
+  const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime;
+  s.buffer = c.buf; s.playbackRate.value = name === "siren" ? 1 : 0.95 + Math.random() * 0.1;
+  g.gain.value = c.level * vol; s.connect(g); g.connect(out);
+  if (c.live.length >= CLIPS[name][1]) { const old = c.live.shift(); old.g.gain.setTargetAtTime(0, t, 0.02); old.s.stop(t + 0.1); }
+  const me = { s, g }; c.live.push(me);
+  s.onended = () => { const i = c.live.indexOf(me); if (i >= 0) c.live.splice(i, 1); };
+  s.start(t, c.from);
+  return true;
 }
 const last = {};
 function tone(f0, f1, len, vol, type = "square", when = 0) {
@@ -71,7 +102,7 @@ export function play(name, vol = 1) {
   const [gap, f] = S[name], now = performance.now();
   if (now - (last[name] || 0) < gap) return;
   last[name] = now;
-  f(vol);
+  if (!playClip(name, vol)) f(vol);
 }
 let drum, mood = "calm";
 export const setMood = (m) => (mood = m);
