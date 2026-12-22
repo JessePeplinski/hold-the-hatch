@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// Files load relative to the address, so drop a stray slash after an invite code (/ABCD/) first.
+if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", location.pathname.slice(0, -1) + location.search);
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Hold the Hatch</title>
 <meta name="description" content="Dig in, wall up and survive the robots. A co-op bunker defense game for up to 16 players, right in your browser.">
