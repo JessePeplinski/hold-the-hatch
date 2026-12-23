@@ -1,4 +1,4 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -119,7 +119,7 @@ function receive(m) {
     R.clear();
     V.full(m);
     warp = -1; pick(null); feedSeen = "";
-    $("feed").replaceChildren();
+    $("feed").replaceChildren(); showBoard(false);
     go("play");
     if (m.over) finish(m.over);
   } else if (m.k === "d" && V.live && !demo) {
@@ -218,9 +218,23 @@ function markRoles() { for (const b of document.querySelectorAll("[data-role]"))
 function countJobs() {
   if (!room) return;
   const n = {}; for (const p of lobbyCrew()) n[p.role] = (n[p.role] || 0) + 1;
-  for (const b of $("jobTiles").children) { const c = n[b.dataset.role] || 0, tag = b.querySelector("u"); setText(tag, String(c)); tag.classList.toggle("none", !c); b.ariaLabel = `${ROLES[b.dataset.role].name}, ${c} in the crew`; }
+  for (const b of [...$("jobTiles").children, ...$("boardJobs").children]) { const c = n[b.dataset.role] || 0, tag = b.querySelector("u"); setText(tag, String(c)); tag.classList.toggle("none", !c); b.ariaLabel = `${ROLES[b.dataset.role].name}, ${c} in the crew`; }
 }
 roleButtons($("playRoles"));
+// The same choice again in the Tab menu, small enough to sit above the scores.
+$("boardJobs").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
+  const b = el("button", { type: "button", title: ROLES[id].perk }, el("i"), el("b", { textContent: ROLES[id].name }), el("u", { textContent: "0" }));
+  b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
+  b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); b.blur(); };
+  return b;
+}));
+// The server keeps everybody's job fixed during a wave, so the buttons say so instead of doing nothing.
+function lockJobs() {
+  const wave = V.phase === "wave";
+  for (const b of [...$("boardJobs").children, ...$("playRoles").querySelectorAll("button")]) if (b.disabled !== wave) b.disabled = wave;
+  setText($("crewNote"), wave ? "You can switch jobs when this wave is over." : "You can switch jobs between waves.");
+  setText($("boardNote"), wave ? `You are the ${ROLES[role].name}. You can switch when this wave is over.` : `${ROLES[role].name}: ${ROLES[role].perk}.`);
+}
 
 // ---------- your survivor, set up in the lobby ----------
 let stage = null;
@@ -272,7 +286,16 @@ function crewItems(kick) {
   });
   return list;
 }
+// Every slot in the shelter: the people, the helper bots filling in, and what is still open.
+function drawSlots() {
+  const all = room.crew.concat(room.helpers || []), people = room.crew.filter((c) => !c.bot).length, bots = Math.min(all.length, MAX_PLAYERS) - people, open = MAX_PLAYERS - people - bots;
+  setText($("slotHead"), `${MAX_PLAYERS} crew slots`); setText($("crewHead"), `Crew, ${people + bots} of ${MAX_PLAYERS} slots filled`);
+  const pips = $("pips"); while (pips.children.length < MAX_PLAYERS) pips.append(el("i"));
+  [...pips.children].forEach((p, i) => (p.className = i < people ? "person" : i < people + bots ? "bot" : ""));
+  setText($("nPeople"), `${people} ${people === 1 ? "player" : "players"}`); setText($("nBots"), `${bots} helper ${bots === 1 ? "bot" : "bots"}`); setText($("nOpen"), `${open} open`);
+}
 function drawRoom() {
+  drawSlots();
   const hosting = !!room.you && room.host === room.you;
   setText($("bigCode"), room.code);
   setText($("link"), inviteUrl().replace(/^https?:\/\//, ""));
@@ -347,8 +370,8 @@ function drawBar(l) {
     const b = el("button", { type: "button" }, el("u", { textContent: k === "x" ? "X" : i < 10 ? (i + 1) % 10 : "" }), cv, el("span", { textContent: d?.name || "Dismantle" }), el("em", { textContent: d ? d.cost : "" }));
     b.dataset.k = k;
     b.onclick = () => { pick(building === k ? null : k); play("ui"); };
-    b.onmouseenter = () => { if (!isTouch) tip(d ? d.tip : "Take a structure down for half its scrap back, or hold on a rock to break it up."); };
-    b.onmouseleave = () => tip(null);
+    if (!isTouch) { b.onmouseenter = b.onfocus = () => itemTip(k); b.onmouseleave = b.onblur = () => itemTip(building); }
+    b.setAttribute("aria-describedby", "tip");
     return b;
   }));
   if (building && !items.includes(building)) pick(null);
@@ -358,14 +381,32 @@ function markBar() { for (const b of bar.children) { b.setAttribute("aria-presse
 let buildOpen = false, everBuilt = false;
 function toggleBuild(on = !buildOpen) {
   buildOpen = on; everBuilt ||= on;
-  if (on) { show("craft", false); show("shout", false); } else if (building) pick(null);
+  if (on) { show("craft", false); show("shout", false); } else { if (building) pick(null); itemTip(null); }
   show("build", on && !!me()); $("hud").classList.toggle("building", on);
   $("buildBtn").setAttribute("aria-expanded", on); $("buildBtn").setAttribute("aria-pressed", on);
 }
-function pick(k) { if (k !== building) turned = null; building = k; if (k && !buildOpen) toggleBuild(true); markBar(); show("tTurn", isTouch && !!k && k !== "x"); tip(k ? (k === "x" ? "Click a structure to take it down, or hold on a rock to break it up." : BUILD[k].tip + (BUILD[k].power && V.demand + BUILD[k].power > V.supply ? " Build a generator underground first, or it stays off." : "") + (isTouch ? " Tap the map to place it." : " R turns it.")) : null); }
+function pick(k) { if (k !== building) turned = null; building = k; if (k && !buildOpen) toggleBuild(true); markBar(); show("tTurn", isTouch && !!k && k !== "x"); itemTip(k); }
 let tipHold = 0;
-function tip(s) { if (performance.now() < tipHold) return; show("tip", !!s); if (s) setText($("tip"), s); }
-function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; tip(building ? (BUILD[building]?.tip ?? null) : null); }, 1450); }
+function tip(s, card) {
+  if (performance.now() < tipHold) return;
+  show("tip", !!s); if (!s) return;
+  setText($("tipName"), card?.name || ""); setText($("tipText"), s); setText($("tipWarn"), card?.warn || "");
+  $("tipFacts").replaceChildren(...(card?.facts || []).map((t) => el("span", { textContent: t }))); $("tip").classList.toggle("card", !!card);
+  // Sit right above the build menu, however many rows it takes.
+  $("tip").style.bottom = card && !isTouch && buildOpen ? `${innerHeight - bar.getBoundingClientRect().top + 10}px` : "";
+}
+// What a thing in the build menu is for. It shows while you point at it and the whole time you are placing it.
+let tipOf = null;
+function itemTip(k) {
+  tipOf = k;
+  if (!k) return tip(null);
+  if (k === "x") return tip(isTouch ? "Tap a structure to take it down for half its scrap back." : "Click a structure to take it down for half its scrap back, or hold on a rock to break it up.", { name: "Dismantle" });
+  const d = BUILD[k], short = d.cost - V.scrap, words = (s) => (isTouch ? s.replace("Hold E", "Hold Work").replace("hold E", "hold Work") : s);
+  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : d.power ? [`Uses ${d.power} power`] : []), `${d.hp} health`, ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]];
+  const warn = short > 0 ? `You need ${short} more scrap.` : d.power && V.demand + d.power > V.supply ? "Not enough power. Build a generator underground, or this stays off." : "";
+  tip(words(d.tip) + (k !== building ? "" : isTouch ? " Tap the map to place it." : " Click to place it, R to turn it."), { name: d.name, facts, warn });
+}
+function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; itemTip(building); }, 1450); }
 
 let feedSeen = "";
 function feed(s) {
@@ -420,6 +461,8 @@ function hud() {
   }
   show("self", !!m); show("build", !!m && buildOpen); $("buildBtn").classList.toggle("nudge", !everBuilt && V.wave === 0);
   setText($("where"), R.cam.l ? "Underground" : "Surface");
+  raid(m); drawBoard(); lockJobs();
+  if (tipOf) itemTip(tipOf); // scrap and power change while it is up
   bossBar();
   markBar();
   jobs(eaters);
@@ -491,6 +534,48 @@ function nextGun(d = 1) { const m = me(); if (!m || m.own.length < 2) return m &
 // Guns and grenades are made at the rack, which opens with E. C only makes bandages.
 let craftAt = "kit";
 const toggleCraft = (at = "kit") => { craftSig = ""; const on = $("craft").hidden || craftAt !== at; craftAt = at; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
+// The leaderboard: Tab opens and closes it, and the game carries on behind it.
+let boardBy = 0, boardSig = "";
+const showBoard = (on) => { show("board", on); $("scoreBtn").setAttribute("aria-expanded", on); boardSig = ""; if (on) { drawBoard(); lockJobs(); } };
+function drawBoard() {
+  if ($("board").hidden) return;
+  const rows = V.scores.filter(([id]) => crew.has(id)).map(([id, ...n]) => ({ c: crew.get(id), n })), sig = JSON.stringify([boardBy, rows.map((r) => [r.c.name, r.c.role, r.n])]);
+  if (sig === boardSig) return;
+  boardSig = sig;
+  const best = SCORES.map((_, i) => Math.max(0, ...rows.map((r) => r.n[i])));
+  rows.sort((a, b) => b.n[boardBy] - a.n[boardBy] || b.n[0] - a.n[0] || a.c.name.localeCompare(b.c.name));
+  // The headings stay put, so a click on one is never lost to a redraw.
+  if (!$("boardRows").firstChild) $("boardRows").append(el("thead", {}, el("tr", {}, el("th", { textContent: "Name", scope: "col" }), ...SCORES.map(([, t], i) => el("th", { scope: "col" }, el("button", { type: "button", textContent: t, onclick: (e) => { boardBy = i; play("ui"); drawBoard(); e.currentTarget.blur(); } }))))), el("tbody"));
+  const [head, body] = $("boardRows").children;
+  [...head.firstChild.children].slice(1).forEach((th, i) => th.setAttribute("aria-sort", i === boardBy ? "descending" : "none"));
+  body.replaceChildren(...rows.map(({ c, n }) => {
+    const name = el("td", {}, el("i"), el("b", { textContent: c.name })); name.style.setProperty("--c", ROLES[c.role].color);
+    if (c.bot || c.id === room?.you) name.append(el("small", { textContent: c.bot ? "bot" : "you" }));
+    return el("tr", { className: c.id === room?.you ? "me" : "" }, name, ...n.map((v, i) => el("td", { textContent: String(v), className: v && v === best[i] ? "best" : "" })));
+  }));
+}
+// Robots inside the bunker: everybody hears about it, wherever they are, until the last one is gone.
+let raidSeen = -9e9, raidBeep = -9e9, raidView = null;
+function raid(m) {
+  const now = performance.now(), inside = V.phase === "over" ? [] : [...V.robots.values()].filter((e) => e.l === 1), on = inside.length > 0;
+  if (raidView !== V) { raidView = V; raidSeen = raidBeep = -9e9; }
+  show("raid", on); show("raidGlow", on); document.body.classList.toggle("raided", on);
+  if (!on) { setText($("raid").firstChild, ""); return; }
+  if (now - raidSeen > 10000) banner("They're inside!", "Robots are in the bunker, tearing it apart", true); // not again for a straggler
+  if (now - raidBeep > 12000) { raidBeep = now; play("alarm", now - raidSeen > 10000 ? 1 : 0.5); }
+  raidSeen = now;
+  // What they hit in the last few seconds. The Hatch is on both layers, so it only counts with a robot beside it down there.
+  let hit = null;
+  for (const s of V.structs.values()) if (s.flash && now - s.flash < 3000 && s.k !== "breach" && (s.l === 1 || inside.some((e) => Math.hypot(e.x - s.x, e.y - s.y) < T * 3)) && (!hit || s.k === "main" || (hit.k !== "main" && s.flash > hit.flash))) hit = s;
+  setText($("raid").firstChild, "Bunker under attack!");
+  setText($("raidWhat"), `${inside.length === 1 ? "1 robot" : `${inside.length} robots`} inside${hit ? `, wrecking ${hit.k === "main" ? "The Hatch" : `your ${BUILD[hit.k].name.toLowerCase()}`}` : ""}`);
+  let go = "";
+  if (m?.l === 1) {
+    const e = inside.reduce((a, b) => (Math.hypot(b.x - m.x, b.y - m.y) < Math.hypot(a.x - m.x, a.y - m.y) ? b : a));
+    go = `Nearest is to the ${DIRS[(Math.round(Math.atan2(e.y - m.y, e.x - m.x) / 1.571) + 5) % 4].toLowerCase()}`;
+  } else if (m) go = isTouch ? "Go down at The Hatch to fight" : "Press F at The Hatch to go down";
+  setText($("raidGo"), go);
+}
 function bossBar() {
   const b = [...V.robots.values()].filter((e) => BOTS[e.k].boss);
   show("boss", b.length > 0);
@@ -658,7 +743,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
   if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
-  else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); } else if (e.code === "KeyM") toggleMute();
+  else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); showBoard(false); } else if (e.code === "Tab") { showBoard($("board").hidden); play("ui"); } else if (e.code === "KeyM") toggleMute();
 });
 // E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
 function rackFirst(m, job) {
@@ -694,6 +779,7 @@ function jump() {
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => { keys.clear(); mouse.left = mouse.right = false; });
 canvasEl.addEventListener("contextmenu", (e) => e.preventDefault());
+$("build").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!isTouch) { toggleBuild(false); play("ui"); } });
 canvasEl.addEventListener("pointerdown", (e) => {
   wake();
   if (!playing()) return;
@@ -702,16 +788,22 @@ canvasEl.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
   if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (V.rackUp() && Math.hypot(x - V.rackUp().x, y - V.rackUp().y) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
-  if (e.button === 0) { mouse.left = true; painted = ""; } else if (e.button === 2) mouse.right = true;
+  if (e.button === 0) { mouse.left = true; painted = ""; } else if (e.button === 2) { if (buildOpen) { toggleBuild(false); play("ui"); } else mouse.right = true; } // the click that puts the build menu away does nothing else
 });
 addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { mouse.x = e.clientX; mouse.y = e.clientY; } });
 addEventListener("pointerup", (e) => { if (e.pointerType === "touch") return; if (e.button === 0) mouse.left = false; else if (e.button === 2) mouse.right = false; });
 addEventListener("pointercancel", () => (mouse.left = mouse.right = false));
 // Browsers keep a page silent until it is used, so the music starts at the first click or key anywhere.
 for (const type of ["click", "keydown"]) addEventListener(type, wake, true);
-const toggleMute = () => { wake(); setMuted(!isMuted()); setText($("mute"), isMuted() ? "Muted" : "Sound"); };
-$("mute").onclick = toggleMute; setText($("mute"), isMuted() ? "Muted" : "Sound");
+// The title screen and the game each have a Sound and a Music switch, and both pairs always agree.
+const muteBtns = document.querySelectorAll("[data-mute]");
+const markMutes = () => { for (const b of muteBtns) { const off = isMuted(b.dataset.mute); setText(b, `${b.dataset.mute === "music" ? "Music" : "Sound"} ${off ? "off" : "on"}`); b.classList.toggle("off", off); } };
+for (const b of muteBtns) b.onclick = () => { wake(); setMuted(b.dataset.mute, !isMuted(b.dataset.mute)); markMutes(); play("ui"); };
+// M is the quick way to silence everything, or bring it all back.
+const toggleMute = () => { const on = !isMuted("sound") || !isMuted("music"); for (const k of ["sound", "music"]) setMuted(k, on); markMutes(); };
+markMutes();
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
+$("scoreBtn").onclick = (e) => { showBoard($("board").hidden); play("ui"); e.currentTarget.blur(); }; $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
 $("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn(); $("tLoad").onclick = reload;
 for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("eat").onclick = () => send("q"); $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
@@ -866,7 +958,7 @@ function loop(now) {
     R.cam.x = edge(R.cam.x, R.w / R.zoom / 2); R.cam.y = edge(R.cam.y, R.h / R.zoom / 2);
     ui.ghost = null;
     if (!building) toolTip = null;
-    if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (building === "wall" && k !== toolTip) tip(k === "steel" ? `Upgrade to a steel wall for ${BUILD.steel.cost} scrap. Three times tougher.` : BUILD.wall.tip + " R turns it."); toolTip = k; }
+    if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (building === "wall" && k !== toolTip) itemTip(k === "steel" ? "steel" : "wall"); toolTip = k; }
   } else {
     ui.ghost = ui.hint = null;
     const c = (MID + 0.5) * T, a = now / 9000;

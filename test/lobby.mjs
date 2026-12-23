@@ -32,6 +32,8 @@ await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["portrait", 3
   // Only the person changing job hops, on both screens.
   const hops = (x) => x.evaluate(() => Object.fromEntries([...window.__hatch().cast].map(([id, c]) => [id, c.hopAt]))), hopped = (was, now) => Object.keys(now).filter((id) => now[id] !== was[id]);
   const id = await p.evaluate(() => window.__hatch().crew.find((c) => c.name === "Jesse").id), pal = await p.evaluate(() => window.__hatch().crew.find((c) => c.name !== "Jesse").id);
+  // A new player starts with a random job, so settle on one that the first step changes.
+  await p.click("#jobTiles [data-role=gunner]"); await p.waitForTimeout(400);
   for (const [who, me, job] of [[p, id, "medic"], [p, id, "gunner"], [q, pal, "sparky"], [q, pal, "digger"], [p, id, "builder"]]) {
     const was = [await hops(p), await hops(q)]; await who.click(`#jobTiles [data-role=${job}]`); await p.waitForTimeout(1200);
     const got = [hopped(was[0], await hops(p)), hopped(was[1], await hops(q))]; if (got.some((g) => g.join() !== String(me))) throw new Error(`${job}: ${JSON.stringify(got)} hopped, wanted only ${me}`);

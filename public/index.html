@@ -34,12 +34,14 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
     <button type="button" id="joinBack" class="link" hidden>Back</button>
     <button type="button" id="ownRoom" class="link" hidden>Host my own game instead</button>
     <p id="err" role="alert"></p>
+    <div class="mutes" role="group" aria-label="Audio"><button type="button" data-mute="sound">Sound on</button><button type="button" data-mute="music">Music on</button></div>
   </form>
 </main>
 
 <section id="lobby" class="screen" hidden>
   <div id="lineup"><ul id="lineNames" aria-label="Crew"></ul></div>
   <div class="card wide">
+    <div id="slots"><h2 id="slotHead"></h2><div id="pips" aria-hidden="true"></div><p><span class="person" id="nPeople"></span><span class="bot" id="nBots"></span><span id="nOpen"></span></p></div>
     <div class="invite">
       <div><h2>Shelter code</h2><output id="bigCode">----</output></div>
       <div class="share"><p id="link"></p><button type="button" id="copyChat" class="go">Copy invite for chat</button><button type="button" id="copyLink">Copy link only</button></div>
@@ -49,7 +51,7 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
       <div id="job" class="part"><h2>Job</h2><div class="tiles" id="jobTiles"></div><p id="perk" aria-live="polite"></p><p class="note">Your job is what you're best at. Everyone can do everything.</p></div>
       <div id="look" class="part"><div class="partHead"><h2>Look</h2><button type="button" id="shuffle">Randomize</button></div><div id="lookRows"></div></div>
       <div id="crewCol" class="part">
-        <div id="helpers"><span>Helper bots fill the crew up to</span><button type="button" id="less" aria-label="Fewer helper bots">−</button><b id="target">6</b><button type="button" id="more" aria-label="More helper bots">+</button></div>
+        <div id="helpers"><span>Helper bots fill the crew up to</span><button type="button" id="less" aria-label="Fewer helper bots">−</button><b id="target">6</b><button type="button" id="more" aria-label="More helper bots">+</button><p class="note">A friend who joins takes a helper bot's slot.</p></div>
         <p id="queue" class="note" hidden></p></div>
     </div>
     <div class="launch">
@@ -62,6 +64,7 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
 </section>
 
 <div id="hud" hidden>
+  <div id="raidGlow" hidden></div>
   <div id="stock">
     <div id="scrap" title="Scrap: dig for it, break up rocks or salvage wrecks"><canvas width="44" height="44"></canvas><b>0</b><span>scrap</span></div>
     <div id="ammo" title="Ammo: every reload takes from here. The ammo press underground makes more"><canvas width="44" height="44"></canvas><b>0</b><span>ammo</span></div>
@@ -70,9 +73,9 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
     <div id="power" title="Power used / power made"><canvas width="44" height="44"></canvas><b>0/6</b><span>power</span></div>
   </div>
   <div id="jobs"></div>
-  <div id="clock"><div class="row"><b id="phase">Build</b><time id="time">2:00</time></div><div class="health"><i id="hatchBar"></i><span id="hatchTxt">The Hatch</span></div><p id="sub"></p><button type="button" id="ready" class="go" tabindex="-1">Ready up</button></div>
+  <div id="clock"><div class="row"><b id="phase">Build</b><time id="time">2:00</time></div><div class="health"><i id="hatchBar"></i><span id="hatchTxt">The Hatch</span></div><div id="raid" hidden><b role="alert"></b><span id="raidWhat"></span><span id="raidGo"></span></div><p id="sub"></p><button type="button" id="ready" class="go" tabindex="-1">Ready up</button></div>
   <div id="corner"><canvas id="map" width="171" height="171" aria-label="Map"></canvas><p id="where">Surface</p><p id="invite2"></p>
-    <div class="tools"><button type="button" id="mute" aria-label="Mute sound">Sound</button><button type="button" id="help">Help</button><button type="button" id="crewBtn">Crew</button></div></div>
+    <div class="tools"><button type="button" data-mute="sound">Sound on</button><button type="button" data-mute="music">Music on</button><button type="button" id="help">Help</button><button type="button" id="crewBtn">Crew</button><button type="button" id="scoreBtn" aria-expanded="false">Leaderboard <kbd>Tab</kbd></button></div></div>
   <ul id="feed" aria-live="polite"></ul>
   <div id="self"><b id="selfName"></b><div class="health"><i id="hpBar"></i><span id="hpTxt">100</span></div><button type="button" id="eat">Eat <kbd>Q</kbd></button><button type="button" id="talk">Shout <kbd>T</kbd></button><button type="button" id="chatBtn">Chat <kbd>Enter</kbd></button></div>
   <div id="chat"><ul id="chatLog" aria-live="polite" aria-label="Chat"></ul><form id="chatForm" hidden autocomplete="off"><input id="chatText" aria-label="Message to the crew" placeholder="Say something to the crew" enterkeyhint="send"></form></div>
@@ -87,20 +90,21 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
   <div id="boss" hidden><b id="bossName"></b><div><i id="bossFill"></i></div></div>
   <div id="craft" hidden><div class="top"><h2 id="craftTitle">Craft</h2><button type="button" id="craftShut" aria-label="Close crafting">Close</button></div><p id="rackNote"></p><div id="rackList"></div><h2 id="rackCraft">Craft</h2><p id="craftNote"></p><div id="craftList"></div></div>
   <div id="build" role="toolbar" aria-label="Build" hidden></div>
-  <p id="tip" hidden></p>
+  <div id="tip" hidden><b id="tipName"></b><div id="tipFacts"></div><p id="tipText"></p><p id="tipWarn"></p></div>
   <div id="vote" hidden><h2>Pick an upgrade <span id="voteLeft"></span></h2><div></div></div>
   <div id="shout" hidden></div>
+  <section id="board" aria-labelledby="boardHead" hidden><div class="top"><h2 id="boardHead">Leaderboard and jobs</h2><button type="button" id="boardShut">Close</button></div><div id="boardJobs" role="group" aria-label="Your job"></div><p id="boardNote" class="note"></p><table id="boardRows"></table><p class="note">Yellow marks the best in each column. Pick a column to sort by it.</p></section>
   <div id="banner" hidden><b></b><span></span></div>
   <div id="touch" hidden><div class="stick" id="moveStick"><i></i></div><div class="stick" id="aimStick"><i></i></div><button type="button" id="tWork">Work</button><button type="button" id="tHatch" hidden>Hatch</button><button type="button" id="tJump">Jump</button><button type="button" id="tNade">Throw</button><button type="button" id="tLoad" hidden>Reload</button><button type="button" id="tTurn" hidden>Turn</button></div>
 </div>
 
 <dialog id="helpBox"><h2>How to hold the hatch</h2>
-  <dl><dt>Move</dt><dd>WASD or arrows</dd><dt>Shoot, dig, place</dt><dd>Left click</dd><dt>Work</dt><dd>Hold E or right click to build, repair, dig, farm and revive</dd><dt>Jump</dt><dd>Space, clears walls, bullets and boss slams. You can stand on walls</dd><dt>Switch weapon</dt><dd>Number keys, mouse wheel or Z</dd><dt>Reload</dt><dd>R. An empty gun reloads by itself</dd><dt>Grenade, bandage</dt><dd>G throws at your cursor. H heals you, or a friend you point at</dd><dt>Get a gun</dt><dd>You start unarmed, with only your fists. Glowing guns lie around the surface and under the dirt near the tunnels. Hold E to dig one out or pick it up</dd><dt>Two guns</dt><dd>You can carry two. A new gun goes in your hand and the old one on your back. Once you have two, press E by a gun on the ground to swap it with the one in your hand</dd><dt>Weapon rack</dt><dd>Build one for 40 scrap. Press E at it to take a pistol, share spares and craft guns and grenades</dd><dt>Craft bandages</dt><dd>C, beside The Hatch, the weapon rack or a workshop</dd><dt>Use a hatch</dt><dd>F, next to the bunker or an escape hatch</dd><dt>Build</dt><dd>B opens the menu. Pick with the number keys, then click to place. R or the wheel turns it, Esc stops, X dismantles. With the menu open, R also turns finished things</dd><dt>Eat to heal</dt><dd>Q, costs 2 food</dd><dt>Shout</dt><dd>T, then 1 to 7</dd><dt>Chat</dt><dd>Enter, type anything, then Enter to send. Esc cancels</dd><dt>Ready up</dt><dd>Click the button at the top of the screen</dd></dl>
+  <dl><dt>Move</dt><dd>WASD or arrows</dd><dt>Shoot, dig, place</dt><dd>Left click</dd><dt>Work</dt><dd>Hold E or right click to build, repair, dig, farm and revive</dd><dt>Jump</dt><dd>Space, clears walls, bullets and boss slams. You can stand on walls</dd><dt>Switch weapon</dt><dd>Number keys, mouse wheel or Z</dd><dt>Reload</dt><dd>R. An empty gun reloads by itself</dd><dt>Grenade, bandage</dt><dd>G throws at your cursor. H heals you, or a friend you point at</dd><dt>Get a gun</dt><dd>You start unarmed, with only your fists. Glowing guns lie around the surface and under the dirt near the tunnels. Hold E to dig one out or pick it up</dd><dt>Put the build menu away</dt><dd>Right click, B or Esc</dd><dt>Leaderboard</dt><dd>Tab shows who has the most kills, scrap, builds and more, and lets you change jobs between waves</dd><dt>Two guns</dt><dd>You can carry two. A new gun goes in your hand and the old one on your back. Once you have two, press E by a gun on the ground to swap it with the one in your hand</dd><dt>Weapon rack</dt><dd>Build one for 40 scrap. Press E at it to take a pistol, share spares and craft guns and grenades</dd><dt>Craft bandages</dt><dd>C, beside The Hatch, the weapon rack or a workshop</dd><dt>Use a hatch</dt><dd>F, next to the bunker or an escape hatch</dd><dt>Build</dt><dd>B opens the menu. Pick with the number keys, then click to place. R or the wheel turns it, Esc stops, X dismantles. With the menu open, R also turns finished things</dd><dt>Eat to heal</dt><dd>Q, costs 2 food</dd><dt>Shout</dt><dd>T, then 1 to 7</dd><dt>Chat</dt><dd>Enter, type anything, then Enter to send. Esc cancels</dd><dt>Ready up</dt><dd>Click the button at the top of the screen</dd></dl>
   <p>The list at the top left shows your own tasks, up here and down below, picked to suit your job. They are only suggestions, so do whatever you like.</p>
   <p>The crew shares one pool of ammo, shown at the top left. Every reload takes from it, and bigger guns use more. An ammo press underground slowly turns scrap into ammo by itself. Hold E at it to go five times faster and to stock up beyond its usual limit. Pistols never run out.</p>
   <p>Dig underground for scrap, or break up rocks, trees and wrecks outside. Hunt rabbits, deer and boar outside, butcher them, then walk up to The Hatch to hand the meat over. The crew below cooks it at a cookfire, and a Cook does it best. One meat for every two people makes a crew meal, and everyone hits harder and takes less damage for the next wave. Walls start as barricades. Once one is built, stand by it and hold E to upgrade it to steel. Put turrets and coils on top of walls and towers for extra range. A boss arrives every third wave, and beating it gives everyone a weapon. Grow food for the wave. Turrets and tesla coils only work with power, so build generators underground. When robots wreck something, hold E on the frame to rebuild it at half price. If The Hatch falls, it's over.</p>
   <form method="dialog"><button class="go">Got it</button></form></dialog>
-<dialog id="crewBox"><h2>Crew</h2><ul id="crew2"></ul><p class="note">You can switch jobs between waves.</p><div class="roles tight" id="playRoles"></div><form method="dialog"><button class="go">Close</button></form></dialog>
+<dialog id="crewBox"><h2 id="crewHead">Crew</h2><ul id="crew2"></ul><button type="button" id="crewScores">Leaderboard</button><p id="crewNote" class="note">You can switch jobs between waves.</p><div class="roles tight" id="playRoles"></div><form method="dialog"><button class="go">Close</button></form></dialog>
 
 <section id="end" class="screen" hidden><div class="card wide"><h1 id="endTitle"></h1><p id="endSub"></p><ul id="awards"></ul><table id="rows"></table><button type="button" id="again" class="go">Dig a new shelter</button><p id="endWait">Waiting for the host to start another round.</p></div></section>
 <div id="lost" hidden><b>Reconnecting to the shelter</b></div>

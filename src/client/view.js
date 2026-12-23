@@ -15,6 +15,7 @@ export class View {
     this.main = null;
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.ammo = 0; this.ammoMax = 0; this.meat = 0; this.meal = [0, 2, 0]; // cooked, needed, eaten for this wave
     this.supply = 0; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
+    this.scores = []; // leaderboard rows: id, then one number per SCORES
     this.ready = null; this.rack = []; this.strays = [];
     this.live = false;
     this.redraw = "all"; // terrain tiles the renderer still has to repaint
@@ -22,7 +23,7 @@ export class View {
   full(m) {
     const { players } = this;
     this.reset();
-    this.players = players;
+    this.players = players; this.scores = m.L || [];
     m.terr.forEach((s, l) => { for (let i = 0; i < s.length; i++) this.terr[l][i] = s.charCodeAt(i) - 48; });
     for (const s of m.S) this.struct(s);
     this.live = true;
@@ -61,7 +62,7 @@ export class View {
     [this.supply, this.demand] = m.pw; [this.ammo, this.ammoMax] = m.am;
     this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd; this.rack = m.rk.map((i) => GUNS[i]);
     this.strays = m.lt.map(([k, l, i]) => ({ k: GUNS[k], l, i, x: ((i % W) + 0.5) * T, y: (Math.floor(i / W) + 0.5) * T }));
-    [this.boots, this.queued] = m.md;
+    [this.boots, this.queued] = m.md; if (m.L) this.scores = m.L;
     for (const id of m.G || []) this.drop(id);
     for (const s of m.S || []) this.struct(s);
     for (const [l, i, v] of m.T || []) { this.terr[l][i] = v; if (this.redraw !== "all") (this.redraw ||= []).push([l, i]); }

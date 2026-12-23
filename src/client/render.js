@@ -467,7 +467,7 @@ export class Renderer {
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) this.struct(s, v, L, dt);
     for (const o of v.strays) if (o.l === L && vis(o.x, o.y)) this.stray(o, v);
     for (const p of v.players.values()) if (p.l === L && vis(p.rx, p.ry)) this.player(p, p === me, v, dt);
-    for (const e of v.robots.values()) if (e.l === L && vis(e.rx, e.ry)) this.robot(e, dt);
+    for (const e of v.robots.values()) if (e.l === L && vis(e.rx, e.ry)) this.robot(e, dt, v);
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
     if (ui.ghost && me) this.ghost(ui.ghost, v, L);
     this.weather(v, L);
@@ -689,7 +689,7 @@ export class Renderer {
   }
 
   // ---------- robots ----------
-  robot(e, dt) {
+  robot(e, dt, v) {
     const now = this.now, k = e.k, x = e.rx, y = e.ry, w = e.walk * 2, d = -e.dir, sw = Math.sin(w), key = (m, a, h, s = 1) => this.put("key", M(m, a, h, 0, 0, now / 260, 0, s));
     this.hot = now - (e.flash || 0) < 60 ? (BOTS[k].boss || k === "seg" ? 1.35 : 2.6) : 1;
     e.lift = 0;
@@ -700,7 +700,10 @@ export class Renderer {
     else if (k === "driller") { this.put(k, m); for (const s of [-1, 1]) this.put("tread", M(m, -1, 0, s * 10)); this.put("bit", M(m, 11, 13, 0, 0, now / 60)); key(m, -13, 16, 1.2); }
     else if (k === "bomber") { const b = Math.sin(now / 90 + e.id) > 0; this.put(k, M(m, 0, Math.abs(sw) * 2, 0, 0, 0, sw * 0.08)); for (const s of [-1, 1]) this.put("foot", M(m, sw * s * 4, 0, s * 5)); this.put("lamp", M(m, 9, 18, 0, 0, 0, 0, 1.6), WHITE, b ? "#ff4a36" : "#5c1a14", 1.2); key(m, -10, 15); if (b) this.light(x, y, 26, 90, "#ff4a36", 0.9); if (Math.random() < dt * 20) this.bit({ l: e.l, x, y, h: 37, vx: rnd(30), vy: rnd(30), vh: 30, t: 0.25, c: C3("#ffd27a"), size: 4, add: true, k: 2 }); }
     else if (k === "brute") { this.put(k, M(m, 0, Math.abs(sw) * 2, 0, 0, sw * 0.05)); for (const s of [-1, 1]) { this.put("foot", M(m, sw * s * 5, 0, s * 8, 0, 0, 0, 1.6)); this.put("fist", M(m, 1, 33, s * 19, 0, 0, 0.25 + sw * s * 0.5)); } key(m, -13, 27, 1.7); }
-    else if (k === "drone") { e.lift = 24; const b = M(null, x, 32 + Math.sin(now / 200 + e.id) * 3, y, d, 0, -0.14, 1.15); this.put(k, b); for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.put("rotor", M(b, a * 11, 4.5, c * 11, now / 22)); this.light(x, y, 26, 70, "#ff8ae0", 0.6); }
+    else if (k === "drone") { // It climbs over whatever is under it, and whatever is mounted on top of that.
+      const top = ground(v, e.l, x, y), over = top ? Math.max(0, top - 18 + (v.over[e.l][Math.floor(y / T) * W + Math.floor(x / T)] ? 24 : 0)) : 0;
+      e.hover = (e.hover || 0) + (over - (e.hover || 0)) * Math.min(1, dt * 9); e.lift = 24 + e.hover;
+      const b = M(null, x, 32 + e.hover + Math.sin(now / 200 + e.id) * 3, y, d, 0, -0.14, 1.15); this.put(k, b); for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.put("rotor", M(b, a * 11, 4.5, c * 11, now / 22)); this.light(x, y, 26, 70, "#ff8ae0", 0.6); }
     else if (k === "saw") { this.put(k, m); this.put("blade", M(m, 8, 6, 0, now / 28)); key(m, -10, 9); if (Math.random() < dt * 7) this.spray(e.l, x + Math.cos(e.dir) * 16, y + Math.sin(e.dir) * 16, 3, "#ffd27a", 110, 0.2, 3, 6, 50); }
     else if (k === "shield") { this.put(k, M(m, 0, Math.abs(sw), 0)); for (const s of [-1, 1]) this.put("foot", M(m, sw * s * 4, 0, s * 5)); key(m, -10, 15); }
     else if (k === "splitter") { this.put(k, M(m, 0, Math.abs(sw) * 2, 0, 0, sw * 0.1)); key(m, -12, 12, 1.2); }
@@ -794,7 +797,9 @@ export class Renderer {
       const [x, y] = this.screen(p.rx, p.ry, (p.down ? 14 : (p.lift || 0) + 42));
       if (p !== me || p.down) label(p.name + (p.away ? " (away)" : ""), x, y - 6, p.bot ? "#d9d2c0" : ROLES[p.role].color, 12.5);
       if (p.down) { label(`DOWN ${p.down}`, x, y - 22, "#ff7a6a", 15); continue; }
-      if (p.hp < p.max && p !== me) this.bar(x, y - 1, 24 * z, p.hp / p.max, "#a6e06b");
+      // Everybody's health sits under their feet, yours too.
+      { const [hx, hy] = this.screen(p.rx, p.ry, p.floor || 0), f = p.hp / p.max, w = 36 * z, h = 10 * z, top = hy + 13 * z;
+        this.bar(hx, top, w, f, f > 0.6 ? "#5f9a3a" : f > 0.35 ? "#c98a1e" : "#d23c2e", h); label(String(Math.max(0, Math.ceil(p.hp))), hx, top + h * 0.86, "#fff", 10.5); }
       if (p.load) {
         this.bar(x, y + 5, (p === me ? 40 : 26) * z, p.load, v.quick(p) ? ROLES.armorer.color : "#f7c12d", p === me ? 6 : 4);
         if (p === me) label("Reloading", x, y - 6, "#fff3d0", 13);

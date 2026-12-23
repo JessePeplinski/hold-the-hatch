@@ -11,6 +11,12 @@ export const VOTE_TIME = 18;
 export const CROP = { food: 6, grow: 160, tend: 80 };
 // Crew meal: cook one raw meat for every two people and the whole crew gets this for the next wave.
 export const MEAL = { per: 0.5, min: 2, dmg: 1.2, hurt: 0.85, text: "+20% weapon damage, 15% less damage taken" };
+// How waves ramp up. Wave 1 is the same as ever, then every wave adds more robots, tougher ones and faster ones.
+export const RAMP = {
+  count: (n, crew) => 1 + Math.min(1.5, 0.14 * (n - 1)) * Math.min(1, (crew + 1) / 4), // times as many robots, easing in for one or two people
+  health: (n) => 1.1 ** (n - 1),
+  speed: (n) => 1 + Math.min(0.35, 0.035 * (n - 1)), // not bosses
+};
 export const BREACH_WAVE = 2; // the first time robots dig in, before drillers turn up
 export const REACH = 1.9 * T;
 export const PLACE_REACH = 7 * T;
@@ -62,21 +68,21 @@ export function lookFor(name) {
 // on: 0 surface, 1 underground, 2 either, 3 occupies both layers at once
 export const BUILD = {
   main: { name: "The Hatch", hp: 2400, solid: 2, on: 3 },
-  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Cheap wall. Drag to place a line. Hold E by a finished one to upgrade it to steel." },
+  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Blocks robots and is cheap, but breaks fast. Drag to place a line. Hold E at a finished one to upgrade it to steel." },
   steel: { name: "Steel wall", cost: 18, hp: 460, time: 2.4, solid: 2, on: 2, from: "wall", tip: "Three times tougher. Upgraded from a finished barricade." },
-  gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 0, tip: "You walk through, robots do not." },
-  tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, tip: "Stand in it for far more range and damage." },
-  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots by itself, furthest the way it faces. Fits on walls and towers. Needs 2 power." },
-  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps groups of robots. Fits on walls and towers. Needs 4 power." },
-  mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "One big bang when a robot steps on it." },
-  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food slowly, faster if you tend it. A Farmer's harvest feeds as many as a deer." },
-  gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Makes 8 power for turrets, coils, med bays and workshops. Fix it when it sparks." },
-  stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks meat hunters drop at The Hatch. Enough of it makes a crew meal: stronger for a wave." },
-  press: { name: "Ammo press", cost: 30, hp: 150, time: 4, solid: 2, on: 1, tip: "Turns scrap into ammo for the whole crew by itself. Hold E at it to go five times faster." },
-  medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone standing close. Needs 1 power." },
-  shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Everyone's guns hit 15% harder. Up to 3 count. Needs 2 power." },
-  ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "New way up or down. Dig under the spot first." },
-  rack: { name: "Weapon rack", cost: 40, hp: 260, time: 4, solid: 2, on: 2, tip: "Where guns and grenades are crafted and guns are shared, with a pistol for everybody. One per crew." },
+  gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 0, tip: "A door in your wall. The crew walks through, robots can't." },
+  tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, tip: "Climb in to shoot much further and hit harder." },
+  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots robots by itself, furthest the way it faces. You can put it on top of a wall or tower for more range." },
+  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps whole groups of robots by itself. You can put it on top of a wall or tower." },
+  mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "Blows up once when a robot steps on it." },
+  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. The crew eats when each wave starts. If there isn't enough, everyone is slower and stops healing. Hold E at it to speed it up and pick it." },
+  gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Powers turrets, tesla coils, med bays and workshops. If it sparks, hold E at it to fix it." },
+  stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks the raw meat hunters bring to The Hatch. Cook enough and the whole crew is stronger for a wave." },
+  press: { name: "Ammo press", cost: 30, hp: 150, time: 4, solid: 2, on: 1, tip: "Turns scrap into ammo for the whole crew, so your guns don't run dry. It works slowly by itself. Hold E at it to go five times faster." },
+  medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone who stands close to it." },
+  shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Makes everyone's guns hit 15% harder. You can stack up to 3. Craft bandages here too." },
+  ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "Another way up and down, besides The Hatch. Dig out the spot underneath first." },
+  rack: { name: "Weapon rack", cost: 40, hp: 260, time: 4, solid: 2, on: 2, tip: "Craft new guns and grenades here, and share spare guns. It also gives everybody a pistol. One per crew." },
   breach: { name: "Breach", hp: 100, solid: 0, on: 3 },
 };
 export const KINDS = Object.keys(BUILD);
@@ -97,19 +103,19 @@ export const TERR = {
 export const BOTS = {
   scuttler: { hp: 34, speed: 54, dmg: 9, rate: 0.8, r: 9, cost: 1, from: 1, scrap: 1 },
   runner: { hp: 20, speed: 98, dmg: 6, rate: 0.6, r: 7, cost: 1.1, from: 2, scrap: 1 },
-  spitter: { hp: 46, speed: 44, dmg: 13, rate: 1.5, r: 10, cost: 2, from: 5, scrap: 2, range: 7.8 },
+  spitter: { hp: 46, speed: 44, dmg: 13, rate: 1.5, r: 10, cost: 2, from: 4, scrap: 2, range: 7.8 },
   driller: { hp: 95, speed: 48, dmg: 14, rate: 0.8, r: 12, cost: 4, from: 4, scrap: 4 },
   bomber: { hp: 58, speed: 74, dmg: 95, rate: 1, r: 10, cost: 2.2, from: 3, scrap: 2 },
-  brute: { hp: 270, speed: 33, dmg: 42, rate: 1.3, r: 16, cost: 7, from: 6, scrap: 7 },
-  drone: { hp: 38, speed: 72, dmg: 8, rate: 1, r: 9, cost: 2.6, from: 7, scrap: 2, range: 3.4, fly: true },
+  brute: { hp: 270, speed: 33, dmg: 42, rate: 1.3, r: 16, cost: 7, from: 5, scrap: 7 },
+  drone: { hp: 38, speed: 72, dmg: 8, rate: 1, r: 9, cost: 2.6, from: 6, scrap: 2, range: 3.4, fly: true },
   boss: { name: "The Colossus", hp: 1400, speed: 26, dmg: 85, rate: 1.6, r: 34, cost: 0, from: 99, scrap: 60, boss: true },
   saw: { hp: 42, speed: 76, dmg: 13, rate: 0.35, r: 10, cost: 2.2, from: 4, scrap: 2 },
   shield: { hp: 80, speed: 40, dmg: 16, rate: 1, r: 12, cost: 3, from: 5, scrap: 3 },
-  splitter: { hp: 85, speed: 46, dmg: 14, rate: 1, r: 13, cost: 3.4, from: 6, scrap: 2 },
+  splitter: { hp: 85, speed: 46, dmg: 14, rate: 1, r: 13, cost: 3.4, from: 5, scrap: 2 },
   mini: { hp: 14, speed: 104, dmg: 5, rate: 0.6, r: 6, cost: 1, from: 99, scrap: 1 },
-  welder: { hp: 60, speed: 46, dmg: 6, rate: 1, r: 10, cost: 3, from: 7, scrap: 4 },
-  mortar: { hp: 75, speed: 34, dmg: 55, rate: 4.2, r: 12, cost: 4, from: 8, scrap: 4 },
-  jammer: { hp: 70, speed: 42, dmg: 6, rate: 1, r: 11, cost: 4, from: 9, scrap: 5 },
+  welder: { hp: 60, speed: 46, dmg: 6, rate: 1, r: 10, cost: 3, from: 6, scrap: 4 },
+  mortar: { hp: 75, speed: 34, dmg: 55, rate: 4.2, r: 12, cost: 4, from: 7, scrap: 4 },
+  jammer: { hp: 70, speed: 42, dmg: 6, rate: 1, r: 11, cost: 4, from: 7, scrap: 5 },
   watcher: { name: "The Watcher", hp: 760, speed: 105, dmg: 16, rate: 0.7, r: 30, cost: 0, from: 99, scrap: 50, boss: true, fly: true },
   worm: { name: "The Scrapworm", hp: 1500, speed: 112, dmg: 20, rate: 0.5, r: 19, cost: 0, from: 99, scrap: 80, boss: true, fly: true },
   seg: { hp: 9999, speed: 0, dmg: 11, rate: 0.8, r: 15, cost: 0, from: 99, scrap: 0, fly: true },
@@ -139,6 +145,8 @@ export const EVENTS = {
 
 export const CHAT_MAX = 120; // longest typed chat message
 export const CALLOUTS = ["Help here!", "Need scrap!", "Need food!", "Fix the power!", "They're underground!", "Nice work!", "Need ammo!"];
+// What the leaderboard counts, in the order the server sends it.
+export const SCORES = [["kills", "Kills"], ["dug", "Scrap mined"], ["built", "Built"], ["fixed", "Repaired"], ["food", "Food"], ["revived", "Revives"]];
 export const DIRS = ["NORTH", "EAST", "SOUTH", "WEST"];
 
 // One boss every third wave, in this order, then around again. From wave 15 they come in pairs.

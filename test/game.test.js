@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, BOTS, FINDS, cleanLook, lookFor } from "../src/defs.js";
+import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, BOTS, RAMP, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
@@ -572,4 +572,36 @@ test("names can change in the lobby, and joining a running game starts with sett
   const you = b.last("room"), p = r.world.players.get(you.you); assert.equal(you.setup, undefined); assert.deepEqual([p.name, p.role], ["Bo", "digger"]); assert.ok(b.last("full")); assert.deepEqual(names(), ["Ana", "Bo"]);
   r.close(b); const b2 = hi(2, 1); assert.equal(b2.last("room").you, you.you, "coming back skips the setup");
   r.state = "over"; r.message(a, '["again"]'); assert.ok(c.last("room").you, "back in the lobby, whoever was setting up gets a seat"); assert.equal(c.last("room").setup, undefined);
+});
+
+test("the leaderboard goes out live, at most once a second, and only when a number changed", () => {
+  const [g, p] = solo("digger"); g.addPlayer("b", "Bo", "medic");
+  assert.deepEqual(g.delta().L, [["a", 0, 0, 0, 0, 0, 0], ["b", 0, 0, 0, 0, 0, 0]]);
+  run(g, 1.2); assert.equal(g.delta().L, undefined, "nothing changed");
+  p.stats.kills = 3; p.stats.dug = 12; p.stats.fixed = 7.6; run(g, 1.2);
+  assert.deepEqual(g.delta().L[0], ["a", 3, 12, 0, 8, 0, 0]);
+  p.stats.kills = 4; assert.equal(g.delta().L, undefined, "too soon after the last one"); run(g, 1.2); assert.equal(g.delta().L[0][1], 4);
+  assert.equal(g.full().L[0][1], 4, "someone joining late gets the numbers too");
+});
+
+test("waves ramp up: more robots, tougher and faster, but never faster than you", () => {
+  const size = (n, crew) => { let sum = 0; for (let seed = 1; seed < 9; seed++) { const g = new World(seed); for (let i = 0; i < crew; i++) g.addPlayer("p" + i, "P", "builder"); g.wave = n - 1; g.startWave(); sum += g.queue.reduce((a, q) => a + BOTS[q.k].cost, 0); } return sum / 8; };
+  for (const crew of [1, 6]) { const s = [1, 2, 4, 5, 7, 8, 10, 11].map((n) => size(n, crew)); s.forEach((v, i) => assert.ok(!i || v > s[i - 1], `${crew} people: ${s}`)); } // total strength, skipping boss waves, which bring fewer others
+  assert.equal(RAMP.count(1, 6), 1); assert.equal(RAMP.speed(1), 1); assert.equal(RAMP.health(1), 1);
+  assert.ok(RAMP.count(8, 1) < RAMP.count(8, 6));
+  for (const [k, d] of Object.entries(BOTS)) if (!d.boss) assert.ok(d.speed * RAMP.speed(50) * (k === "runner" ? 1.1 : 1) < PLAYER_SPEED, k);
+  const time = (n) => { const g = new World(3); g.addPlayer("a", "A", "builder"); g.main.max = g.main.hp = 1e9; g.phase = "wave"; g.wave = n; const e = g.spawnRobot("scuttler", 0, mid(MID), mid(4)); e.hunt = e.raid = false; const y = e.y; for (let i = 0; i < 20; i++) g.step(0.05); return e.y - y; };
+  assert.ok(time(8) > time(1) * 1.15, `${time(1)} then ${time(8)}`);
+});
+
+test("drones fly over walls without stopping, alone or in a crowd, and ground robots still can't", () => {
+  for (const [k, count] of [["drone", 1], ["drone", 8], ["scuttler", 1]]) {
+    const g = new World(5); g.addPlayer("a", "A", "builder"); put(g, g.players.get("a"), 1, MID, MID + 3); g.main.max = g.main.hp = 1e9; g.phase = "wave"; g.wave = 6;
+    for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (Math.max(Math.abs(x), Math.abs(y)) >= 5) wall(g, 0, MID + x, MID + y, "steel");
+    const walls = [...g.structs.values()].filter((s) => s.k === "steel"), hp = () => walls.reduce((a, s) => a + s.hp, 0), was = hp();
+    const es = Array.from({ length: count }, (_, i) => g.spawnRobot(k, 0, mid(MID) + i * 4, mid(MID - 13))); run(g, 9);
+    const inside = es.filter((e) => Math.hypot(e.x - mid(MID), e.y - mid(MID)) < T * 4.5).length;
+    if (k === "drone") { assert.equal(inside, count, `${inside} of ${count} got over`); assert.equal(hp(), was, "the walls are left alone"); assert.ok(g.main.hp < 1e9, "they go for The Hatch"); }
+    else assert.equal(inside, 0);
+  }
 });

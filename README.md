@@ -56,16 +56,19 @@ You pick your name, job and look (hat, face, pack, color, skin and hair) in the 
 | Turn a blueprint, or a finished structure | R, with the build menu open |
 | Build, repair, farm, revive | Hold E or right click |
 | Go up or down | F beside The Hatch or an escape hatch |
-| Build menu | B to open or close, then number keys to pick, X to dismantle |
+| Build menu | B to open or close, right click to close, then number keys to pick, X to dismantle |
 | Eat to heal | Q |
 | Chat | Enter, type, Enter to send, Esc to cancel |
 | Shout a preset line | T, then a number |
 | Ready up | Click the button at the top |
+| Leaderboard, and changing jobs between waves | Tab. On a phone, Crew then Leaderboard |
+| Mute or unmute everything | M. Sound and music also have their own switches |
 
 Phones get two thumbsticks and buttons for everything else.
 
 A few things worth knowing:
 
+- When robots get into the bunker, everybody gets an alarm, a red screen edge and an alert under the wave counter that stays until they are gone. It says how many are inside, what they are wrecking and which way to go.
 - Everyone starts unarmed and can only punch. At least four guns, or one for every two people, are scattered in new places each game. Half lie on the surface and half are buried a short dig from the shelter, glowing through the dirt. Most are pistols. Helper bots leave them for you until the first wave.
 - You can carry two guns: one in your hand and one on your back, where everybody can see it. A new gun goes in your hand and the old one on your back. Once you have two, pressing E by a gun on the ground swaps it with the one in your hand. Taking or crafting a third at the rack leaves the one in your hand there.
 - A weapon rack costs 40 scrap, and a crew can have one. It has a pistol for everybody, holds spare guns and is the only place to craft new ones, or grenades. Take one spare each, then another after each wave. If nobody has built it with 45 seconds left, a helper bot will.
@@ -80,6 +83,8 @@ A few things worth knowing:
 - Rabbits, deer and boar roam outside. Shoot one, butcher it, and walk up to The Hatch or an escape hatch to hand the meat over. The crew below cooks it at a cookfire. Cooking one meat for every two people (at least two) makes a crew meal: 20% more weapon damage and 15% less damage taken for the next wave. Garden food can't do that. Boars fight back.
 - Walls start as barricades. Hold E beside a finished one to upgrade it to steel, which is three times tougher, or drag the Barricade tool across several. The barricade keeps standing while you work.
 - Turrets and tesla coils can sit on top of walls and towers, where they reach further. A turret sees furthest the way it faces.
+- Every wave brings more robots than the last, with more health and up to 35% more speed, and new kinds keep arriving until wave 7. Crews of one or two get a gentler rise in numbers. The curve is `RAMP` in `src/defs.js`.
+- Flying robots go straight over walls and gates and ignore them, heading for people, The Hatch and whatever is behind the walls. Only shooting stops them.
 - Every third wave brings a boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and more health. From wave 15 they come in pairs.
 - Some waves come with fog, acid rain, a power storm or a swarm.
 

@@ -1,6 +1,6 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL,
+  SCORES, RAMP, BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -948,7 +948,7 @@ export class World {
   }
   spawnRobot(k, l, x, y) {
     const def = BOTS[k], n = this.wave;
-    const hp = def.hp * 1.085 ** (n - 1) * (def.boss ? 0.45 + 0.14 * this.fielded : 0.95 + 0.055 * this.fielded);
+    const hp = def.hp * RAMP.health(n) * (def.boss ? 0.45 + 0.14 * this.fielded : 0.95 + 0.055 * this.fielded);
     const e = { id: this.nextId++, k, l, x, y, hp, max: hp, r: def.r, cd: this.rand(), hunt: this.rand() < 0.25, raid: this.rand() < 0.6, dive: 0, slam: 5, sum: 8, face: 0, clock: 0 };
     this.robots.set(e.id, e);
     if (k === "worm") for (let j = 0; j < 11; j++) { const s = this.spawnRobot("seg", l, x, y); s.of = e; s.nth = j + 1; }
@@ -1084,12 +1084,13 @@ export class World {
       let tx, ty, s = null, bd = def.range * T;
       for (const q of this.structs.values()) {
         if (q.done < 1 || (q.l !== 2 && q.l !== e.l) || q.k === "breach" || q.k === "mine") continue;
+        if (def.fly && (q.k === "wall" || q.k === "steel" || q.k === "gate")) continue; // walls are nothing to a flier, it wants what is behind them
         const d = dist(q.x, q.y, e.x, e.y) - (q === this.main ? T : 0);
         if (d < bd) (bd = d), (s = q);
       }
       if (prey && pd < bd) this.hurtPlayer(prey, def.dmg), (tx = prey.x), (ty = prey.y);
       else if (s) this.hurtStruct(s, def.dmg * (1 + 0.04 * this.wave), e.l), (tx = s.x), (ty = s.y);
-      if (tx !== undefined) { e.cd = def.rate; e.still = 0.6; this.fx.push(["g", e.l, r1(e.x), r1(e.y), r1(tx), r1(ty)]); }
+      if (tx !== undefined) { e.cd = def.rate; if (!def.fly) e.still = 0.6; this.fx.push(["g", e.l, r1(e.x), r1(e.y), r1(tx), r1(ty)]); }
       else e.cd = 0.25;
     }
     if (e.k === "welder" && (e.clock -= dt) <= 0) {
@@ -1139,7 +1140,7 @@ export class World {
       }
     }
     let dx = tx - e.x, dy = ty - e.y;
-    const d = Math.hypot(dx, dy) || 1, v = def.speed * (e.rage ? 1.6 : 1) * (this.event === "swarm" ? 1.1 : 1) * dt;
+    const d = Math.hypot(dx, dy) || 1, v = def.speed * (def.boss ? 1 : RAMP.speed(this.wave)) * (e.rage ? 1.6 : 1) * (this.event === "swarm" ? 1.1 : 1) * dt;
     e.face = Math.atan2(dy, dx);
     dx = (dx / d) * Math.min(v, d); dy = (dy / d) * Math.min(v, d);
     if (def.fly) { if (d > T * 2.6) (e.x += dx), (e.y += dy); return; }
@@ -1206,10 +1207,11 @@ export class World {
     for (const e of this.robots.values()) {
       const key = (e.l * W + Math.floor(e.y / T)) * W + Math.floor(e.x / T);
       for (const n of [key, key - 1, key - W]) for (const o of cells.get(n) || []) {
-        if (o.l !== e.l || e.of || o.of || BOTS[e.k].boss !== BOTS[o.k].boss) continue;
+        if (o.l !== e.l || e.of || o.of || BOTS[e.k].boss !== BOTS[o.k].boss || BOTS[e.k].fly !== BOTS[o.k].fly) continue;
         const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 0.1, gap = (e.r + o.r) * 0.85 - d;
         if (gap <= 0) continue;
         const push = Math.min(2, gap / 2), a = e.k === "boss" ? 0 : 1, b = o.k === "boss" ? 0 : 1;
+        if (BOTS[e.k].fly) { e.x += (dx / d) * push; e.y += (dy / d) * push; o.x -= (dx / d) * push; o.y -= (dy / d) * push; continue; } // up in the air there is nothing to bump into
         slide(this, e, (dx / d) * push * a, (dy / d) * push * a, Math.min(e.r, 11), true);
         slide(this, o, (-dx / d) * push * b, (-dy / d) * push * b, Math.min(o.r, 11), true);
       }
@@ -1240,7 +1242,7 @@ export class World {
     const meal = this.mealNeed;
     this.feast = this.stew >= meal;
     if (this.feast) { this.stew = Math.min(this.stew - meal, meal); this.news.push(`The crew ate well. ${MEAL.text} this wave`); }
-    let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded);
+    let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded) * RAMP.count(n, this.fielded);
     const list = [];
     const turn = n / BOSS_EVERY - 1;
     if (n % BOSS_EVERY === 0) { list.push(BOSSES[turn % 4]); if (n >= 15) list.push(BOSSES[(turn + 1) % 4]); budget *= 0.55; }
@@ -1267,8 +1269,8 @@ export class World {
     this.phase = "wave";
     this.timer = 0;
     this.fx.push(["siren"]);
-    const fresh = pool.find((k) => BOTS[k].from === n && n > 1);
-    this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${n % BOSS_EVERY === 0 ? ". Something huge is coming" : fresh ? `. New robot: ${fresh}` : ""}`);
+    const fresh = pool.filter((k) => BOTS[k].from === n && n > 1);
+    this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${n % BOSS_EVERY === 0 ? ". Something huge is coming" : fresh.length ? `. New: ${fresh.join(", ")}` : ""}`);
     if (dig) this.news.push(`Something is digging underground, to the ${DIRS[this.dirs[0]]}`);
   }
   edgeSpot(dir) {
@@ -1397,8 +1399,10 @@ export class World {
   packStruct(s) {
     return [s.id, KINDS.indexOf(s.k), s.cx, s.cy, s.l, Math.ceil(s.hp), s.max, Math.round(s.done * 100), Math.round(s.grow * 100), (s.spark ? 1 : 0) | (s.ruin ? 2 : 0) | (s.mnt ? 4 : 0) | (s.up ? 8 : 0) | (s.off ? 16 : 0), s.rot];
   }
+  // Everybody's numbers for the leaderboard.
+  scores() { return [...this.players.values()].map((p) => [p.id, ...SCORES.map(([k]) => Math.round(p.stats[k]))]); }
   full() {
-    return { terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
+    return { L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
   }
   // Everything that changed since the last call. One string serves the whole room.
   delta() {
@@ -1417,6 +1421,8 @@ export class World {
     if (this.fx.length) d.F = this.fx;
     if (this.news.length) d.N = this.news;
     if (this.vote) d.V = [this.vote.cards, [0, 1, 2].map((i) => [...this.vote.by.values()].filter((v) => v === i).length), Math.ceil(this.vote.left)];
+    // The scores go out at most once a second, and only when they changed.
+    if (this.t - (this.scoreAt ?? -9) >= 1) { const L = this.scores(), sig = L.join(";"); this.scoreAt = this.t; if (sig !== this.scoreSig) { this.scoreSig = sig; d.L = L; } }
     this.dirtyS.clear();
     this.gone = []; this.dirtyT = []; this.fx = []; this.news = [];
     return d;

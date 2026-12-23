@@ -1,17 +1,23 @@
 // Most sound is synthesised. The big moments use short clips from public/sfx, with the synth version as a fallback.
 // The game can live under a path such as /hold-the-hatch/, so sounds load from beside the script.
 const BASE = new URL("./", import.meta.url).pathname;
-let ac, out, noise, muted = false;
-try { muted = localStorage.getItem("hatch-muted") === "1"; } catch {}
-export const isMuted = () => muted;
-export function setMuted(v) { muted = v; try { localStorage.setItem("hatch-muted", v ? "1" : "0"); } catch {} if (out) out.gain.setTargetAtTime(v ? 0 : 0.5, ac.currentTime, 0.02); }
+let ac, out, fx, noise;
+// Sound effects and music mute separately. "hatch-muted" is the old single switch, which covered both.
+const muted = { sound: false, music: false };
+try { for (const k in muted) muted[k] = (localStorage.getItem(`hatch-mute-${k}`) ?? localStorage.getItem("hatch-muted")) === "1"; } catch {}
+export const isMuted = (k) => muted[k];
+export function setMuted(k, v) {
+  muted[k] = v; try { localStorage.setItem(`hatch-mute-${k}`, v ? "1" : "0"); } catch {}
+  if (k === "music") hush(); else fx?.gain.setTargetAtTime(v ? 0 : 1, ac.currentTime, 0.02);
+}
 export function wake() {
   if (ac) { if (ac.state === "suspended") ac.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   ac = new AC();
   const comp = ac.createDynamicsCompressor();
-  out = ac.createGain(); out.gain.value = muted ? 0 : 0.5;
+  out = ac.createGain(); out.gain.value = 0.5;
+  fx = ac.createGain(); fx.gain.value = muted.sound ? 0 : 1; fx.connect(out);
   out.connect(comp); comp.connect(ac.destination);
   noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -41,7 +47,7 @@ function playClip(name, vol) {
   if (!c) return false;
   const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime;
   s.buffer = c.buf; s.playbackRate.value = name === "siren" ? 1 : 0.95 + Math.random() * 0.1;
-  g.gain.value = c.level * vol; s.connect(g); g.connect(out);
+  g.gain.value = c.level * vol; s.connect(g); g.connect(fx);
   if (c.live.length >= CLIPS[name][1]) { const old = c.live.shift(); old.g.gain.setTargetAtTime(0, t, 0.02); old.s.stop(t + 0.1); }
   const me = { s, g }; c.live.push(me);
   s.onended = () => { const i = c.live.indexOf(me); if (i >= 0) c.live.splice(i, 1); };
@@ -53,13 +59,13 @@ function tone(f0, f1, len, vol, type = "square", when = 0) {
   const t = ac.currentTime + when, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
-  o.connect(g); g.connect(out); o.start(t); o.stop(t + len);
+  o.connect(g); g.connect(fx); o.start(t); o.stop(t + len);
 }
 function hiss(freq, len, vol, type = "bandpass", q = 1, to = freq, when = 0) {
   const t = ac.currentTime + when, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
   s.buffer = noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, to), t + len);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
-  s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + len);
+  s.connect(f); f.connect(g); g.connect(fx); s.start(t, Math.random()); s.stop(t + len);
 }
 const S = {
   shot: [60, (v) => { hiss(1800, 0.09, 0.32 * v, "bandpass", 0.7, 500); tone(260, 70, 0.08, 0.22 * v, "triangle"); }],
@@ -96,6 +102,7 @@ const S = {
   no: [160, () => { tone(180, 150, 0.09, 0.1); tone(150, 120, 0.12, 0.1, "square", 0.1); }],
   ui: [30, () => tone(620, 760, 0.05, 0.08, "triangle")],
   hatch: [120, (v) => { hiss(300, 0.25, 0.3 * v, "lowpass", 1, 900); tone(140, 260, 0.22, 0.12 * v, "triangle"); }],
+  alarm: [900, (v) => { for (let k = 0; k < 3; k++) { tone(880, 860, 0.16, 0.16 * v, "square", k * 0.42); tone(587, 570, 0.2, 0.16 * v, "square", k * 0.42 + 0.18); } }],
   siren: [900, () => { for (let k = 0; k < 3; k++) { tone(330, 660, 0.55, 0.13, "sawtooth", k * 1.1); tone(660, 330, 0.55, 0.13, "sawtooth", k * 1.1 + 0.55); } }],
   clear: [900, () => [392, 494, 587, 784].forEach((f, i) => tone(f, f, 0.28, 0.12, "triangle", i * 0.12))],
   over: [900, () => { [392, 330, 262, 196].forEach((f, i) => tone(f, f * 0.97, 0.6, 0.16, "sawtooth", i * 0.35)); hiss(400, 2, 0.6, "lowpass", 1, 50); }],
@@ -103,7 +110,7 @@ const S = {
   tick: [400, () => tone(980, 980, 0.05, 0.1, "square")],
 };
 export function play(name, vol = 1) {
-  if (!ac || muted || vol < 0.04 || document.hidden) return;
+  if (!ac || muted.sound || vol < 0.04 || document.hidden) return;
   const [gap, f] = S[name], now = performance.now();
   if (now - (last[name] || 0) < gap) return;
   last[name] = now;
@@ -124,6 +131,6 @@ async function loadMusic() {
     hush();
   } catch {}
 }
-// Quiet while the tab is in the background.
-const hush = () => song?.gain.setTargetAtTime(document.hidden ? 0 : MUSIC.level, ac.currentTime, 0.08);
+// Quiet while muted or while the tab is in the background.
+const hush = () => song?.gain.setTargetAtTime(document.hidden || muted.music ? 0 : MUSIC.level, ac.currentTime, 0.08);
 document.addEventListener("visibilitychange", hush);

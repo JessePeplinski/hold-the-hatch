@@ -30,6 +30,7 @@ input::placeholder { color: #8a8576; }
 #join { grid-area: f; display: grid; gap: 12px; align-content: start; width: 100%; max-width: 380px; margin-top: clamp(16px, 5vh, 44px); }
 #join > button:not(.link), #joinCode { font-size: 24px; padding: 18px; } #join > .link { justify-self: start; padding-left: 0; color: var(--paper); }
 #codeRow { display: grid; gap: 10px; } #code { font: 400 44px/1 "Saira Stencil One", Impact, sans-serif; letter-spacing: .12em; text-align: center; color: var(--sign); }
+.mutes { display: flex; gap: 8px; } .mutes button { min-width: 104px; min-height: 44px; background: rgba(42,48,61,.8); } .mutes button:hover { background: #38404f; } button[data-mute].off { color: var(--dim); text-decoration: line-through; }
 .card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
 .card.wide { max-width: 860px; margin: auto; gap: 20px; } #lobby .card.wide { max-width: 1060px; }
 /* The crew stands on top of the panel. */
@@ -65,6 +66,13 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #code { text-transform: uppercase; } #code::placeholder { color: #4b5160; }
 #err { color: #ff9a8c; font-weight: 700; } #err:empty { display: none; }
 #invited { font-size: 19px; font-weight: 700; color: var(--sign); }
+/* One mark per slot: people are solid yellow, helper bots teal, open slots just an outline. */
+#slots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; } #slots h2 { color: var(--paper); font-size: 17px; }
+#pips { display: flex; gap: 5px; flex: 1 1 260px; max-width: 460px; } #pips i { flex: 1; height: 16px; }
+#pips i, #slots span::before { border-radius: 4px; border: 2px solid #6b7285; } #slots .person::before, #pips .person { background: var(--sign); border-color: var(--sign); } #slots .bot::before, #pips .bot { background: var(--teal); border-color: var(--teal); }
+#slots p { display: flex; gap: 14px; font-weight: 700; white-space: nowrap; } #slots span { display: flex; align-items: center; gap: 6px; } #slots span::before { content: ""; width: 12px; height: 12px; }
+/* Beside the invite when there is room, so the crew above keeps its height. */
+@media (min-width: 1001px) { #lobby .card { grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 380px); } #lobby .card > * { grid-column: 1 / -1; } #lobby .card > .invite { grid-area: 1 / 1; } #lobby .card > #slots { grid-area: 1 / 2; align-self: center; } #slots h2, #slots #pips { flex: 1 0 100%; } }
 .invite { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; }
 #bigCode { font: 400 clamp(54px, 9vw, 92px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); display: block; user-select: text; }
 .share { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -81,7 +89,7 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 .guest .invite > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .guest #bigCode { font-size: 38px; } .guest .share { justify-content: flex-end; } .guest .share p { display: none; } .guest .share button { font-size: 15px; padding: 8px 12px; } .guest #copyChat { background: #2a303d; color: var(--paper); } .guest #copyChat:hover { background: #38404f; }
 .launch { display: flex; align-items: center; gap: 16px; } #waiting { margin-left: auto; text-align: right; } #start { margin-left: auto; }
 #helpers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#helpers span { flex-basis: 100%; } #helpers button { padding: 8px 13px; } #target { min-width: 1.6em; text-align: center; font-size: 20px; }
+#helpers span, #helpers .note { flex-basis: 100%; } #helpers .note { font-size: 14px; } #helpers button { padding: 8px 13px; } #target { min-width: 1.6em; text-align: center; font-size: 20px; }
 :is(#start, #jump) { font-size: 20px; padding: 15px 26px; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
@@ -112,7 +120,7 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #map { width: 171px; height: 171px; border-radius: 8px; border: 3px solid var(--panel); }
 #where { position: absolute; left: 9px; top: 7px; font-weight: 700; font-size: 13px; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
 #invite2 { background: var(--sign); color: #1c1708; font-weight: 700; border-radius: 6px; padding: 4px 9px; font-size: 14px; line-height: 1.2; width: 100%; text-align: center; overflow-wrap: anywhere; user-select: text; pointer-events: auto; }
-.tools { display: flex; gap: 4px; width: 100%; } .tools button { flex: 1; padding: 8px 4px; font-size: 13px; }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; } .tools button { padding: 8px 4px; font-size: 13px; }
 #feed { right: 12px; bottom: 100px; width: 290px; list-style: none; padding: 0; display: grid; gap: 3px; justify-items: end; }
 #feed li { background: var(--panel); border-radius: 6px; padding: 4px 10px; font-size: 14px; text-align: right; animation: fade 9s forwards; }
 @keyframes fade { 85% { opacity: 1; } to { opacity: 0; } }
@@ -130,6 +138,8 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #build button canvas { width: 36px; height: 36px; } #build button em { font-style: normal; color: var(--sign); font-size: 14px; }
 #build button u { position: absolute; left: 5px; top: 4px; text-decoration: none; color: var(--dim); font-size: 12px; }
 #build button.poor { opacity: .55; } #build button.poor em { color: #ff9a8c; } #build button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; opacity: 1; }
+#tip.card { text-align: left; width: min(430px, calc(100vw - 24px)); max-width: none; padding: 10px 14px 11px; border: 2px solid var(--line); display: grid; gap: 5px; font-weight: 500; line-height: 1.25; } #tipName { font-size: 19px; color: var(--sign); } #tipName:empty, #tipFacts:empty, #tipWarn:empty { display: none; }
+#tipFacts { display: flex; flex-wrap: wrap; gap: 5px; } #tipFacts span { background: #2a303d; border-radius: 4px; padding: 2px 7px; font-size: 13px; font-weight: 700; } #tipWarn { color: #ff9a8c; font-weight: 700; } .touch #tip.card { padding: 6px 10px; gap: 3px; } .touch #tipName { font-size: 15px; } .touch #tipFacts span { font-size: 11px; padding: 1px 5px; }
 .building #guns u { display: none; } .building #tip { bottom: 184px; }
 #tip { left: 50%; bottom: 98px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 7px 14px; font-weight: 700; text-align: center; max-width: 80vw; }
 #vote { left: 50%; top: 180px; transform: translateX(-50%); background: var(--panel); border-radius: 12px; padding: 12px; width: min(560px, 94vw); display: grid; gap: 8px; }
@@ -138,6 +148,12 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 #shout { left: 12px; bottom: 154px; display: grid; gap: 4px; background: var(--panel); border-radius: 8px; padding: 8px; } #shout button { text-align: left; padding: 9px 12px; font-size: 15px; }
 #banner { left: 50%; top: 27%; transform: translateX(-50%); text-align: center; width: 92vw; animation: pop .3s; } #banner b { display: block; font: 400 clamp(40px, 7vw, 84px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-shadow: 0 3px 0 #1c1708, 0 0 24px rgba(0,0,0,.7); } #banner span { font-size: 20px; font-weight: 700; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
 #banner.bad b { color: #ff6a58; }
+/* Robots inside the bunker. Only opacity moves, slowly, so nothing strobes. */
+#raid { background: #a3231a; color: #fff; border-radius: 6px; padding: 6px 8px 7px; display: grid; gap: 1px; font-size: 15px; font-weight: 700; line-height: 1.2; animation: pop .3s; } #raid b { font: 400 22px/1.1 "Saira Stencil One", Impact, sans-serif; } #raidGo { color: #ffe08a; }
+#raidGlow { inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 12px rgba(229,72,58,.85); animation: raid 1.6s ease-in-out infinite alternate; }
+@keyframes raid { from { opacity: .35; } }
+.raided #sub { display: none; } .raided #boss { top: 172px; }
+.touch #raid { font-size: 12px; padding: 4px 5px 5px; } .touch #raid b { font-size: 16px; } .touch #raidGlow { box-shadow: inset 0 0 50px 6px rgba(229,72,58,.85); }
 @keyframes pop { from { opacity: 0; scale: 1.25; } }
 .stick { position: absolute; bottom: 26px; width: 120px; height: 120px; border-radius: 50%; background: rgba(243,231,201,.12); border: 2px solid rgba(243,231,201,.3); } .stick i { position: absolute; left: 35px; top: 35px; width: 46px; height: 46px; border-radius: 50%; background: rgba(243,231,201,.55); }
 #touch { inset: 0; } #moveStick { left: 24px; } #aimStick { right: 24px; } #touch button { position: absolute; width: 74px; height: 74px; border-radius: 50%; padding: 0; font-size: 15px; } #tWork { right: 154px; bottom: 26px; background: var(--sign); color: #1c1708; touch-action: none; } #tHatch { right: 118px; bottom: 112px; background: var(--teal); color: #08201c; }
@@ -155,6 +171,16 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 #gear button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; } #gear #buildBtn.nudge { background: var(--sign); color: #1c1708; } #gear #buildBtn.nudge u { color: #1c1708; }
 #boss { left: 50%; top: 132px; transform: translateX(-50%); width: min(560px, 60vw); text-align: center; } #boss b { font: 400 24px/1.1 "Saira Stencil One", Impact, sans-serif; color: #ff8a6a; text-shadow: 0 2px 0 #1c0a08, 0 0 12px #000; }
 #boss div { height: 16px; background: #1c0d0c; border: 2px solid #1c0d0c; border-radius: 4px; overflow: hidden; margin-top: 3px; } #boss i { display: block; height: 100%; background: #d3402f; transform-origin: left; transition: transform .2s; } #boss.rage i { background: #ff7a2a; }
+#scoreBtn { grid-column: 1 / -1; } #crewScores { justify-self: start; } .touch #scoreBtn { display: none; }
+#board { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; background: rgba(20,23,31,.96); border-radius: 12px; padding: 14px 18px; display: grid; gap: 8px; pointer-events: auto; z-index: 7; }
+#boardJobs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; } #boardJobs button { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 9px 3px; font-size: 14px; border: 2px solid transparent; min-width: 0; } #boardJobs i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; } #boardJobs u { text-decoration: none; color: var(--dim); font-size: 13px; }
+#boardJobs button[aria-pressed=true] { border-color: var(--c); background: #1b202b; } #boardJobs button[aria-pressed=true]:disabled { opacity: 1; }
+@media (max-width: 700px) { #boardJobs { grid-template-columns: repeat(4, minmax(0, 1fr)); } #board .note { font-size: 14px; } }
+#board .top { display: flex; justify-content: space-between; align-items: center; } #board h2 { font: 400 28px/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); }
+#board th button { background: none; color: var(--dim); padding: 6px 0; font-size: 14px; text-align: right; } #board th button:hover, #board th[aria-sort=descending] button { color: var(--paper); } #board th[aria-sort=descending] button { text-decoration: underline 2px var(--sign); text-underline-offset: 4px; }
+#board td:first-child { white-space: nowrap; } #board td i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--c); margin-right: 7px; } #board td small { color: var(--dim); font-weight: 500; margin-left: 6px; } #board tr.me td { color: var(--paper); background: rgba(79,183,168,.22); } #board tr td.best { color: var(--sign); font-weight: 700; }
+@media (max-width: 600px) { #board { padding: 10px; } #board th button { font-size: 11px; } #board td { font-size: 14px; } #board th, #board td { padding: 3px; } #board td b { display: inline-block; max-width: 76px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } }
+@media (orientation: portrait) { .touch.raided #self { top: 232px; } .touch.raided #jobs { top: 342px; } }
 #craft { left: 50%; bottom: 98px; transform: translateX(-50%); width: min(610px, calc(100vw - 24px)); background: var(--panel); border-radius: 12px; padding: 14px; display: grid; gap: 8px; pointer-events: auto; max-height: 70vh; overflow: auto; z-index: 3; }
 #craft .top { display: flex; justify-content: space-between; align-items: center; } #craft h2 { font-size: 20px; color: var(--paper); } #craftNote, #rackNote { color: var(--dim); font-size: 15px; }
 #craft :is(#craftList, #rackList) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } #craft :is(#craftList, #rackList) button { display: grid; gap: 3px; justify-items: center; align-content: start; text-align: center; padding: 8px 6px; border: 2px solid transparent; font-size: 15px; } #craft :is(#craftList, #rackList) canvas { width: 54px; height: 54px; } #craft :is(#craftList, #rackList) em { font-style: normal; color: var(--sign); font-size: 14px; } #craft :is(#craftList, #rackList) span { font-weight: 500; font-size: 13px; line-height: 1.15; color: var(--dim); } #craft :is(#craftList, #rackList) button[aria-pressed=true] { border-color: var(--sign); }
@@ -173,6 +199,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   #home { grid-template: "t" auto "p" auto "s" minmax(140px, 1fr) "f" auto / minmax(0, 1fr); gap: 10px; max-width: 600px; } #home h1 { margin-bottom: 0; font-size: min(72px, 12vw); } #home h1 br { display: none; }
   #join { max-width: none; margin-top: 0; } #join > .link { justify-self: center; } #invited { text-align: center; }
 }
+@media (max-width: 760px) and (max-height: 620px) and (orientation: portrait) { #home { grid-template-rows: auto auto minmax(100px, 1fr) auto; } }
 /* The card scrolls by itself, so the crew above it and the way in stay on screen. */
 @media (max-width: 1000px), (max-height: 760px) {
   #lobby { grid-template-rows: auto minmax(0, 1fr); } #lobby .card { align-self: start; margin-top: 52px; max-height: calc(100% - 52px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
@@ -186,6 +213,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .tiles button { padding: 7px 2px; font-size: 13px; } .tiles button b { gap: 4px; } .tiles button b::before { width: 8px; height: 8px; } .tiles canvas { display: none; } .tiles u { top: 2px; right: 2px; min-width: 15px; padding: 0 3px; font-size: 11px; line-height: 14px; } #lookRows { gap: 4px; } .stepper button { padding: 1px 0 4px; } .swatches button { height: 26px; }
   #home { grid-template: "t s" auto "p s" auto "f s" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; max-width: 900px; } #home h1 { font-size: 54px; margin-bottom: 8px; } #home h1 br { display: inline; }
   #join { gap: 8px; margin-top: 12px; } #join > button:not(.link), #joinCode { font-size: 20px; padding: 13px; } #join > .link { justify-self: start; padding: 2px 0; } #invited { font-size: 17px; text-align: left; }
+  .mutes button { min-height: 36px; padding: 8px 14px; }
   #codeRow { grid-template-columns: 1fr auto; } #codeRow label { grid-column: 1 / -1; } #code { font-size: 30px; }
 }
 /* Phones: the map and sticks need the room, so panels shrink to the edges. */
@@ -197,7 +225,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .touch #chat.open { left: 170px; right: 120px; top: 8px; bottom: auto; width: auto; } .touch #chat.open #chatForm { order: -1; }
 .touch #jobs { top: 152px; width: 150px; } .touch #jobs h2 { font-size: 12px; } .touch #jobs ul { margin-top: 1px; gap: 2px; } .touch #jobs ul + h2 { margin-top: 3px; } .touch #jobs li { font-size: 12px; padding: 4px 6px; }
 .touch #build { width: auto; left: 160px; right: 130px; bottom: 6px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; pointer-events: auto; touch-action: pan-x; } .touch #build button { flex: none; width: 56px; font-size: 11px; touch-action: pan-x; } .touch #build button canvas { width: 28px; height: 28px; }
-.touch #tip { bottom: 92px; font-size: 13px; } .touch #corner { width: 104px; } .touch #map { width: 104px; height: 104px; } .touch .tools button { padding: 7px 2px; font-size: 11px; } .touch #invite2 { font-size: 11px; padding: 2px 4px; } .touch #where { font-size: 11px; }
+.touch #tip { bottom: 92px; font-size: 13px; } .touch #corner { width: 104px; } .touch #map { width: 104px; height: 104px; } .touch .tools { position: absolute; top: 0; right: 108px; width: 56px; grid-template-columns: 1fr; } .touch .tools button { padding: 7px 2px; font-size: 11px; } .touch #invite2 { font-size: 11px; padding: 2px 4px; } .touch #where { font-size: 11px; }
 .touch #larder { display: none; } /* no room, and the job list says how much meat is waiting */
 .touch #stock div { padding: 3px 8px 3px 3px; grid-template-columns: 22px auto; } .touch #stock canvas { width: 22px; height: 22px; } .touch #stock b { font-size: 15px; } .touch #stock span { font-size: 11px; }
 .touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #ready { padding: 9px 10px; font-size: 17px; } .touch #vote { top: 128px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
@@ -214,4 +242,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 194px; } .touch #jobs { top: 304px; } .touch #boss { top: 186px; left: auto; right: 8px; transform: none; width: calc(100vw - 180px); } .touch #craft :is(#craftList, #rackList) { grid-template-columns: repeat(2, 1fr); }
   .touch #tJump { bottom: 236px; right: 24px; } .touch #tWork { right: 98px; } .touch #tNade { bottom: 318px; right: 28px; } .touch #tHatch { bottom: 318px; right: 96px; } .touch :is(#tTurn, #tLoad) { bottom: 244px; right: 182px; } .touch #vote { top: 188px; }
 }
-@media (prefers-reduced-motion: reduce) { #banner { animation: none; } }
+/* The narrowest phones: the corner buttons drop below the supplies. */
+@media (max-width: 389px) and (orientation: portrait) { .touch .tools { top: 28px; right: 106px; width: 46px; } .touch .tools button { padding: 7px 0; font-size: 10px; } }
+@media (prefers-reduced-motion: reduce) { #banner, #raid, #raidGlow { animation: none; } }
+@media (orientation: landscape) { .touch.raided #boss { top: 156px; } .touch.raided #banner { top: 52%; } }
