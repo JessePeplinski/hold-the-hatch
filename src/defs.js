@@ -86,7 +86,7 @@ export const TERR = {
   4: { name: "rich seam", time: 2.8, scrap: 12 },
   5: { name: "old-world cache", time: 2.5, scrap: 35, food: 8, ammo: 30 },
   6: { name: "dead tree", time: 1.4, scrap: 3 },
-  7: { name: "boulder" },
+  7: { name: "rock", time: 2, scrap: 5 },
   8: { name: "wreck", time: 2.6, scrap: 14 },
   9: { name: "supply drop", time: 1.2, scrap: 60, food: 10, ammo: 40 },
 };

@@ -334,7 +334,7 @@ function drawBar(l) {
     const b = el("button", { type: "button" }, el("u", { textContent: k === "x" ? "X" : i < 10 ? (i + 1) % 10 : "" }), cv, el("span", { textContent: d?.name || "Dismantle" }), el("em", { textContent: d ? d.cost : "" }));
     b.dataset.k = k;
     b.onclick = () => { pick(building === k ? null : k); play("ui"); };
-    b.onmouseenter = () => { if (!isTouch) tip(d ? d.tip : "Take a structure down for half its scrap back."); };
+    b.onmouseenter = () => { if (!isTouch) tip(d ? d.tip : "Take a structure down for half its scrap back, or hold on a rock to break it up."); };
     b.onmouseleave = () => tip(null);
     return b;
   }));
@@ -349,7 +349,7 @@ function toggleBuild(on = !buildOpen) {
   show("build", on && !!me()); $("hud").classList.toggle("building", on);
   $("buildBtn").setAttribute("aria-expanded", on); $("buildBtn").setAttribute("aria-pressed", on);
 }
-function pick(k) { if (k !== building) turned = null; building = k; if (k && !buildOpen) toggleBuild(true); markBar(); show("tTurn", isTouch && !!k && k !== "x"); tip(k ? (k === "x" ? "Click a structure to take it down." : BUILD[k].tip + (BUILD[k].power && V.demand + BUILD[k].power > V.supply ? " Build a generator underground first, or it stays off." : "") + (isTouch ? " Tap the map to place it." : " R turns it.")) : null); }
+function pick(k) { if (k !== building) turned = null; building = k; if (k && !buildOpen) toggleBuild(true); markBar(); show("tTurn", isTouch && !!k && k !== "x"); tip(k ? (k === "x" ? "Click a structure to take it down, or hold on a rock to break it up." : BUILD[k].tip + (BUILD[k].power && V.demand + BUILD[k].power > V.supply ? " Build a generator underground first, or it stays off." : "") + (isTouch ? " Tap the map to place it." : " R turns it.")) : null); }
 let tipHold = 0;
 function tip(s) { if (performance.now() < tipHold) return; show("tip", !!s); if (s) setText($("tip"), s); }
 function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; tip(building ? (BUILD[building]?.tip ?? null) : null); }, 1450); }
@@ -779,6 +779,8 @@ function control(dt, now) {
     const o = job.g || job.q || job.a || job.s || { x: ((job.i % W) + 0.5) * T, y: (Math.floor(job.i / W) + 0.5) * T };
     if (!close && Math.hypot(ax - o.x, ay - o.y) < T * (job.s?.k === "main" ? 1.8 : 1.1)) work = true;
   }
+  // The dismantle tool breaks up rocks, trees and wrecks too, for as long as you hold it on them.
+  if (building === "x" && mouse.left && job?.i !== undefined && job.i === Math.floor(ay / T) * W + Math.floor(ax / T)) work = true;
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
   const club = dry(m), gun = club ? "fists" : m.gun, w = WEAPONS[gun];
   if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * 1000 && V.phase !== "over") {
@@ -818,7 +820,7 @@ function hint(m, job, work) {
   if (job && !(job.up && V.phase === "wave" && Math.hypot(m.inp.ax - job.s.x, m.inp.ay - job.s.y) > T)) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const buried = job.i !== undefined && V.strays.some((o) => o.l === m.l && o.i === job.i);
-    const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
+    const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : V.terr[m.l][job.i] === 7 ? "break up the rock" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
       : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.k === "press" ? "speed up the ammo press" : s.grow >= 1 ? "harvest" : "tend the plants";
     const x = job.g ? job.g.x : job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.g ? job.g.y : job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.

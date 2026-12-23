@@ -61,6 +61,17 @@ test("digging pays scrap and diggers are faster", () => {
   assert.ok(time("digger") * 2 < time("medic"));
 });
 
+test("rocks break up for scrap, and every gain says how much scrap it was", () => {
+  const [g, p] = solo(), i = (MID - 9) * W + MID, said = () => g.fx.filter((f) => f[0] === "+").map((f) => f[4]);
+  put(g, p, 0, MID, MID - 8); g.terr[0].fill(0); g.terr[0][i] = 7;
+  g.command(p, ["i", p.x, p.y, mid(MID), mid(MID - 9), 2]); run(g, 3);
+  assert.equal(g.terr[0][i], 0); assert.equal(g.scrap, 505); assert.deepEqual(said(), ["+5 scrap"]);
+  g.command(p, ["i", p.x, p.y, 0, 0, 0]); g.fx = [];
+  wall(g, 0, MID, MID - 9); g.command(p, ["x", MID, MID - 9]);
+  const back = Math.floor(BUILD.wall.cost / 2); assert.equal(g.scrap, 505 + back); assert.deepEqual(said(), [`+${back} scrap`]);
+  g.fx = []; g.hurtRobot(g.spawnRobot("brute", 0, p.x, p.y), 1e6, p); assert.deepEqual(said(), [`+${BOTS.brute.scrap} scrap`]);
+});
+
 test("pressing F while reaching the hatch works, but not from further away", () => {
   const edge = T * 2.9, at = (d) => { const [g, p] = solo(); p.l = 0; p.x = p.inp.x = mid(MID) + d; p.y = p.inp.y = mid(MID); return [g, p]; };
   let [g, p] = at(edge + 12); // the server is a few steps behind the browser, which is already in range

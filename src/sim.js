@@ -428,12 +428,16 @@ export class World {
     if (gun) { this.putDown(p, this.arm(p, k)); this.news.push(`${p.name} built a ${gun.name.toLowerCase()}`); } else p[k]++;
     this.fx.push(["done", p.l, r1(p.x), r1(p.y)]);
   }
+  // Adds scrap and says so where it came from.
+  gain(n, l, x, y) {
+    this.scrap += n;
+    if (n > 0) this.fx.push(["+", l, r1(x), r1(y), `+${n} scrap`, "scrap"]);
+  }
   dismantle(p, cx, cy) {
     if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= W || cy >= W) return;
     const s = this.structs.get(this.over[p.l][cy * W + cx]) || this.structs.get(this.grid[p.l][cy * W + cx]);
     if (!s || !BUILD[s.k].cost || dist(p.x, p.y, s.x, s.y) > PLACE_REACH) return;
-    if (!s.ruin) this.scrap += Math.floor(BUILD[s.k].cost * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)));
-    if (s.up) this.scrap += BUILD.steel.cost;
+    this.gain((s.ruin ? 0 : Math.floor(BUILD[s.k].cost * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)))) + (s.up ? BUILD.steel.cost : 0), p.l, s.x, s.y);
     this.fx.push(["put", p.l, s.x, s.y]);
     this.removeStruct(s);
   }
@@ -584,12 +588,11 @@ export class World {
     if (this.dug[p.l][i] >= 1) {
       this.setTerr(p.l, i, 0);
       const raw = def.scrap * this.mods.salvage, got = Math.floor(raw) + (this.rand() < raw % 1 ? 1 : 0);
-      this.scrap += got;
+      this.gain(got, p.l, p.act[0], p.act[1]);
       p.stats.dug += got;
       if (def.food) this.food += def.food;
       if (def.ammo) this.ammo += def.ammo;
       this.fx.push(["dig", p.l, p.act[0], p.act[1], code]);
-      if (got > 1) this.fx.push(["+", p.l, p.act[0], p.act[1], `+${got}`, "scrap"]);
       if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food, +${def.ammo} ammo`);
       if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food, +${def.ammo} ammo`);
       this.find(p, code, i);
@@ -964,7 +967,7 @@ export class World {
     if (e.k === "splitter") for (let j = 0; j < 3; j++) this.spawnRobot("mini", e.l, e.x + this.rand() * 16 - 8, e.y + this.rand() * 16 - 8);
     this.kills++;
     if (p) p.stats.kills++;
-    if (BOTS[e.k].scrap > 1 || this.rand() < 0.35) this.scrap += Math.round(BOTS[e.k].scrap * this.mods.salvage);
+    if (BOTS[e.k].scrap > 1 || this.rand() < 0.35) this.gain(Math.round(BOTS[e.k].scrap * this.mods.salvage), e.l, e.x, e.y);
     this.fx.push(["die", e.l, r1(e.x), r1(e.y), BOT_KINDS.indexOf(e.k)]);
     if (BOTS[e.k].boss) this.loot(e);
   }

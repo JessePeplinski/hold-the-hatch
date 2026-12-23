@@ -380,7 +380,7 @@ export class Renderer {
     else if (k === "tink") this.spray(l, x, y, 6, "#dff2ff", 150, 0.2, 3.4, 16, 80);
     else if (k === "ow") this.spray(l, x, y, 6, "#ff4030", 90, 0.35, 5, 12);
     else if (k === "mend") this.lines.push({ l, a: [x, 18, y], b: [f[4], 12, f[5]], t: 0.3, life: 0.3, c: "#8dffb0", w: 2.6 });
-    else if (k === "dig") { this.scrap(l, x, y, 5, l ? ["#8a6446", "#5f4430"] : ["#7b5330", "#847e74"], 80, 5, 16); this.puff(l, x, y, 3, l ? "#7d5f45" : "#a89778", 20, 0.7, 16, 8); }
+    else if (k === "dig") { this.scrap(l, x, y, 5, l ? ["#8a6446", "#5f4430"] : f[4] === 7 ? ["#847e74", "#6e685f"] : ["#7b5330", "#847e74"], 80, 5, 16); this.puff(l, x, y, 3, l ? "#7d5f45" : "#a89778", 20, 0.7, 16, 8); }
     else if (k === "put") this.puff(l, x, y, 5, "#c9b790", 30, 0.5, 11, 2, 8);
     else if (k === "done") { this.ringAt(l, x, y, 30, "#f7c12d", 0.35); this.spray(l, x, y, 14, "#ffd24a", 90, 0.5, 4, 16, 110); }
     else if (k === "cook") { this.puff(l, x, y, 7, "#efe6da", 14, 1.1, 13, 20, 40); this.spray(l, x, y, 8, "#ff9a3a", 50, 0.6, 3.5, 12, 90); }
