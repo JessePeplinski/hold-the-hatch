@@ -45,7 +45,7 @@ export class View {
     }
     if (hp < s.hp) s.flash = performance.now();
     s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2; s.up = flags & 8; s.off = flags & 16; s.hot = flags & 32;
-    if (s.k !== KINDS[k]) { s.k = KINDS[k]; s.doneAt = 0; } // a barricade became steel
+    if (s.k !== KINDS[k]) { s.k = KINDS[k]; s.doneAt = 0; } // upgraded to its next tier
     if (s.rot !== rot) { s.rot = rot; s.aim = (rot * Math.PI) / 2; }
   }
   drop(id) {
@@ -121,4 +121,5 @@ export class View {
 }
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
+View.prototype.tierSpot = World.prototype.tierSpot;
 for (const k of ["rackUp", "nearRack", "canLoot", "canSwap", "handsFull", "quick"]) View.prototype[k] = World.prototype[k];

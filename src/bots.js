@@ -23,7 +23,17 @@ for (const [x, y] of [[-1, 4], [1, 4], [3, -4], [-3, -4]]) PLAN.push(["garden", 
 for (const [x, y] of [[3, -6], [-3, 6], [6, 3], [-6, -3]]) PLAN.push(["tesla", 0, MID + x, MID + y, "sparky"]);
 // Guns on the tower roofs, then on the walls.
 for (const [x, y] of [[-4, -4], [4, 4], [4, -4], [-4, 4], [2, -7], [-2, 7], [7, 2], [-7, -2]]) PLAN.push(["turret", 0, MID + x, MID + y, "sparky", true]);
+// Then better versions of what is already standing, cheapest first.
+const guns = PLAN.filter((q) => q[0] === "turret"), coils = PLAN.filter((q) => q[0] === "tesla");
+for (const [, l, x, y, who] of guns) PLAN.push(["turret2", l, x, y, who]);
+for (const [, l, x, y, who] of coils) PLAN.push(["tesla2", l, x, y, who]);
 ring(7, "steel");
+const posts = PLAN.filter((q) => q[0] === "tower");
+for (const [, l, x, y, who] of posts) PLAN.push(["tower2", l, x, y, who]);
+for (const [, l, x, y, who] of guns) PLAN.push(["turret3", l, x, y, who]);
+for (const [, l, x, y, who] of coils) PLAN.push(["tesla3", l, x, y, who]);
+for (const [, l, x, y, who] of posts) PLAN.push(["tower3", l, x, y, who]);
+ring(7, "blast");
 
 function route(g, p, tx, ty, dig) {
   // Breadth-first from the player's tile. Diggers may path through dirt; others stay on open floor.
@@ -108,15 +118,15 @@ export function think(g, p, dt) {
     b.pressing = g.scrap >= AMMO.scrap && g.ammo < g.crew * (b.pressing ? 35 : 18);
     if (b.pressing) for (const s of g.structs.values()) if (s.k === "press" && s.done >= 1) return workOn(g, p, 1, s.x, s.y, dt);
   }
-  const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
+  const tower = g.towerOf(p), foe = g.nearestRobot(p.l, p.x, p.y, (tower ? 14 : 8) * T);
   if (g.phase === "wave" && p.rest <= 0 && g.rand() < dt * 0.7) useSkill(g, p, foe);
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
-    inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T * (g.towerOf(p) ? 1.6 : 1) + foe.r;
+    inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T * (tower ? BUILD[tower.k].post.reach : 1) + foe.r;
     if (p.gun === "fists") { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
     if (p.nade > 0 && g.rand() < dt * 0.5) { let n = 0; for (const e of g.robots.values()) if (e.l === p.l && dist(e.x, e.y, foe.x, foe.y) < 70) n++; if (n > 4) g.toss(p); }
     if (g.t > p.jumped + 1 && g.rand() < dt * 2) for (const q of g.bullets) if (q.l === p.l && dist(q.x, q.y, p.x, p.y) < 45) { g.jump(p); break; }
-    if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !g.towerOf(p)) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
+    if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !tower) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
     if (p.role !== "builder" || g.main.hp > g.main.max * 0.5) return;
     inp.fire = false;
   }
@@ -229,12 +239,12 @@ function choose(g, p) {
   for (const s of all) planned += BUILD[s.k]?.power || 0;
   if (r !== "digger") for (const [k, l, cx, cy, who, up] of PLAN) {
     if (!(who === "cook" && cook) && !(who === "press" && press) && who !== r && !(who === "builder" && (r === "gunner" || r === "medic" || r === "armorer") && !fight)) continue;
-    const s = g.structs.get(g.grid[l][cy * W + cx]);
-    if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : k === "steel" ? s?.k !== "wall" || s.done < 1 || s.up : s) continue;
-    if (BUILD[k].power && planned + BUILD[k].power > g.supply) continue;
-    if (spare < BUILD[k].cost + (k === "steel" ? 120 : 0)) break;
+    const s = g.structs.get(g.grid[l][cy * W + cx]), tier = BUILD[k].from, spot = tier && g.tierSpot(k, l, cy * W + cx);
+    if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : tier ? !spot || spot.up : s) continue;
+    if (!tier && BUILD[k].power && planned + BUILD[k].power > g.supply) continue;
+    if (spare < BUILD[k].cost + (tier ? 120 : 0)) break;
     if (g.terr[l][cy * W + cx]) return digJob(g, p, l, cy * W + cx);
-    return { ok: () => up || !g.grid[l][cy * W + cx] || k === "steel", run: (dt) => {
+    return { ok: () => up || tier || !g.grid[l][cy * W + cx], run: (dt) => {
       if (p.l === l && dist(p.x, p.y, mid(cx), mid(cy)) < T * 2.2) { g.place(p, k, cx, cy, k === "gate" ? (Math.abs(cx - MID) > Math.abs(cy - MID) ? 1 : 0) : outward(cx - MID, cy - MID)); p.brain.job = null; }
       else go(g, p, l, mid(cx), mid(cy), dt);
     } };
@@ -255,7 +265,7 @@ function choose(g, p) {
   }
   // Nothing to build: man a tower, or hold the side the robots are coming from.
   const taken = new Set([...g.players.values()].filter((q) => q !== p).map((q) => at(q.x, q.y)));
-  const tower = near(all.filter((s) => s.k === "tower" && s.done >= 1 && !taken.has(s.cy * W + s.cx)));
+  const tower = near(all.filter((s) => BUILD[s.k].post && s.done >= 1 && !taken.has(s.cy * W + s.cx)));
   if (tower && !low) return { ok: () => tower.done >= 1, run: (dt) => go(g, p, 0, tower.x, tower.y, dt) };
   const a = [-1.57, 0, 1.57, 3.14][g.dirs[p.id.length % Math.max(1, g.dirs.length)] || 0] + (g.rand() - 0.5) * 1.6;
   const x = C + Math.cos(a) * T * 3.5, y = C + Math.sin(a) * T * 3.5;

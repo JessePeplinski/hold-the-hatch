@@ -102,12 +102,22 @@ export function lookFor(name) {
 // on: 0 surface, 1 underground, 2 either, 3 occupies both layers at once
 export const BUILD = {
   main: { name: "The Hatch", hp: 2400, solid: 2, on: 3 },
-  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Blocks robots and is cheap, but breaks fast. Drag to place a line. Hold E at a finished one to upgrade it to steel." },
+  wall: { name: "Barricade", cost: 6, hp: 150, time: 1.1, solid: 2, on: 2, tip: "Blocks robots, but breaks fast. Drag to place a line. Hold E at a finished one to upgrade it." },
   steel: { name: "Steel wall", cost: 18, hp: 460, time: 2.4, solid: 2, on: 2, from: "wall", tip: "Three times tougher. Upgraded from a finished barricade." },
+  blast: { name: "Blast wall", cost: 45, hp: 1100, time: 4.5, solid: 2, on: 2, from: "steel", tip: "The toughest wall there is. Upgraded from a finished steel wall." },
   gate: { name: "Gate", cost: 14, hp: 260, time: 2, solid: 1, on: 0, tip: "A door in your wall. The crew walks through, robots can't." },
-  tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, tip: "Climb in to shoot much further and hit harder." },
-  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots robots by itself, furthest the way it faces. You can put it on top of a wall or tower for more range." },
-  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps whole groups of robots by itself. You can put it on top of a wall or tower." },
+  // post: what standing in it multiplies, your reach, the damage you do and the damage you take.
+  tower: { name: "Guard tower", cost: 30, hp: 320, time: 4, solid: 1, on: 0, post: { reach: 1.6, dmg: 1.6, hurt: 0.5 }, tip: "Climb in to shoot much further and hit harder. Hold E at a finished one to upgrade it." },
+  tower2: { name: "Steel tower", cost: 50, hp: 560, time: 5, solid: 1, on: 0, from: "tower", post: { reach: 1.7, dmg: 1.8, hurt: 0.4 }, tip: "Tougher, with better cover. Upgraded from a finished guard tower." },
+  tower3: { name: "Fortress tower", cost: 90, hp: 950, time: 7, solid: 1, on: 0, from: "tower2", post: { reach: 1.8, dmg: 2, hurt: 0.3 }, tip: "The best cover and the best view there is. Upgraded from a finished steel tower." },
+  // gun: damage a shot, seconds between shots, and reach in tiles out the front and everywhere else.
+  turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, gun: { dmg: 7, every: 0.5, far: 8.5, near: 5.5 }, tip: "Shoots robots by itself, furthest the way it faces, and further on a wall or tower. Hold E at a finished one to upgrade it." },
+  turret2: { name: "Twin turret", cost: 70, hp: 240, time: 6, solid: 2, on: 2, power: 2, from: "turret", gun: { dmg: 8, every: 0.38, far: 9, near: 6 }, tip: "Two barrels, more damage and more reach. Upgraded from a finished turret." },
+  turret3: { name: "Heavy turret", cost: 120, hp: 340, time: 8, solid: 2, on: 2, power: 2, from: "turret2", gun: { dmg: 11, every: 0.36, far: 10, near: 7 }, tip: "The best turret there is. Upgraded from a finished twin turret." },
+  // zap: damage to each robot, seconds between zaps, robots hit, and reach in tiles to the first one and from each to the next.
+  tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, zap: { dmg: 23, every: 1.4, hits: 4, reach: 5.2, jump: 2.8 }, tip: "Zaps a few robots at once by itself, and reaches further on a wall or tower. Hold E at a finished one to upgrade it." },
+  tesla2: { name: "Chain coil", cost: 100, hp: 280, time: 9, solid: 2, on: 0, power: 4, from: "tesla", zap: { dmg: 27, every: 1.3, hits: 5, reach: 5.6, jump: 2.9 }, tip: "Hits harder and jumps to one more robot. Upgraded from a finished tesla coil." },
+  tesla3: { name: "Thunder coil", cost: 140, hp: 380, time: 11, solid: 2, on: 0, power: 4, from: "tesla2", zap: { dmg: 32, every: 1.2, hits: 6, reach: 6, jump: 3 }, tip: "Jumps through a whole crowd. Upgraded from a finished chain coil." },
   mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "Blows up once when a robot steps on it." },
   garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. The crew eats when each wave starts. Save up extra and everyone gets +25 health for the wave. Run short and everyone is slower and stops healing by themselves. Hold E at it to speed it up and pick it." },
   gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Powers turrets, tesla coils, med bays and workshops. If it sparks, hold E at it to fix it." },
@@ -120,6 +130,11 @@ export const BUILD = {
   breach: { name: "Breach", hp: 100, solid: 0, on: 3 },
 };
 export const KINDS = Object.keys(BUILD);
+// Tiers: a build with a "from" is an upgrade of that one, and only costs the difference.
+export const NEXT = Object.fromEntries(KINDS.filter((k) => BUILD[k].from).map((k) => [BUILD[k].from, k]));
+export const rootOf = (k) => (BUILD[k]?.from ? rootOf(BUILD[k].from) : k); // what it started as: "turret3" is a "turret"
+export const worth = (k) => BUILD[k].cost + (BUILD[k].from ? worth(BUILD[k].from) : 0); // all the scrap that went into it
+export const isWall = (k) => rootOf(k) === "wall" || k === "gate";
 
 // Terrain codes. 0 is open floor on either layer.
 export const TERR = {

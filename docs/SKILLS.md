@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | Every session | `opengame-router` | Read the README first |
 | Rules, waves, goals | `opengame-depth` | `npm test`, then `npm run balance` before and after |
+| Wall, tower, turret and coil tiers | `opengame-depth`, `opengame-game-feel` | The tier tests in `test/game.test.js`, `npm run balance`, `node test/tiers.mjs` |
 | Job abilities | `opengame-depth`, `opengame-game-feel` | The ability tests in `test/game.test.js`, `npm run balance`, `node test/skills.mjs` |
 | Maps | `opengame-maps` | The map tests in `test/game.test.js`, then screenshots from `node test/win.mjs` |
 | Robots and bosses | `opengame-enemies` | `npm test`, `node test/titan.mjs`, `node test/raid.mjs` |

@@ -6,12 +6,13 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, BOTS, BOT_KINDS, TITAN, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, NEXT, rootOf, isWall, BOTS, BOT_KINDS, TITAN, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
-const TOP = { wall: 22, steel: 26, tower: 46 }; // how high you stand on each thing
+const GUN = { turret: "gun", turret2: "gun2", turret3: "gun3" }; // the part of each turret that turns
+const TOP = { wall: 22, steel: 26, blast: 31, tower: 46, tower2: 46, tower3: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
 const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 // Where each gun sits against the body, and the spots on it that the right and left hands hold.
@@ -395,7 +396,7 @@ export class Renderer {
     else if (k === "bul") this.flying.push({ k: "bullet", id: f[7], l, x, y, vx: f[4], vy: f[5], t: 0, life: f[6] + 0.1 });
     else if (k === "bx") { this.flying = this.flying.filter((o) => o.id !== f[4]); this.spray(l, x, y, 5, "#ff6a8a", 80, 0.25, 4, 14, 30); }
     else if (k === "t") {
-      const s = v.structs.get(f[6]), a = Math.atan2(f[5] - y, f[4] - x), h = 20 + (s?.mnt ? (TOP[v.structs.get(v.grid[l][s.cy * W + s.cx])?.k] || 22) + (v.structs.get(v.grid[l][s.cy * W + s.cx])?.k === "tower" ? 28 : 0) : 0);
+      const s = v.structs.get(f[6]), a = Math.atan2(f[5] - y, f[4] - x), h = 20 + (s?.mnt ? (TOP[v.structs.get(v.grid[l][s.cy * W + s.cx])?.k] || 22) + (rootOf(v.structs.get(v.grid[l][s.cy * W + s.cx])?.k) === "tower" ? 28 : 0) : 0);
       if (s) { s.aim = a; s.kick = now; }
       this.lines.push({ l, a: [x + Math.cos(a) * 27, h, y + Math.sin(a) * 27], b: [f[4], 11, f[5]], t: 0.07, life: 0.07, fast: true, c: "#8fe8ff", w: 1.5 });
       this.lines.push({ l, flash: true, x: x + Math.cos(a) * 26, y: y + Math.sin(a) * 26, r: 90, t: 0.06, life: 0.06, c: "#8fe8ff" });
@@ -592,14 +593,14 @@ export class Renderer {
     const now = this.now || 0;
     if (k === "main") { this.put("bunker", m); this.put("wheel", M(m, 0, 44, 0)); return; }
     this.put(k, m);
-    if (k === "turret") this.put("gun", M(m, 0, 19, 0, s?.aimed || 0));
+    if (BUILD[k]?.gun) this.put(GUN[k], M(m, 0, 19, 0, s?.aimed || 0));
     else if (k === "garden") for (const [a, b] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) { const q = s?.grow ?? 1, sway = s ? Math.sin(now / 600 + s.id + a) * 0.07 : 0, p = M(m, a, 5, b, a + b, 0, sway, 0.25 + 0.75 * q); this.put("plant", p); if (q > 0.7) this.put("tomato", p, q >= 1 ? WHITE : "#d9d24a"); }
     else if (k === "gen") this.put("fan", M(m, -4, 21.4, 0, s && !s.spark ? now / 70 : 0));
   }
   struct(s, v, L, dt) {
     const { x, y } = s, now = this.now, rot = (-(s.rot || 0) * Math.PI) / 2, under = s.mnt && v.structs.get(v.grid[s.l][s.cy * W + s.cx]);
-    const base = under ? (under.k === "tower" ? 74 : TOP[under.k] || 0) : 0;
-    s.top = base + ({ main: 58, tower: 62, tesla: 42, gate: 34, mine: 10, garden: 22, rack: 48 }[s.k] || 32);
+    const base = under ? (BUILD[under.k].post ? 74 : TOP[under.k] || 0) : 0;
+    s.top = base + ({ main: 58, tower: 62, tesla: 42, gate: 34, mine: 10, garden: 22, rack: 48 }[rootOf(s.k)] || 32);
     if (s.done < 1 && s.k !== "breach") {
       const m = M(null, x, base, y, rot);
       if (s.ruin) { if (!s.mnt) this.put("rubble", M(null, x, 0, y, s.id)); this.put("frame", m, WHITE, "#ff4a36", 0.8); if (Math.random() < dt * 2) this.puff(s.l === 2 ? L : s.l, x, y, 1, "#3f3833", 5, 1.4, 12, 8, 26); }
@@ -611,7 +612,8 @@ export class Renderer {
     const hurt = now - s.flash < 90, frac = s.hp / s.max, age = Math.min(1, (now - (s.doneAt ||= now)) / 260), pop = 1 + Math.sin(age * Math.PI) * 0.09, l = s.l === 2 ? L : s.l;
     this.hot = hurt ? 2 : 1;
     const m = M(null, x + (hurt ? rnd(1.4) : 0), base, y, rot, 0, 0, pop, s.k === "wall" && frac < 0.5 ? 0.86 : pop, pop);
-    if (under?.k === "tower") this.put("rig", M(null, x, 0, y));
+    if (under && BUILD[under.k].post) this.put("rig", M(null, x, 0, y));
+    if (s.up) { this.put("frame", m, WHITE, "#f7c12d", 0.75); if (s.grow > 0.02) this.build(NEXT[s.k], M(null, x, base, y, rot, 0, 0, 1.05, s.grow, 1.05), { aimed: -(s.look || 0) - rot }, v); } // the next tier rises through the old one
     if (s.k === "main") {
       const f = frac, blink = Math.sin(now / 200) > 0;
       if (L) {
@@ -624,19 +626,18 @@ export class Renderer {
         this.light(x, y + 60, 60, 270, f < 0.35 ? "#ff5a4a" : "#ffdc9a", f < 0.35 && !blink ? 0.4 : 1.1);
         if (f < 0.6 && Math.random() < dt * 14 * (1 - f)) this.puff(0, x + rnd(34), y + rnd(34), 1, "#39332e", 6, 1.8, 24, 32, 44); if (f < 0.3 && Math.random() < dt * 22) this.flame(0, x + rnd(34), y + rnd(34), 30, 2, 16);
       }
-    } else if (s.k === "turret") {
+    } else if (BUILD[s.k].gun) {
       if (s.hot) this.charged(l, x, y, base, now, dt);
       let d = s.aim - (s.look ??= s.aim); d = Math.atan2(Math.sin(d), Math.cos(d)); s.look += d * Math.min(1, dt * 16);
       const kick = Math.max(0, 1 - (now - (s.kick || 0)) / 90) * 4, a = s.look;
-      this.put("turret", m); this.put("gun", M(null, x - Math.cos(a) * kick, base + 19, y - Math.sin(a) * kick, -a)); if (!s.off) this.light(x, y, base + 34, 66, "#4fc4e8", 0.45);
+      this.put(s.k, m); this.put(GUN[s.k], M(null, x - Math.cos(a) * kick, base + 19, y - Math.sin(a) * kick, -a)); if (!s.off) this.light(x, y, base + 34, 66, "#4fc4e8", 0.45);
     } else if (s.k === "breach") { this.put("breach", M(null, x, 0, y, 0, 0, 0, 0.5 + 0.5 * s.done), WHITE, WHITE, 0.7 + 0.5 * Math.sin(now / 130)); this.light(x, y, 20, 100, "#ff5a4a", 1); if (Math.random() < dt * 5) this.puff(l, x, y, 1, "#5f4430", 8, 0.9, 12, 3, 20); }
     else {
       this.build(s.k, m, s, v);
-      if (s.up) { this.put("frame", m, WHITE, "#f7c12d", 0.75); if (s.grow > 0.02) this.build("steel", M(null, x, base, y, rot, 0, 0, 1.05, s.grow, 1.05), null, v); }
       if (s.off) { /* dark until it has power */ }
-      else if (s.k === "tesla") { if (s.hot) this.charged(l, x, y, base, now, dt); this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
+      else if (BUILD[s.k].zap) { if (s.hot) this.charged(l, x, y, base, now, dt); this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
       else if (s.k === "rack") this.rack(m, x, y);
-      else if (s.k === "tower") this.light(x, y, 72, 130, "#ffe2a0", 0.7);
+      else if (BUILD[s.k].post) this.light(x, y, 72, 130, "#ffe2a0", 0.7);
       else if (s.k === "gate") this.light(x, y, 32, 56, "#8dff6a", 0.4);
       else if (s.k === "garden") this.light(x, y, 40, s.grow >= 1 ? 96 : 74, s.grow >= 1 ? "#ff9ad0" : "#c46bff", 0.75);
       else if (s.k === "gen") { this.put("lamp", M(m, 9, 18, 7, 0, 0, 0, 0.9), WHITE, s.spark ? "#ff4a36" : "#8dff6a", 1.2); this.light(x, y, 38, 94, s.spark ? "#ff5a4a" : "#ffcf6b", 0.7); if (s.spark) { if (Math.random() < dt * 18) this.spray(l, x + rnd(10), y + rnd(8), 5, "#8fe8ff", 130, 0.3, 4, 20, 110); if (Math.random() < dt * 5) this.puff(l, x, y, 1, "#39332e", 5, 1, 13, 20, 30); } else if (Math.random() < dt * 4) this.puff(l, x + 10, y - 6, 1, "#7c746a", 3, 0.9, 7, 29, 22); }
@@ -798,7 +799,7 @@ export class Renderer {
 
   // ---------- on top of everything ----------
   ghost(g, v, L) {
-    const x = (g.cx + 0.5) * T, y = (g.cy + 0.5) * T, i = g.cy * W + g.cx, s = v.structs.get(v.grid[L][i]), h = g.k !== "x" && s && v.mountable(g.k, L, i) ? (s.k === "tower" ? 74 : TOP[s.k]) : 0;
+    const x = (g.cx + 0.5) * T, y = (g.cy + 0.5) * T, i = g.cy * W + g.cx, s = v.structs.get(v.grid[L][i]), h = g.k !== "x" && s && (v.mountable(g.k, L, i) || (v.over[L][i] && (BUILD[g.k].gun || BUILD[g.k].zap))) ? (BUILD[s.k].post ? 74 : TOP[s.k]) : 0;
     const m = M(null, x, h, y, (-g.rot * Math.PI) / 2), c = g.no ? "#ff4a36" : g.k === "x" ? "#ff8a78" : "#ffd24a";
     this.put("frame", m, WHITE, c, 1.2);
     if (g.k === "x") return;
@@ -862,7 +863,7 @@ export class Renderer {
       c.fillStyle = "#ffe08a"; for (let i = 0; i < 3; i++) { const a = now / 180 + i * 2.094; c.beginPath(); c.arc(x + Math.cos(a) * 11 * z, y + Math.sin(a) * 4 * z, 2.8 * z, 0, TAU); c.fill(); }
     }
     for (const e of v.robots.values()) if (e.l === L && e.hp < 100 && e.k !== "seg" && !BOTS[e.k].boss && vis(e.rx, e.ry)) { const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r * 2.6 + 8); this.bar(x, y, Math.max(20, e.r * 2) * z, e.hp / 100, "#ff7a5a", 3); }
-    if (me && !me.down && ui.ghost && ui.ghost.k === "turret") this.reachOf(ui.ghost, v, L);
+    if (me && !me.down && ui.ghost && BUILD[ui.ghost.k]?.gun) this.reachOf(ui.ghost, v, L);
     for (const p of v.players.values()) {
       if (p.l !== L || !vis(p.rx, p.ry)) continue;
       const [x, y] = this.screen(p.rx, p.ry, (p.down ? 14 : (p.lift || 0) + 42));
@@ -888,9 +889,9 @@ export class Renderer {
     if (me && !L && v.phase !== "over") this.arrows(v, now);
   }
   reachOf(g, v, L) {
-    const c = this.c, x = (g.cx + 0.5) * T, y = (g.cy + 0.5) * T, high = v.mountable("turret", L, g.cy * W + g.cx) ? 1.5 : 0, front = (g.rot * Math.PI) / 2;
+    const c = this.c, x = (g.cx + 0.5) * T, y = (g.cy + 0.5) * T, i = g.cy * W + g.cx, gun = BUILD[g.k].gun, high = v.mountable("turret", L, i) || v.over[L][i] ? 1.5 : 0, front = (g.rot * Math.PI) / 2;
     c.beginPath();
-    for (let k = 0; k <= 90; k++) { const a = (k / 90) * TAU, r = (Math.cos(a - front) > 0.62 ? 9.5 : 6.5) + high, [sx, sy] = this.screen(x + Math.cos(a) * r * T, y + Math.sin(a) * r * T); k ? c.lineTo(sx, sy) : c.moveTo(sx, sy); }
+    for (let k = 0; k <= 90; k++) { const a = (k / 90) * TAU, r = (Math.cos(a - front) > 0.62 ? gun.far : gun.near) + high, [sx, sy] = this.screen(x + Math.cos(a) * r * T, y + Math.sin(a) * r * T); k ? c.lineTo(sx, sy) : c.moveTo(sx, sy); }
     c.fillStyle = "rgba(143,232,255,.08)"; c.fill(); c.strokeStyle = "rgba(143,232,255,.65)"; c.lineWidth = 2; c.stroke();
   }
   arrows(v, now) {
@@ -908,7 +909,7 @@ export class Renderer {
     c.fillStyle = L ? "#1c1410" : "#55492f"; c.fillRect(0, 0, el.width, el.height);
     const colors = L ? { 0: "#8a6a4c", 2: "#c57f4b", 3: "#3b4252", 4: "#ffd75e", 5: "#5fe0c8" } : { 6: "#3d3026", 7: "#77726a", 8: "#a0604a", 9: "#5fe0c8", 10: "#3f8496", 11: "#b3a78f" };
     for (let i = 0; i < W * W; i++) { const k = colors[v.terr[L][i]]; if (k) { c.fillStyle = k; c.fillRect((i % W) * s, ((i / W) | 0) * s, s + 0.3, s + 0.3); } }
-    for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : q.k === "wall" || q.k === "steel" || q.k === "gate" ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
+    for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : isWall(q.k) ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }
     c.fillStyle = "#ff4a3a"; for (const e of v.robots.values()) if (e.l === L) { const b = e.big && e.k !== "seg" ? 20 : e.big ? 9 : BOTS[e.k].boss ? 9 : 3.4; c.fillRect((e.rx / T) * s - b / 2, (e.ry / T) * s - b / 2, b, b); }
     for (const p of v.players.values()) if (p.l === L) { c.fillStyle = ROLES[p.role].color; c.beginPath(); c.arc((p.rx / T) * s, (p.ry / T) * s, p === me ? 4 : 2.8, 0, TAU); c.fill(); if (p === me) { c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke(); } }

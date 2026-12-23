@@ -1,5 +1,5 @@
 import {
-  W, T, MID, SIZE, ROLES, SKILLS, SKILL, ZONES, BUFFS, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
+  W, T, MID, SIZE, ROLES, SKILLS, SKILL, ZONES, BUFFS, BUILD, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
   SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
   BUILD_TIME, REST_TIME, VOTE_TIME, WIN_WAVE, MAPS, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
@@ -282,11 +282,13 @@ export class World {
       if (this.terr[l][i]) return def.on === 3 ? (l ? "Dig out the spot below first" : "Something is in the way up top") : "Clear the spot first";
       const s = this.structs.get(this.grid[l][i]);
       if (def.from) {
-        if (s?.k !== def.from || s.done < 1) return "Only a finished barricade can become steel";
-        if (s.up) return "Already being upgraded";
+        const t = this.tierSpot(k, l, i);
+        if (!t) return `Needs a finished ${BUILD[def.from].name.toLowerCase()}`;
+        if (t.up) return "Already being upgraded";
         continue;
       }
       if (s && this.mountable(k, l, i)) continue;
+      if ([this.structs.get(this.over[l][i]), s].some((q) => q && q.done >= 1 && rootOf(q.k) === k && !NEXT[q.k] && BUILD[q.k].from)) return "Already fully upgraded";
       if (s && !s.ruin) return "Something is already there";
     }
     if (this.scrap < def.cost) return "Not enough scrap";
@@ -295,15 +297,19 @@ export class World {
   // Turrets and coils can sit on a finished wall or tower that has nothing on it yet.
   mountable(k, l, i) {
     const s = this.structs.get(this.grid[l][i]);
-    return (k === "turret" || k === "tesla") && !!s && s.done >= 1 && (s.k === "wall" || s.k === "steel" || s.k === "tower") && !this.over[l][i];
+    return (k === "turret" || k === "tesla") && !!s && s.done >= 1 && (rootOf(s.k) === "wall" || !!BUILD[s.k].post) && !this.over[l][i];
+  }
+  // The finished thing on this tile that k is the next tier of, whether it stands on the ground or on a wall.
+  tierSpot(k, l, i) {
+    return [this.over[l][i], this.grid[l][i]].map((id) => this.structs.get(id)).find((s) => s && s.k === BUILD[k].from && s.done >= 1) || null;
   }
   place(p, k, cx, cy, rot) {
     const no = this.canPlace(p, k, cx, cy);
     if (no) { this.fx.push(["no", p.id, no]); return null; }
     const def = BUILD[k], i = cy * W + cx, mnt = def.on !== 3 && this.mountable(k, p.l, i);
     if (def.from) {
-      // An upgrade never opens a gap: the barricade stands until the steel is finished. Progress lives in grow.
-      const s = this.structs.get(this.grid[p.l][i]);
+      // An upgrade never opens a gap: the old wall stands, and the old turret shoots, until it is finished. Progress lives in grow.
+      const s = this.tierSpot(k, p.l, i);
       s.up = 1; s.grow = 0;
       this.scrap -= def.cost;
       this.dirtyS.add(s);
@@ -311,7 +317,7 @@ export class World {
       return s;
     }
     if (![0, 1, 2, 3].includes(rot)) {
-      const wall = (n) => /^(wall|steel|gate)$/.test(this.structs.get(this.grid[p.l][n])?.k);
+      const wall = (n) => isWall(this.structs.get(this.grid[p.l][n])?.k);
       rot = k === "gate" && (wall(i - W) || wall(i + W)) ? 1 : 0;
     }
     for (const l of def.on === 3 ? [0, 1] : [p.l]) {
@@ -400,7 +406,7 @@ export class World {
   skill_sparky(p) {
     // The one nearest your cursor. Down below with none around, the wires carry it to one up top.
     let best = null, bd = 1e9;
-    for (const s of this.structs.values()) if ((s.k === "turret" || s.k === "tesla") && s.done >= 1 && !(s.hot > this.t)) { const d = dist(s.x, s.y, p.inp.ax, p.inp.ay) + (s.l === p.l ? 0 : 1e5); if (d < bd) (bd = d), (best = s); }
+    for (const s of this.structs.values()) if ((BUILD[s.k].gun || BUILD[s.k].zap) && s.done >= 1 && !(s.hot > this.t)) { const d = dist(s.x, s.y, p.inp.ax, p.inp.ay) + (s.l === p.l ? 0 : 1e5); if (d < bd) (bd = d), (best = s); }
     if (!best) return "Build a turret or tesla coil first";
     best.hot = this.t + SKILL.charge.time; best.cd = 0;
     this.dirtyS.add(best);
@@ -591,7 +597,7 @@ export class World {
     if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= W || cy >= W) return;
     const s = this.structs.get(this.over[p.l][cy * W + cx]) || this.structs.get(this.grid[p.l][cy * W + cx]);
     if (!s || !BUILD[s.k].cost || dist(p.x, p.y, s.x, s.y) > PLACE_REACH) return;
-    this.gain((s.ruin ? 0 : Math.floor(BUILD[s.k].cost * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)))) + (s.up ? BUILD.steel.cost : 0), p.l, s.x, s.y);
+    this.gain((s.ruin ? 0 : Math.floor(worth(s.k) * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)))) + (s.up ? BUILD[NEXT[s.k]].cost : 0), p.l, s.x, s.y);
     this.fx.push(["put", p.l, s.x, s.y]);
     this.removeStruct(s);
   }
@@ -669,7 +675,11 @@ export class World {
         else if (s.k === "stove") { if (this.meat > 0) consider({ s }, s.x, s.y, REACH, -25); }
         else if (s.k === "press") { if (this.ammo < this.ammoMax) consider({ s }, s.x, s.y, REACH, -25); }
         else if (s.k === "garden") consider({ s }, s.x, s.y, REACH, s.grow >= 1 ? -25 : 25);
-        else if (s.k === "wall" && p.fresh) consider({ s, up: true }, s.x, s.y, REACH, dist(ax, ay, s.x, s.y) < T / 2 ? 5 : 15);
+        else if (NEXT[s.k] && p.fresh) {
+          // Mid-fight you have to point at it, so nobody spends the scrap by accident.
+          const off = dist(ax, ay, s.x, s.y);
+          if (this.phase !== "wave" || off <= T) consider({ s, up: true }, s.x, s.y, REACH, off < T / 2 ? 5 : 15);
+        }
       } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
     }
     return best;
@@ -688,11 +698,11 @@ export class World {
     const w = this.findWork(p);
     if (!w) { p.act = null; p.prog = 0; return; }
     if (w.up) {
-      // Holding E on a finished barricade buys the steel. The short wait, and one wall per press, stop accidental spending.
+      // Holding E on something finished buys its next tier. The short wait, and one per press, stop accidental spending.
       p.act = [w.s.x, w.s.y]; p.prog = 0;
       if ((p.charge += dt) < 0.35) return;
       p.fresh = false;
-      this.place(p, "steel", w.s.cx, w.s.cy);
+      this.place(p, NEXT[w.s.k], w.s.cx, w.s.cy);
       return;
     }
     if (w.g) {
@@ -764,11 +774,11 @@ export class World {
       this.dirtyS.add(s);
       return;
     }
-    const electric = s.k === "gen" || s.k === "turret" || s.k === "tesla";
+    const electric = s.k === "gen" || !!def.gun || !!def.zap;
     const skill = role === "builder" ? 2 : role === "sparky" && electric ? 2.5 : (role === "farmer" && s.k === "garden") || (role === "cook" && s.k === "stove") ? 2 : 1;
     if (s.done < 1) {
       if (s.ruin) {
-        const cost = Math.ceil(def.cost * 0.5);
+        const cost = Math.ceil(worth(s.k) * 0.5);
         if (this.scrap < cost) { p.prog = 0; if (!p.bot && this.rand() < 0.05) this.fx.push(["no", p.id, `Needs ${cost} scrap to rebuild`]); return; }
         this.scrap -= cost;
         s.ruin = 0;
@@ -786,11 +796,12 @@ export class World {
       return;
     }
     if (s.up) {
-      s.grow = Math.min(1, s.grow + (v / BUILD.steel.time) * skill);
+      const k = NEXT[s.k];
+      s.grow = Math.min(1, s.grow + (v / BUILD[k].time) * skill);
       p.prog = s.grow;
       if (s.grow >= 1) {
-        s.k = "steel"; s.up = 0; s.grow = 0;
-        s.hp = s.max = Math.round(BUILD.steel.hp * this.mods.wall);
+        s.k = k; s.up = 0; s.grow = 0;
+        s.hp = s.max = Math.round(BUILD[k].hp * this.mods.wall);
         p.stats.built++;
         this.flowDirty = true;
         this.fx.push(["done", s.l, s.x, s.y]);
@@ -855,12 +866,12 @@ export class World {
   }
   towerOf(p) {
     const s = this.structs.get(this.grid[p.l][at(p.x, p.y)]);
-    return s && s.k === "tower" && s.done >= 1 ? s : null;
+    return s && BUILD[s.k].post && s.done >= 1 ? s : null;
   }
   // Everything a trigger pull can do, by weapon. Terrain stops shots underground.
   shoot(p, k = p.gun) {
-    const w = WEAPONS[k], tower = !w.melee && this.towerOf(p), kind = GUNS.indexOf(k);
-    const range = w.range * T * (tower ? 1.6 : 1), dmg = w.dmg * this.power(p) * (tower ? 1.6 : 1);
+    const w = WEAPONS[k], tower = !w.melee && this.towerOf(p), post = tower && BUILD[tower.k].post, kind = GUNS.indexOf(k);
+    const range = w.range * T * (post ? post.reach : 1), dmg = w.dmg * this.power(p) * (post ? post.dmg : 1);
     const aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     const herd = p.l === 0 ? [...this.animals.values()].filter((a) => !a.dead) : [];
     const hurt = (e, d) => (e.scared === undefined ? this.hurtRobot(e, d, p, p.x, p.y) : this.hurtAnimal(e, d, p));
@@ -936,7 +947,8 @@ export class World {
   }
   hurtPlayer(p, dmg) {
     if (p.down || p.away) return;
-    if (this.towerOf(p)) dmg *= 0.5;
+    const tower = this.towerOf(p);
+    if (tower) dmg *= BUILD[tower.k].post.hurt;
     if (p.buff.tough > this.t) dmg *= SKILL.bell.hurt;
     p.heal = Math.max(0, p.heal - dmg);
     p.hp -= dmg * this.mods.vest * (this.feast ? MEAL.hurt : 1);
@@ -1026,32 +1038,32 @@ export class World {
         s.grow += dt / AMMO.auto;
         this.pressed(s);
         if (Math.floor(s.grow * 5) !== was) this.dirtyS.add(s);
-      } else if (s.k === "turret") {
+      } else if (BUILD[s.k].gun) {
         s.cd -= dt;
         if (s.off || s.cd > 0) continue;
         // Longest reach is out the front, so which way you face it matters.
-        const high = s.mnt ? 1.5 * T : 0, front = (s.rot * Math.PI) / 2;
-        let e = this.nearestRobot(s.l, s.x, s.y, 9.5 * T + high);
-        if (e && dist(e.x, e.y, s.x, s.y) - e.r > 6.5 * T + high && Math.cos(Math.atan2(e.y - s.y, e.x - s.x) - front) < 0.62) e = this.nearestRobot(s.l, s.x, s.y, 6.5 * T + high);
+        const gun = BUILD[s.k].gun, high = s.mnt ? 1.5 * T : 0, front = (s.rot * Math.PI) / 2;
+        let e = this.nearestRobot(s.l, s.x, s.y, gun.far * T + high);
+        if (e && dist(e.x, e.y, s.x, s.y) - e.r > gun.near * T + high && Math.cos(Math.atan2(e.y - s.y, e.x - s.x) - front) < 0.62) e = this.nearestRobot(s.l, s.x, s.y, gun.near * T + high);
         if (!e || (jammed(s) && !s.hot) || (s.l === 1 && !this.clearShot(s.x, s.y, e.x, e.y))) { s.cd = 0.15; continue; }
-        s.cd = 0.34 / (s.hot ? SKILL.charge.speed : 1);
+        s.cd = gun.every / (s.hot ? SKILL.charge.speed : 1);
         this.fx.push(["t", s.l, s.x, s.y, r1(e.x), r1(e.y), s.id]);
-        this.hurtRobot(e, 9.5 * this.mods.turret, null, s.x, s.y);
-      } else if (s.k === "tesla") {
+        this.hurtRobot(e, gun.dmg * this.mods.turret, null, s.x, s.y);
+      } else if (BUILD[s.k].zap) {
         s.cd -= dt;
         if (s.off || s.cd > 0 || (jammed(s) && !s.hot)) continue;
-        const hit = new Set(), path = [s.x, s.y];
+        const zap = BUILD[s.k].zap, hit = new Set(), path = [s.x, s.y];
         let x = s.x, y = s.y;
-        for (let k = 0; k < 6; k++) {
-          const e = this.nearestRobot(0, x, y, (k ? 3 : s.mnt ? 6.8 : 5.5) * T, hit);
+        for (let k = 0; k < zap.hits; k++) {
+          const e = this.nearestRobot(0, x, y, (k ? zap.jump : zap.reach + (s.mnt ? 1.3 : 0)) * T, hit);
           if (!e) break;
           hit.add(e); (x = e.x), (y = e.y);
           path.push(r1(x), r1(y));
         }
         if (!hit.size) { s.cd = 0.2; continue; }
-        s.cd = 1.3 / (s.hot ? SKILL.charge.speed : 1);
+        s.cd = zap.every / (s.hot ? SKILL.charge.speed : 1);
         this.fx.push(["z", 0, path]);
-        for (const e of hit) this.hurtRobot(e, 26 * this.mods.turret);
+        for (const e of hit) this.hurtRobot(e, zap.dmg * this.mods.turret);
       } else if (s.k === "medbay") {
         if (!s.off) for (const p of this.players.values()) if (p.l === 1 && !p.down && p.hp < p.max && dist(p.x, p.y, s.x, s.y) < T * 2.6) p.hp = Math.min(p.max, p.hp + 14 * dt);
       } else if (s.k === "mine") {
@@ -1239,7 +1251,7 @@ export class World {
       let tx, ty, s = null, bd = def.range * T;
       for (const q of this.structs.values()) {
         if (q.done < 1 || (q.l !== 2 && q.l !== e.l) || q.k === "breach" || q.k === "mine") continue;
-        if (def.fly && (q.k === "wall" || q.k === "steel" || q.k === "gate")) continue; // walls are nothing to a flier, it wants what is behind them
+        if (def.fly && isWall(q.k)) continue; // walls are nothing to a flier, it wants what is behind them
         const d = dist(q.x, q.y, e.x, e.y) - (q === this.main ? T : 0);
         if (d < bd) (bd = d), (s = q);
       }

@@ -1,4 +1,4 @@
-import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, ROLE_IDS, BUILD, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -378,7 +378,7 @@ stockIcon("food", (c) => { c.fillStyle = "#ff5a3c"; c.beginPath(); c.arc(0, 3, 1
 stockIcon("power", (c) => icon(c, "gen", 0, 0, 1.25));
 
 let building = null, turned = null; // turned: the way you chose to face it, or null for automatic
-const facing = (k, cx, cy) => { if (turned !== null) return turned; if (k === "rack") return 0; if (k !== "gate") return outward(cx - MID, cy - MID); const wall = (i) => /^(wall|steel|gate)$/.test(V.structs.get(V.grid[me()?.l || 0][i])?.k), i = cy * W + cx; return wall(i - W) || wall(i + W) ? 1 : 0; };
+const facing = (k, cx, cy) => { if (turned !== null) return turned; if (k === "rack") return 0; if (k !== "gate") return outward(cx - MID, cy - MID); const wall = (i) => isWall(V.structs.get(V.grid[me()?.l || 0][i])?.k), i = cy * W + cx; return wall(i - W) || wall(i + W) ? 1 : 0; };
 const bar = $("build");
 let barLayer = -1;
 const listFor = (l) => Object.keys(BUILD).filter((k) => BUILD[k].cost && !BUILD[k].from && (BUILD[k].on === 2 || BUILD[k].on === 3 || BUILD[k].on === l) && !(l === 0 && BUILD[k].on === 3));
@@ -425,8 +425,8 @@ function itemTip(k) {
   if (!k) return tip(null);
   if (k === "x") return tip(isTouch ? "Tap a structure to take it down for half its scrap back." : "Click a structure to take it down for half its scrap back, or hold on a rock to break it up.", { name: "Dismantle" });
   const d = BUILD[k], short = d.cost - V.scrap, words = (s) => (isTouch ? s.replace("Hold E", "Hold Work").replace("hold E", "hold Work") : s);
-  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : d.power ? [`Uses ${d.power} power`] : []), `${d.hp} health`, ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]];
-  const warn = short > 0 ? `You need ${short} more scrap.` : d.power && V.demand + d.power > V.supply ? "Not enough power. Build a generator underground, or this stays off." : "";
+  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : d.power ? [`Uses ${d.power} power`] : []), ...(d.gun ? [`${Math.round(d.gun.dmg / d.gun.every)} damage a second`] : d.zap ? [`${Math.round(d.zap.dmg / d.zap.every)} damage a second to ${d.zap.hits} robots`] : d.post ? [`Reach +${Math.round((d.post.reach - 1) * 100)}%`, `Damage +${Math.round((d.post.dmg - 1) * 100)}%`, `You take ${Math.round((1 - d.post.hurt) * 100)}% less`] : []), `${d.hp} health`, ...(!d.from && NEXT[k] ? [`Upgrades cost ${BUILD[NEXT[k]].cost}, then ${BUILD[NEXT[NEXT[k]]].cost}`] : []), ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]];
+  const warn = short > 0 ? `You need ${short} more scrap.` : d.power && !d.from && V.demand + d.power > V.supply ? "Not enough power. Build a generator underground, or this stays off." : "";
   tip(words(d.tip) + (k !== building ? "" : isTouch ? " Tap the map to place it." : " Click to place it, R to turn it."), { name: d.name, facts, warn });
 }
 function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; itemTip(building); }, 1450); }
@@ -643,14 +643,14 @@ const TRADE = { gen: "e", turret: "e", tesla: "e", garden: "g", stove: "k" }, TR
 function jobs(eaters, goal) {
   const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
   const add = (key, l, text, hot) => out.push({ key, l, text, hot }); // no key: only you have to do it
-  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, fires = 0, presses = 0, pressing = 0, towers = 0, walls = 0, bays = 0;
+  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, fires = 0, presses = 0, pressing = 0, towers = 0, lowTowers = 0, walls = 0, steels = 0, lesser = 0, bays = 0;
   const work = {}, down = [0, 0]; // work: things to finish, rebuild or repair, by kind of work, layer and trade
   for (const s of V.structs.values()) {
     const l = s.l === 2 ? here : s.l;
-    const tally = (what) => { const k = what + l + (TRADE[s.k] || ""); work[k] = (work[k] || 0) + 1; };
+    const tally = (what) => { const k = what + l + (TRADE[rootOf(s.k)] || ""); work[k] = (work[k] || 0) + 1; };
     if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) tally(s.ruin ? "broken" : "frames"); else if (s.k !== "main" && s.hp < s.max * 0.6) tally("hurt");
-    if (s.k === "tower" && s.done >= 1) towers++; if (s.k === "wall" && s.done >= 1) walls++; if (s.k === "medbay") bays++; if (s.k === "press" && s.done >= 1) pressing++;
-    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove") { fires++; if (s.done >= 1) stoves++; } if (s.k === "press") presses++;
+    if (BUILD[s.k].post && s.done >= 1) { towers++; if (NEXT[s.k] && !s.up) lowTowers++; } if (s.k === "wall" && s.done >= 1) walls++; if (s.k === "steel" && s.done >= 1) steels++; if (BUILD[s.k].gun && NEXT[s.k] && s.done >= 1 && !s.up) lesser++; if (s.k === "medbay") bays++; if (s.k === "press" && s.done >= 1) pressing++;
+    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (BUILD[s.k].gun || BUILD[s.k].zap) { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove") { fires++; if (s.done >= 1) stoves++; } if (s.k === "press") presses++;
   }
   for (const p of V.players.values()) if (p.down) down[p.l]++;
   for (const e of V.robots.values()) if (e.l === 1) low++;
@@ -688,11 +688,11 @@ function jobs(eaters, goal) {
   // Standing duties, only for jobs with nothing better to do.
   const wave = V.phase === "wave", spare = V.supply - V.demand, sore = crewNow.filter((p) => p.hp < p.max * 0.7), low1 = (list) => (list.filter((p) => p.l).length > list.length / 2 ? 1 : 0);
   const duties = {
-    fort: () => [0, wave ? "Keep the walls standing" : V.wave > 2 && walls ? "Upgrade barricades to steel" : "Build more walls around The Hatch"],
-    guard: () => [0, wave ? "Shoot robots before they reach The Hatch" : V.animals.size ? "Hunt for extra food" : towers ? "Man a guard tower" : "Build a guard tower"],
+    fort: () => [0, wave ? "Keep the walls standing" : V.wave > 2 && walls ? "Upgrade barricades to steel" : V.wave > 4 && steels ? "Upgrade steel to blast walls" : "Build more walls around The Hatch"],
+    guard: () => [0, wave ? "Shoot robots before they reach The Hatch" : V.animals.size ? "Hunt for extra food" : towers ? (V.wave > 2 && lowTowers ? "Upgrade a guard tower" : "Man a guard tower") : "Build a guard tower"],
     seam: () => [1, "Dig for more scrap"],
     tend: () => [1, beds ? "Tend the garden beds" : "Plant more garden beds"],
-    wire: () => (spare >= BUILD.turret.power ? [0, "Put up another turret"] : [1, "Build another generator"]),
+    wire: () => (spare >= BUILD.turret.power ? [0, V.wave > 2 && lesser ? "Upgrade a turret" : "Put up another turret"] : [1, "Build another generator"]),
     heal: () => (sore.length ? [low1(sore), sore.length === 1 ? `Stand near ${sore[0].name} to heal them` : `Stand near ${sore.length} hurt crew to heal them`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
     feed: () => (!fires ? [1, "Build a cookfire"] : V.meat && stoves ? [1, "Help cook the raw meat"] : !wave && V.animals.size ? [0, "Hunt for meat to cook"] : [1, beds ? "Help tend the garden beds" : "Plant a garden bed"]),
     arm: () => (wave ? [0, "Stand by the shooters, they reload faster"] : pressing && V.ammo < V.ammoMax ? [1, "Make more ammo at the press"] : rack ? [rack.l, "Craft better guns at the rack"] : [0, "Help build the weapon rack"]),
@@ -844,7 +844,7 @@ canvasEl.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
   if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (V.rackUp() && Math.hypot(x - V.rackUp().x, y - V.rackUp().y) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
-  if (e.button === 0) { mouse.left = true; painted = ""; } else if (e.button === 2) { if (buildOpen) { toggleBuild(false); play("ui"); } else mouse.right = true; } // the click that puts the build menu away does nothing else
+  if (e.button === 0) { mouse.left = true; painted = ""; if (building) placeAt(e.clientX, e.clientY); } else if (e.button === 2) { if (buildOpen) { toggleBuild(false); play("ui"); } else mouse.right = true; } // the click that puts the build menu away does nothing else
 });
 addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { mouse.x = e.clientX; mouse.y = e.clientY; } });
 addEventListener("pointerup", (e) => { if (e.pointerType === "touch") return; if (e.button === 0) mouse.left = false; else if (e.button === 2) mouse.right = false; });
@@ -883,8 +883,8 @@ if (isTouch) {
 }
 
 let painted = "", stroke = null;
-// The barricade tool upgrades to steel when you use it on a finished barricade.
-const toolAt = (cx, cy) => { const s = building === "wall" && V.structs.get(V.grid[me()?.l || 0][cy * W + cx]); return s && s.k === "wall" && s.done >= 1 ? "steel" : building; };
+// Using the barricade or turret tool on a finished one upgrades it to its next tier.
+const toolAt = (cx, cy) => { const l = me()?.l || 0, i = cy * W + cx, s = [V.over[l][i], V.grid[l][i]].map((id) => V.structs.get(id)).find((q) => q && q.done >= 1 && rootOf(q.k) === building && NEXT[q.k]); return s ? NEXT[s.k] : building; };
 function placeAt(sx, sy) {
   const m = me();
   if (!m || !building) return;
@@ -959,15 +959,15 @@ function control(dt, now) {
 }
 function shoot(m, ax, ay, gun) {
   // Tracer only. The server decides what was hit.
-  const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), up = s?.k === "tower" && s.done >= 1;
+  const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), up = !!s && !!BUILD[s.k].post && s.done >= 1;
   const a = Math.atan2(ay - body.y, ax - body.x), ux = Math.cos(a), uy = Math.sin(a);
   const w = WEAPONS[gun], kind = GUNS.indexOf(gun);
   if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6, 1.4, 1.4][kind]);
   if (w.blast) return;
   if (w.melee) { m.swungAt = performance.now(); return R.swing(m.l, body.x, body.y, 16 + (m.lift || 0), a); }
   if (w.cone) return R.spew(m.l, body.x, body.y, 14 + (m.lift || 0), a);
-  if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? 1.6 : 1) * (0.8 + Math.random() * 0.2); R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, kind); } R.muzzle(m.l, body.x + ux * 22, body.y + uy * 22, 15 + (m.lift || 0), a, kind); return; }
-  let reach = w.range * T * (up ? 1.6 : 1);
+  if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? BUILD[s.k].post.reach : 1) * (0.8 + Math.random() * 0.2); R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, kind); } R.muzzle(m.l, body.x + ux * 22, body.y + uy * 22, 15 + (m.lift || 0), a, kind); return; }
+  let reach = w.range * T * (up ? BUILD[s.k].post.reach : 1);
   if (m.l) for (let d = 12; d < reach; d += 12) if (V.terr[1][Math.floor((body.y + uy * d) / T) * W + Math.floor((body.x + ux * d) / T)]) { reach = d; break; }
   if (!w.pierce) for (const e of V.robots.values()) if (e.l === m.l) { const rx = e.rx - body.x, ry = e.ry - body.y, t = rx * ux + ry * uy; if (t > 0 && t < reach && Math.abs(rx * uy - ry * ux) < e.r + 7) reach = t; }
   const b = w.spread ? a + (Math.random() - 0.5) * w.spread : a;
@@ -982,12 +982,11 @@ function hint(m, job, work) {
   if (isTouch) { show("tHatch", !!hatch && !m.down); setText($("tHatch"), m.l ? "Go up" : "Go down"); }
   if (m.down || work || building) return;
   if (rackFirst(m, job)) { if ($("craft").hidden) ui.hint = { s: `${isTouch ? "Tap Work" : "E"} to use the weapon rack`, x: V.rackUp().x, y: V.rackUp().y + 34 }; return; }
-  // Mid-fight, only offer an upgrade for the wall you are pointing at.
-  if (job && !(job.up && V.phase === "wave" && Math.hypot(m.inp.ax - job.s.x, m.inp.ay - job.s.y) > T)) {
+  if (job) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const buried = job.i !== undefined && V.strays.some((o) => o.l === m.l && o.i === job.i);
     const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : V.terr[m.l][job.i] === 7 ? "break up the rock" : V.terr[m.l][job.i] === 11 ? "knock down the wall" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
-      : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.k === "press" ? "speed up the ammo press" : s.grow >= 1 ? "harvest" : "tend the plants";
+      : job.up ? `upgrade to a ${BUILD[NEXT[s.k]].name.toLowerCase()} for ${BUILD[NEXT[s.k]].cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(worth(s.k) / 2)} scrap` : s.done < 1 ? "build" : s.up ? `finish the ${BUILD[NEXT[s.k]].name.toLowerCase()}` : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.k === "press" ? "speed up the ammo press" : s.grow >= 1 ? "harvest" : "tend the plants";
     const x = job.g ? job.g.x : job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.g ? job.g.y : job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
     if (s || job.g || job.q || job.a || buried || V.terr[m.l][job.i] !== 1 || V.wave === 0) ui.hint = { s: `${job.swap && !isTouch ? "Press E" : key} to ${verb}`, x, y: y + (s?.k === "main" ? 66 : 32), name };
@@ -1014,7 +1013,7 @@ function loop(now) {
     R.cam.x = edge(R.cam.x, R.w / R.zoom / 2); R.cam.y = edge(R.cam.y, R.h / R.zoom / 2);
     ui.ghost = null;
     if (!building) toolTip = null;
-    if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (building === "wall" && k !== toolTip) itemTip(k === "steel" ? "steel" : "wall"); toolTip = k; }
+    if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (NEXT[building] && k !== toolTip) itemTip(k); toolTip = k; }
   } else {
     ui.ghost = ui.hint = null;
     const c = (MID + 0.5) * T, a = now / 9000;

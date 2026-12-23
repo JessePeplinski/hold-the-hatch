@@ -36,7 +36,7 @@ Anyone can do any job. The role only makes you faster at it. The top left lists 
 
 | Job | Gets these tasks first | Standing duty |
 | --- | --- | --- |
-| Builder | Weapon rack, blueprints, wrecks and repairs that are not electrical or gardens, welding The Hatch | Walls, then steel |
+| Builder | Weapon rack, blueprints, wrecks and repairs that are not electrical or gardens, welding The Hatch | Walls, then steel, then blast walls |
 | Gunner | Hunting, robots in the tunnels, supply drops | Shooting robots, extra hunting, guard towers |
 | Digger | Scrap, salvage, sealing breaches | Digging for more scrap |
 | Farmer | Planting, harvesting, garden blueprints and repairs | Tending the beds |
@@ -89,7 +89,27 @@ A few things worth knowing:
 - A garden harvest is 6 food, or 12 for a Farmer, the same as a deer. Beds grow by themselves and faster if you tend them.
 - After each wave the crew votes on an upgrade and a supply drop lands outside the walls.
 - Rabbits, deer and boar roam outside. Shoot one, butcher it, and walk up to The Hatch or an escape hatch to hand the meat over. The crew below cooks it at a cookfire. Cooking one meat for every two people (at least two) makes a crew meal: 20% more weapon damage and 15% less damage taken for the next wave. Garden food can't do that. Boars fight back.
-- Walls start as barricades. Hold E beside a finished one to upgrade it to steel, which is three times tougher, or drag the Barricade tool across several. The barricade keeps standing while you work.
+- Walls, guard towers, turrets and tesla coils come in three tiers. Hold E beside a finished one to buy its next tier, or use its build tool on it, which also works by dragging across several. The old one keeps standing, or shooting, while you work. In a wave you have to point at it. Taking one down gives back half of everything spent on it, and rebuilding a wrecked one costs half.
+
+| Tier | Wall | Scrap | Health | Turret | Scrap | Damage a second | Reach, front and sides | Health |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Barricade | 6 | 150 | Turret | 45 | 14 | 8.5 and 5.5 tiles | 170 |
+| 2 | Steel wall | +18 | 460 | Twin turret | +70 | 21 | 9 and 6 tiles | 240 |
+| 3 | Blast wall | +45 | 1100 | Heavy turret | +120 | 31 | 10 and 7 tiles | 340 |
+
+| Tier | Coil | Scrap | Damage a second, each | Robots hit at once | Reach | Health |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Tesla coil | 95 | 16 | 4 | 5.2 tiles | 200 |
+| 2 | Chain coil | +100 | 21 | 5 | 5.6 tiles | 280 |
+| 3 | Thunder coil | +140 | 27 | 6 | 6 tiles | 380 |
+
+| Tier | Tower | Scrap | Your reach | Your damage | Damage you take | Health |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Guard tower | 30 | +60% | +60% | half | 320 |
+| 2 | Steel tower | +50 | +70% | +80% | 40% | 560 |
+| 3 | Fortress tower | +90 | +80% | +100% | 30% | 950 |
+
+- Every turret tier uses 2 power, and every coil tier 4. The numbers are in `BUILD` in `src/defs.js`: anything with a `from` is an upgrade.
 - Turrets and tesla coils can sit on top of walls and towers, where they reach further. A turret sees furthest the way it faces.
 - Every wave brings more robots than the last, with more health and up to 35% more speed, and new kinds keep arriving until wave 7. Crews of one or two get a gentler rise in numbers. The curve is `RAMP` in `src/defs.js`.
 - Food is for the whole crew, not for healing yourself. Everyone eats 2 when a wave starts, and the counter shows what you have against what they need. Save up enough extra and everyone is well fed: +25 health until the wave ends. One or two people need double. Bigger crews need four meals each for wave 1 and two more every wave. A well-fed crew eats all of that but one plain meal, so the bonus never leaves them hungry. If there is too little, everyone is slower and stops healing by themselves.
@@ -126,7 +146,7 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 

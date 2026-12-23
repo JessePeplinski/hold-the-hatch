@@ -54,7 +54,7 @@ test("a wrecked defense leaves a frame that rebuilds for half price", () => {
   g.command(p, ["i", p.x, p.y, s.x, s.y, 2]);
   run(g, 3);
   assert.equal(s.done, 1);
-  assert.equal(g.scrap, 500 - BUILD.steel.cost / 2);
+  assert.equal(g.scrap, 500 - (BUILD.wall.cost + BUILD.steel.cost) / 2);
 });
 
 test("digging pays scrap and diggers are faster", () => {
@@ -283,7 +283,7 @@ test("holding E upgrades a barricade, one per press, never by accident", () => {
 });
 
 test("a turret sees further the way it faces", () => {
-  const shoots = (rot) => { const [g] = solo(); g.phase = "wave"; g.timer = 0; const s = g.addStruct("turret", 0, MID + 6, MID, true, null, rot); wall(g, 1, MID - 3, MID - 3, "gen"); const e = g.spawnRobot("brute", 0, s.x + T * 9, s.y); for (let i = 0; i < 20; i++) { e.x = s.x + T * 9; e.y = s.y; g.step(0.05); } return e.hp < e.max; };
+  const shoots = (rot) => { const [g] = solo(); g.phase = "wave"; g.timer = 0; const s = g.addStruct("turret", 0, MID + 6, MID, true, null, rot); wall(g, 1, MID - 3, MID - 3, "gen"); const e = g.spawnRobot("brute", 0, s.x + T * 8, s.y); for (let i = 0; i < 20; i++) { e.x = s.x + T * 8; e.y = s.y; g.step(0.05); } return e.hp < e.max; };
   assert.equal(shoots(0), true); assert.equal(shoots(2), false);
 });
 
@@ -788,7 +788,7 @@ test("healing zone, hot loads and dinner bell help the right people", () => {
 });
 
 test("helper bots use every ability in real games", () => {
-  const used = new Set(); for (let seed = 1; seed <= 3 && used.size < 8; seed++) { const g = new World(seed * 31); Object.keys(ROLES).forEach((r, i) => g.addPlayer("b" + i, "Bot", r, true)); g.begin(); while (g.phase !== "over" && g.wave < 9 && g.t < 1500) { g.step(0.05); for (const f of g.fx) if (f[0] === "skill") used.add(f[5]); g.fx = []; } } assert.deepEqual([...used].sort(), Object.keys(ROLES).sort());
+  const used = new Set(); for (let seed = 1; seed <= 3 && used.size < 8; seed++) { const g = new World(seed * 31); Object.keys(ROLES).forEach((r, i) => g.addPlayer("b" + i, "Bot", r, true)); g.begin(); let w = 0, hurt = 1e9; while (g.phase !== "over" && g.wave < 9 && g.t < 1500) { if (g.wave !== w) { w = g.wave; hurt = g.t + 8; } if (g.t > hurt) { hurt = 1e9; for (const q of g.players.values()) if (!q.down) q.hp = Math.min(q.hp, q.max * 0.4); } /* a bad moment every wave, so healers have something to do */ g.step(0.05); for (const f of g.fx) if (f[0] === "skill") used.add(f[5]); g.fx = []; } } assert.deepEqual([...used].sort(), Object.keys(ROLES).sort());
 });
 
 test("F works right at the edge of a hatch, where rounding the position can land you just outside", () => {
@@ -796,4 +796,57 @@ test("F works right at the edge of a hatch, where rounding the position can land
   for (const [x, y, reach] of [[mid(MID), mid(MID), T * 2.9], [s.x, s.y, T * 1.3]]) for (let a = 0; a < 6.28; a += 0.01) {
     p.l = 0; p.x = p.inp.x = r(x + Math.cos(a) * (reach - 0.01)); p.y = p.inp.y = r(y + Math.sin(a) * (reach - 0.01)); g.command(p, ["f"]); assert.equal(p.l, 1, `angle ${a}`);
   }
+});
+
+test("walls, towers, turrets and coils have three tiers, each dearer and better than the last", () => {
+  for (const chain of [["wall", "steel", "blast"], ["turret", "turret2", "turret3"], ["tesla", "tesla2", "tesla3"], ["tower", "tower2", "tower3"]]) for (let n = 1; n < 3; n++) {
+    const [a, b] = [BUILD[chain[n - 1]], BUILD[chain[n]]], dps = (d) => (d.gun ? d.gun.dmg / d.gun.every : 0);
+    assert.equal(b.from, chain[n - 1]); assert.ok(b.cost > a.cost && b.hp > a.hp && b.time > a.time); if (a.gun) assert.ok(dps(b) > dps(a) && b.gun.far > a.gun.far && b.gun.near > a.gun.near); if (a.zap) for (const n of ["dmg", "hits", "reach", "jump"]) assert.ok(b.zap[n] > a.zap[n], n); if (a.post) assert.ok(b.post.reach > a.post.reach && b.post.dmg > a.post.dmg && b.post.hurt < a.post.hurt);
+  }
+  // Held E walks one all the way up, one tier a press, and stops at the top.
+  for (const [first, second, third] of [["wall", "steel", "blast"], ["turret", "turret2", "turret3"], ["tesla", "tesla2", "tesla3"], ["tower", "tower2", "tower3"]]) {
+    const [g, p] = solo(); put(g, p, 0, MID, MID - 4); const s = wall(g, 0, MID, MID - 5, first), hold = (on) => aim(g, p, s.x, s.y, on);
+    const press = () => { hold(0); run(g, 0.1); hold(2); run(g, 12); };
+    press(); assert.equal(s.k, second); assert.equal(g.scrap, 500 - BUILD[second].cost); press(); assert.equal(s.k, third); assert.equal(s.hp, BUILD[third].hp);
+    const left = 500 - BUILD[second].cost - BUILD[third].cost; press(); assert.equal(s.k, third); assert.equal(g.scrap, left, "nothing above the top");
+    g.command(p, ["b", first, MID, MID - 5]); assert.equal(g.scrap, left);
+    // Tiers cannot be skipped, and taking it down pays half of all of it, less than rebuilding ever costs.
+    g.command(p, ["x", MID, MID - 5]); assert.equal(g.scrap, left + Math.floor((BUILD[first].cost + BUILD[second].cost + BUILD[third].cost) / 2));
+    wall(g, 0, MID, MID - 5, first); const was = g.scrap; g.command(p, ["b", third, MID, MID - 5]); assert.equal(g.scrap, was, "no skipping");
+  }
+});
+
+test("a turret on a wall upgrades by itself, keeps shooting meanwhile, and leaves the wall alone", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 4); wall(g, 1, MID - 3, MID - 3, "gen"); const i = (MID - 5) * W + MID, w = wall(g, 0, MID, MID - 5);
+  const s = g.addStruct("turret", 0, MID, MID - 5, true, null, 3, true); g.command(p, ["b", "turret2", MID, MID - 5]);
+  assert.ok(s.up && !w.up); g.command(p, ["b", "steel", MID, MID - 5]); assert.ok(w.up);
+  g.phase = "wave"; g.timer = 0; const e = g.spawnRobot("brute", 0, s.x, s.y - T * 4); e.stun = 1e9; run(g, 1); assert.ok(e.hp < e.max, "still shoots"); e.hp = 0; g.robots.clear();
+  g.command(p, ["i", p.x, p.y, s.x, s.y, 2]); run(g, 6); assert.equal(s.k, "turret2"); assert.equal(w.k, "steel"); assert.equal(g.structs.get(g.over[0][i]), s);
+  // Cancelling an upgrade gives that part back whole.
+  g.scrap = 500; g.command(p, ["b", "turret3", MID, MID - 5]); g.command(p, ["x", MID, MID - 5]); assert.equal(g.scrap, 500 + Math.floor((45 + 70) / 2)); assert.equal(g.over[0][i], 0); assert.equal(w.k, "steel");
+});
+
+test("in a wave, holding E only buys an upgrade you point at", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 4); const s = wall(g, 0, MID, MID - 5, "turret"); g.phase = "wave"; g.timer = 0; g.queue = []; g.spawnRobot("brute", 0, 100, 100).stun = 1e9;
+  aim(g, p, s.x + T * 4, s.y, 2); run(g, 1); assert.equal(s.up, 0); aim(g, p, s.x, s.y, 0); run(g, 0.1); aim(g, p, s.x, s.y, 2); run(g, 1); assert.ok(s.up);
+});
+
+test("a coil hits as many robots as its tier says, and no further than it reaches", () => {
+  for (const k of ["tesla", "tesla2", "tesla3"]) {
+    const z = BUILD[k].zap, zapped = (gap) => { const [g] = solo(); g.phase = "wave"; g.timer = 0; wall(g, 1, MID - 3, MID - 3, "gen"); const s = g.addStruct(k, 0, MID + 5, MID, true), foes = Array.from({ length: 8 }, (_, i) => { const e = g.spawnRobot("brute", 0, s.x, s.y); e.hp = e.max = 1e6; e.at = [s.x + gap * T + e.r + (i % 4) * 12, s.y + (i > 3 ? 12 : 0)]; return e; });
+      for (let i = 0; i < 30; i++) { for (const e of foes) [e.x, e.y] = e.at; g.step(0.05); if (foes.some((e) => e.hp < e.max)) break; } return foes.filter((e) => e.hp < e.max).length; };
+    assert.equal(zapped(z.reach - 0.3), z.hits, k); assert.equal(zapped(z.reach + 0.3), 0, `${k} out of reach`);
+  }
+});
+
+test("each tower tier shoots further, hits harder and covers you better, and keeps what is on its roof", () => {
+  const stand = (k) => { const [g, p] = solo(); g.phase = "wave"; g.timer = 0; const s = k && g.addStruct(k, 0, MID, MID - 6, true); put(g, p, 0, MID, MID - 6); return [g, p, s]; };
+  for (const k of [null, "tower", "tower2", "tower3"]) {
+    const post = k ? BUILD[k].post : { reach: 1, dmg: 1, hurt: 1 }, [g, p] = stand(k); assert.equal(!!g.towerOf(p), !!k);
+    const was = p.hp; g.hurtPlayer(p, 20); assert.ok(Math.abs(was - p.hp - 20 * post.hurt) < 1e-6, `${k} cover`);
+    const hit = (tiles) => { const [h, q] = stand(k), e = h.spawnRobot("brute", 0, q.x + tiles * T, q.y); e.hp = e.max = 1e5; e.stun = 1e9; const x = e.x; q.own.set?.("rifle", 1); aim(h, q, x, e.y, 1); for (let i = 0; i < 40 && e.hp === e.max; i++) { e.x = x; h.step(0.05); } return e.max - e.hp; };
+    const near = hit(3); assert.ok(near > 0, `${k} shoots`); (stand.near ||= {})[k] = near; if (k) assert.ok(Math.abs(near / stand.near[null] - post.dmg) < 0.05, `${k} damage ${near / stand.near[null]}`);
+  }
+  const [g, p, s] = stand("tower"), gun = g.addStruct("turret", 0, MID, MID - 6, true, null, 0, true); g.phase = "build"; g.timer = 99; g.scrap = 500;
+  g.command(p, ["b", "tower2", MID, MID - 6]); assert.ok(s.up && g.towerOf(p) === s, "still a post while it goes up"); g.command(p, ["i", p.x, p.y, s.x, s.y, 2]); run(g, 6); assert.equal(s.k, "tower2"); assert.equal(g.structs.get(g.over[0][(MID - 6) * W + MID]), gun); assert.ok(g.towerOf(p));
 });
