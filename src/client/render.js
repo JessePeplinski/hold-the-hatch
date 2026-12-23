@@ -862,10 +862,10 @@ export class Renderer {
   }
 }
 
-// The survivor on the title screen, or the whole crew in the lobby, on a small see-through canvas of their own.
+// The whole crew in the lobby, on a small see-through canvas of their own.
 export class Stage {
   constructor(el, calm) {
-    this.el = el; this.calm = calm; this.batches = new Map(); this.yaw = this.turn = 0; this.hopAt = this.waveAt = -9e9; this.cast = new Map();
+    this.el = el; this.calm = calm; this.batches = new Map(); this.cast = new Map();
     const gl = (this.gl = new THREE.WebGLRenderer({ canvas: el, antialias: true, alpha: true }));
     gl.toneMapping = THREE.NeutralToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap;
     const sc = (this.scene = new THREE.Scene()), room = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(gl);
@@ -877,13 +877,8 @@ export class Stage {
     sc.add(sun, rim, new THREE.HemisphereLight("#fff", "#765", 1.1));
     this.cam = new THREE.PerspectiveCamera(22, 1, 20, 2000);
     this.mats = { m: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }), s: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 }), g: new THREE.MeshBasicMaterial({ vertexColors: true }) };
-    // Drag sideways to spin. Vertical swipes still scroll the page on phones.
-    el.onpointerdown = (e) => { this.drag = e.clientX; el.setPointerCapture(e.pointerId); };
-    el.onpointermove = (e) => { if (this.drag === undefined) return; this.turn += (e.clientX - this.drag) * 0.012; this.yaw = this.turn; this.drag = e.clientX; };
-    el.onpointerup = el.onpointercancel = () => (this.drag = undefined);
   }
-  wave() { this.waveAt = performance.now(); }
-  // In the lobby: turn round to show off a new pack, wave for anything else, hop for a whole new outfit.
+  // Turn round to show off a new pack, wave for anything else, hop for a whole new outfit.
   show(id, k) { const a = this.cast.get(id); if (a) a[k === "pack" ? "turnAt" : k ? "waveAt" : "hopAt"] = performance.now(); }
   // Fits a box this wide, between these two heights, into the canvas. False while there is nothing to draw on.
   fit(wide, low, high) {
@@ -895,15 +890,6 @@ export class Stage {
     c.aspect = w / h; c.position.set(0, mid + 3 + d * 0.27, d * 0.963); c.lookAt(0, mid, 0); c.updateProjectionMatrix(); c.updateMatrixWorld();
     sh.right = Math.max(45, wide / 2 + 20); sh.left = -sh.right; sh.updateProjectionMatrix();
     return true;
-  }
-  frame(role, look, now, dt) {
-    if (!this.fit(54, -13, 55)) return;
-    this.yaw += (this.turn - this.yaw) * (this.calm ? 1 : Math.min(1, dt * 8));
-    used = 0;
-    // Models face +x and the camera looks from +z, so a quarter turn faces it.
-    const base = M(null, 0, 0, 0, -Math.PI / 2 + 0.35 + this.yaw + Math.sin(this.calm ? 0 : now / 1430) * 0.1);
-    this.put("pad", base); this.figure(base, role, look, now, this);
-    this.finish();
   }
   // Everybody in the lobby, first in the list front and center. Returns where each name goes.
   lineup(list, now, dt) {
@@ -923,7 +909,7 @@ export class Stage {
       this.put("step", M(null, x, y, z, 0, 0, 0, 1, back ? 4.4 : 1, 1));
       const t = (now - (a.turnAt ?? -9e9)) / 2200, r = t > 0 && t < 1 ? Math.min(1, Math.min(t, 1 - t) * 5) : 0, turned = (this.calm ? Math.ceil(r) : r * r * (3 - 2 * r)) * (Math.PI - 0.5);
       const base = M(null, a.x, a.y, a.z, turned - Math.PI / 2 - a.x * 0.0022 + Math.sin((this.calm ? 0 : now / 1500) + i * 1.9) * 0.12);
-      this.figure(base, p.role, p.look || lookFor(p.name), now, a, i * 1.3, true);
+      this.figure(base, p.role, p.look || lookFor(p.name), now, a, i * 1.3);
       // Front row names go on the step, back row names overhead.
       _p.set(a.x, back ? a.y + 52 : -7, back ? a.z : 14).project(this.cam);
       names.push({ x: ((_p.x + 1) / 2) * this.w, y: ((1 - _p.y) / 2) * this.h, back });
@@ -934,7 +920,7 @@ export class Stage {
     return names;
   }
   // One survivor standing on `base`, holding what their job uses. `o` says when they last hopped and waved.
-  figure(base, role, look, now, o, phase = 0, low = false) {
+  figure(base, role, look, now, o, phase = 0) {
     const up = (now - o.hopAt) / 380, wv = (now - o.waveAt) / 1100, tint = ROLES[role].color;
     const air = up > 0 && up < 1 && !this.calm ? 34 * up * (1 - up) : 0, waving = wv > 0 && wv < 1 && !this.calm ? Math.sin(wv * Math.PI) : 0;
     const b = M(base, 0, 19 + air + (this.calm ? 0 : Math.sin(now / 455 + phase) * 0.25), 0, 0, 0, 0, 1.2);
@@ -949,8 +935,8 @@ export class Stage {
       this.put(held, farm ? M(b, x, 0.5, 0) : M(b, x, -3.5, 0, 0, 0, 0, 0.8));
       for (const s of waving ? [1] : [1, -1]) this.grasp(b, s, x - 0.5, 0, s * 6.2, tint);
     } else {
-      // Hanging down in the lobby, clear of the neighbours. Otherwise leaning out, clear of the face.
-      const tool = low ? M(b, 10.5, 1, 7.2, 0, 0, -1.15) : M(b, 10.5, 1, 7.2, 0, 0.85, 1.35);
+      // Hanging down, clear of the neighbours.
+      const tool = M(b, 10.5, 1, 7.2, 0, 0, -1.15);
       this.put(held, M(tool, -HAFT[held], 0, 0)); this.grasp(b, 1, 10.5, 1, 7.2, tint, tool);
       if (!waving) this.limb(M(b, 0, 2.4, -7.2, -0.25, 0, -1.15), tint);
     }

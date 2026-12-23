@@ -22,10 +22,9 @@ input { font: 700 18px/1 "Barlow Semi Condensed", system-ui, sans-serif; color: 
 input::placeholder { color: #8a8576; }
 
 .screen { position: fixed; inset: 0; overflow: auto; padding: max(20px, env(safe-area-inset-top)) 20px 24px; z-index: 5; }
-#home { display: grid; grid-template: "t s" auto "p s" auto "f s" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); gap: 0 40px; max-width: 1180px; margin: auto; }
-#home::before { content: ""; position: fixed; inset: 0; background: linear-gradient(90deg, rgba(20,23,31,.82), rgba(20,23,31,.3) 55%, rgba(20,23,31,.62)); z-index: -1; }
+#home { display: grid; grid-template: "t" auto "p" auto "f" 1fr / minmax(0, 1fr); max-width: 1180px; margin: auto; }
+#home::before { content: ""; position: fixed; inset: 0; background: linear-gradient(90deg, rgba(20,23,31,.82), rgba(20,23,31,.2) 60%, rgba(20,23,31,.1)); z-index: -1; }
 #home h1 { grid-area: t; margin-bottom: 14px; }
-#stage { grid-area: s; width: 100%; height: 100%; min-height: 0; justify-self: center; max-width: 640px; touch-action: pan-y; cursor: grab; } #stage:active { cursor: grabbing; }
 .pitch { grid-area: p; font-size: clamp(18px, 2vw, 24px); max-width: 24ch; }
 #join { grid-area: f; display: grid; gap: 12px; align-content: start; width: 100%; max-width: 380px; margin-top: clamp(16px, 5vh, 44px); }
 #join > button:not(.link), #joinCode { font-size: 24px; padding: 18px; } #join > .link { justify-self: start; padding-left: 0; color: var(--paper); }
@@ -36,7 +35,7 @@ input::placeholder { color: #8a8576; }
 /* The crew stands on top of the panel. */
 #lobby { align-content: safe center; justify-items: center; } #lobby .card { width: 100%; margin: 56px auto 0; }
 #lineup { position: relative; width: 100%; max-width: 1000px; height: clamp(120px, calc(100vh - 638px), 300px); pointer-events: none; }
-#lineup #stage { max-width: none; display: block; }
+#stage { width: 100%; height: 100%; display: block; }
 #lineNames { list-style: none; padding: 0; } #lineNames li { position: absolute; left: 0; top: 0; display: grid; justify-items: center; font-size: 15px; line-height: 1.2; text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 4px #000; } #lineNames.small li { font-size: 13px; }
 #lineNames b { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #lineNames .bot b { font-weight: 500; } #lineNames small { font-size: 12px; line-height: 14px; color: var(--paper); }
 #lineNames i { max-width: 100%; overflow: hidden; white-space: nowrap; font-style: normal; font-size: 13px; line-height: 15px; } #lineNames.small i { font-size: 11px; line-height: 13px; }
@@ -196,12 +195,12 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   /* Guests see their own controls right under the crew. */
   .guest .invite { order: 1; } .guest .launch { order: 2; } .guest .share { justify-content: flex-start; }
 }
-/* Upright: title, survivor, then the buttons in reach of a thumb. */
+@media (min-width: 761px) and (min-height: 600px) and (orientation: landscape) { #home { padding-top: clamp(20px, calc(50vh - 290px), 220px); } }
+/* Upright: title, a view of the shelter, then the buttons in reach of a thumb. */
 @media (max-width: 760px), (orientation: portrait) {
-  #home { grid-template: "t" auto "p" auto "s" minmax(140px, 1fr) "f" auto / minmax(0, 1fr); gap: 10px; max-width: 600px; } #home h1 { margin-bottom: 0; font-size: min(72px, 12vw); } #home h1 br { display: none; }
+  #home { grid-template: "t" auto "p" auto "." 1fr "f" auto / minmax(0, 1fr); gap: 10px; max-width: 600px; } #home h1 { margin-bottom: 0; font-size: min(72px, 12vw); } #home h1 br { display: none; }
   #join { max-width: none; margin-top: 0; } #join > .link { justify-self: center; } #invited { text-align: center; }
 }
-@media (max-width: 760px) and (max-height: 620px) and (orientation: portrait) { #home { grid-template-rows: auto auto minmax(100px, 1fr) auto; } }
 /* The card scrolls by itself, so the crew above it and the way in stay on screen. */
 @media (max-width: 1000px), (max-height: 760px) {
   #lobby { grid-template-rows: auto minmax(0, 1fr); } #lobby .card { align-self: start; margin-top: 52px; max-height: calc(100% - 52px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
@@ -213,7 +212,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .pitch { font-size: 17px; } .screen { padding: 10px 14px; } #lobby .card { padding: 12px 12px 0; gap: 10px; } #lobby .launch { padding: 7px 12px; margin: 0 -12px; } #start, #jump { padding: 10px 18px; }
   #lineup { height: 100px; } .part { gap: 5px; } .invite > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; } #bigCode { font-size: 38px; } .share { justify-content: flex-end; } .share p { display: none; } .share button { padding: 8px 12px; } #shuffle { padding: 6px; }
   .tiles button { padding: 7px 2px; font-size: 13px; } .tiles button b { gap: 4px; } .tiles button b::before { width: 8px; height: 8px; } .tiles canvas { display: none; } .tiles u { top: 2px; right: 2px; min-width: 15px; padding: 0 3px; font-size: 11px; line-height: 14px; } #lookRows { gap: 4px; } .stepper button { padding: 1px 0 4px; } .swatches button { height: 26px; }
-  #home { grid-template: "t s" auto "p s" auto "f s" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; max-width: 900px; } #home h1 { font-size: 54px; margin-bottom: 8px; } #home h1 br { display: inline; }
+  #home { grid-template: "t" auto "p" auto "f" 1fr / minmax(0, 1fr); gap: 0; max-width: 900px; } #home h1 { font-size: 54px; margin-bottom: 8px; } #home h1 br { display: inline; }
   #join { gap: 8px; margin-top: 12px; } #join > button:not(.link), #joinCode { font-size: 20px; padding: 13px; } #join > .link { justify-self: start; padding: 2px 0; } #invited { font-size: 17px; text-align: left; }
   .mutes button { min-height: 36px; padding: 8px 14px; }
   #codeRow { grid-template-columns: 1fr auto; } #codeRow label { grid-column: 1 / -1; } #code { font-size: 30px; }
@@ -244,7 +243,9 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 194px; } .touch #jobs { top: 304px; } .touch #boss { top: 186px; left: auto; right: 8px; transform: none; width: calc(100vw - 180px); } .touch #craft :is(#craftList, #rackList) { grid-template-columns: repeat(2, 1fr); }
   .touch #tJump { bottom: 236px; right: 24px; } .touch #tWork { right: 98px; } .touch #tNade { bottom: 318px; right: 28px; } .touch #tHatch { bottom: 318px; right: 96px; } .touch :is(#tTurn, #tLoad) { bottom: 244px; right: 182px; } .touch #vote { top: 188px; }
 }
-/* The narrowest phones: the corner buttons drop below the supplies. */
+/* The corner buttons start below the stock row, so bigger numbers never slide under them. */
+@media (max-width: 480px) and (orientation: portrait) { .touch .tools { top: 28px; } }
+/* The narrowest phones: everything in the stock row shrinks. */
 @media (max-width: 389px) and (orientation: portrait) { .touch #stock { gap: 2px; } .touch #stock div { padding: 3px 3px 3px 2px; grid-template-columns: 14px auto; column-gap: 2px; } .touch #stock canvas { width: 14px; height: 14px; } .touch #stock b { font-size: 12px; } .touch .tools { top: 28px; right: 106px; width: 46px; } .touch .tools button { padding: 7px 0; font-size: 10px; } }
 @media (prefers-reduced-motion: reduce) { #banner, #raid, #raidGlow { animation: none; } }
 @media (orientation: landscape) and (max-width: 950px) { .touch #stock { left: 8px; gap: 2px; } .touch #stock div { padding: 3px 4px 3px 3px; grid-template-columns: 17px auto; column-gap: 3px; } .touch #stock canvas { width: 17px; height: 17px; } .touch #stock b { font-size: 13.5px; } }

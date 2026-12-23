@@ -8,6 +8,7 @@ const host = async (p) => { await p.click("#enter"); await p.waitForSelector("#l
 const box = (p, sel) => p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), of: innerHeight, wide: document.querySelector(".screen:not([hidden])").scrollWidth - innerWidth }; }, sel);
 const sizes = async () => { for (const [name, w, h, touch] of [["desktop", 1440, 810], ["laptop", 1100, 680], ["portrait", 390, 844, 1], ["small", 375, 667, 1], ["landscape", 844, 390, 1], ["tablet", 820, 1180, 1], ["sideways", 667, 375, 1]]) {
   const p = await open({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch }), fits = async (sel) => { const r = await box(p, sel); if (r.top < 0 || r.bottom > r.of || r.wide > 0) throw new Error(`${name}: ${sel} does not fit, ${JSON.stringify(r)}`); };
+  if (await p.locator("#home canvas").count()) throw new Error(`${name}: the title screen is only a menu`);
   await fits("#enter"); await fits("#joinOpen"); await p.screenshot({ path: `shots/title-${name}.png` });
   await p.click("#joinOpen"); await fits("#code"); await fits("#joinCode"); await fits("#joinBack"); await p.click("#joinBack");
   await host(p); await fits("#start"); await p.screenshot({ path: `shots/look-${name}.png` });

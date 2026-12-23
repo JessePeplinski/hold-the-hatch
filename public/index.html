@@ -25,7 +25,6 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
 <main id="home" class="screen">
   <h1>Hold <br>the Hatch</h1>
   <p class="pitch">You get two minutes to dig, farm, wire and wall. Then the robots come.</p>
-  <canvas id="stage" role="img" aria-label="Your survivor. Drag to turn them around."></canvas>
   <form id="join" autocomplete="off">
     <p id="invited" hidden></p>
     <button type="submit" id="enter" class="go">Host game</button>
@@ -39,7 +38,7 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
 </main>
 
 <section id="lobby" class="screen" hidden>
-  <div id="lineup"><ul id="lineNames" aria-label="Crew"></ul></div>
+  <div id="lineup"><canvas id="stage" role="img" aria-label="Everybody in your crew, standing together"></canvas><ul id="lineNames" aria-label="Crew"></ul></div>
   <div class="card wide">
     <div id="slots"><h2 id="slotHead"></h2><div id="pips" aria-hidden="true"></div><p><span class="person" id="nPeople"></span><span class="bot" id="nBots"></span><span id="nOpen"></span></p></div>
     <div class="invite">

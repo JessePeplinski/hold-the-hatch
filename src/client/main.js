@@ -167,17 +167,11 @@ function go(name) {
   screen = name;
   document.body.classList.toggle("playing", name === "play");
   document.body.classList.toggle("in-lobby", name === "lobby"); // hides the demo crew's names behind the real one
-  placeStage();
+  stage?.cast.clear();
   show("home", name === "home"); show("lobby", name === "lobby"); show("hud", name === "play"); show("end", false);
   if (name !== "play") show("vote", false); else $("name").blur();
-  if (name === "home") { drawHome(); stage?.wave(); }
+  if (name === "home") drawHome();
   if (name === "lobby" && !$("name").value && !isTouch) $("name").focus({ preventScroll: true });
-}
-// One canvas serves both screens, so it moves to whichever is showing.
-function placeStage() {
-  if (!stage) return show("lineup", false);
-  if (screen === "home") { $("home").insertBefore(stage.el, $("join")); stage.el.setAttribute("aria-label", "Your survivor. Drag to turn them around."); stage.cast.clear(); }
-  else if (screen === "lobby") { $("lineup").prepend(stage.el); stage.el.setAttribute("aria-label", "Everybody in your crew, standing together"); stage.cast.clear(); }
 }
 // Everybody who will be in the game, you first, then the other people, then the helper bots that will fill in.
 function lobbyCrew() {
@@ -236,9 +230,9 @@ function lockJobs() {
   setText($("boardNote"), wave ? `You are the ${ROLES[role].name}. You can switch when this wave is over.` : `${ROLES[role].name}: ${ROLES[role].perk}.`);
 }
 
-// ---------- your survivor, set up in the lobby ----------
+// ---------- the crew, and your survivor, in the lobby ----------
 let stage = null;
-try { stage = new Stage($("stage"), calm); } catch { show("stage", false); } // the game itself still runs without it
+try { stage = new Stage($("stage"), calm); } catch { show("lineup", false); } // the game itself still runs without it
 const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 $("jobTiles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
   const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
@@ -966,12 +960,11 @@ function loop(now) {
   } else {
     ui.ghost = ui.hint = null;
     const c = (MID + 0.5) * T, a = now / 9000;
-    R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > 760 ? 40 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60;
+    R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > innerHeight ? (R.w / R.zoom) * 0.17 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60;
   }
   R.guns = V.rack; if (!m) R.beckon = false;
   R.frame(V, m, ui, now, dt);
-  if (screen === "home") stage?.frame(role, look, now, dt);
-  else if (screen === "lobby" && stage && room) drawLineup(now, dt);
+  if (screen === "lobby" && stage && room) drawLineup(now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
 window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, cast: stage?.cast, V, R }); // read by the browser tests

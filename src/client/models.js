@@ -121,7 +121,6 @@ export const MODELS = {
   wrench: () => ({ s: [box(13, 2, 2.4, 7, 0, 0, "#b9c5cc"), ...pm.map((s) => box(5, 2.2, 1.8, 15, 0, s * 2.2, "#b9c5cc", 0, s * -0.25)), box(3, 2.2, 5, 12.6, 0, 0, "#b9c5cc")], m: [box(6, 2.6, 3, 2, 0, 0, red)] }),
   pan: () => ({ m: [cyl(1.1, 1.3, 11, 3, 0, 0, wood, 8, 0, 0, H), fin(new THREE.SphereGeometry(3.3, 14, 8), 13, 1.5, 0, "#a5482f", 0, 0.5, 0, 1.15, 0.35, 0.8), box(1.3, 0.6, 4, 13, 2.4, 0, "#f0d9b5", 0, 0.5)], s: [cyl(6, 5, 2.4, 13, 0, 0, "#59636b", 24), ring(5.9, 0.55, 13, 1.3, 0, "#8b979f", H)] }),
   basket: () => ({ m: [cyl(6.4, 5, 6, 0, 0, 0, "#b07a45", 14), ring(6.4, 0.8, 0, 3, 0, "#8d6038"), ...spin(5, (a) => ball(2.4, Math.cos(a) * 3.2, 3.6, Math.sin(a) * 3.2, "#ff4b2e")), ball(2.5, 0, 5.2, 0, "#ff5a3c"), ...spin(3, (a) => ball(1.3, Math.cos(a) * 1.6, 7.4, Math.sin(a) * 1.6, "#7ecb4c", 1.2, 0.4, 0.8))] }),
-  pad: () => ({ m: [cyl(21, 22, 4, 0, -2, 0, "#a39c8c", 40), ...spin(24, (a, k) => box(3, 0.5, 5, Math.cos(a) * 18.4, 0.1, Math.sin(a) * 18.4, k % 2 ? "#2a2722" : "#e9b824", 0, -a))] }),
   step: () => ({ m: [box(28, 5, 26, 0, -2.5, 0, "#a39c8c"), box(27.9, 0.5, 2.4, 0, 0.05, 11.4, "#e9b824")] }),
   leg: () => ({ m: [box(4.6, 9, 4.8, 0, -4, 0, "#39434e"), box(7.4, 3.6, 5.4, 1.2, -8.6, 0, "#241c16")] }),
   // An arm reaches from the shoulder to a wrist 9.6 along. The hand is a closed glove around whatever runs along x through its middle.
