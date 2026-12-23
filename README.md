@@ -6,7 +6,7 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 ## Playing
 
-Host a shelter, then share the link or the four-letter code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
+The title screen asks one thing: host a game, or join one with a four-letter code. Hosting opens the lobby, where you can share the link or the code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
 There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers and Sparkies head below. Everyone can move between the two.
 
@@ -24,7 +24,7 @@ Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, 
 
 Anyone can do any job. The role only makes you faster at it. The "Needs doing" list suggests who should take each task, based on jobs, with yours first. Those are only suggestions.
 
-The Look tab on the title screen dresses your survivor: hat, face, pack, color, skin and hair. It is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
+You pick your name, job and look (hat, face, pack, color, skin and hair) in the lobby while you wait. If you join a game that has already started, you get the same screen first, with a Jump in button. Your look is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
 
 | Control | Keys |
 | --- | --- |
@@ -79,7 +79,7 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at five screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people. All six accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. All six accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 

@@ -63,22 +63,21 @@ function runDemo(dt) {
 }
 
 // ---------- connection ----------
-let retry = 0, retryTimer = 0, dead = false;
+let retry = 0, retryTimer = 0, dead = false, seated = false;
+const busy = (on) => { for (const id of ["enter", "joinCode"]) $(id).disabled = on; };
 async function host() {
-  $("enter").disabled = true; $("err").textContent = "";
+  busy(true); $("err").textContent = "";
   try {
     const r = await fetch(BASE + "api/room", { method: "POST" });
     const j = await r.json();
     if (!j.code) throw new Error(j.error);
     connect(j.code);
-  } catch { $("err").textContent = "Couldn't open a shelter. Check your connection and try again."; }
-  $("enter").disabled = false;
+  } catch { $("err").textContent = "Couldn't open a shelter. Check your connection and try again."; busy(false); }
 }
 function connect(c) {
   wake();
-  store.set("hatch-name", $("name").value.trim());
-  store.set("hatch-role", role);
-  code = c; dead = false; $("chatLog").replaceChildren();
+  busy(true); $("err").textContent = "";
+  code = c; dead = seated = false; $("chatLog").replaceChildren();
   history.replaceState(null, "", BASE + c);
   open();
 }
@@ -86,7 +85,7 @@ function open() {
   clearTimeout(retryTimer);
   const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}api/room/${code}`);
   ws = sock;
-  sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role, look])); };
+  sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role, look, seated ? 0 : 1])); };
   sock.onmessage = (e) => { if (ws === sock) receive(JSON.parse(e.data)); };
   sock.onclose = () => {
     if (ws !== sock || dead) return;
@@ -107,15 +106,15 @@ function leave(why) {
 function receive(m) {
   if (m.k === "err") { if (m.fatal) leave(m.text); return; }
   if (m.k === "room") {
-    const was = room?.state;
     room = m;
     crew = new Map(m.crew.map((c) => [c.id, c]));
     const mine = crew.get(m.you);
-    if (mine) { role = mine.role; store.set("hatch-role", role); }
-    if (m.state === "lobby") { if (was !== "lobby") { if (!demo) startDemo(); go("lobby"); } }
+    if (mine) { seated = true; role = mine.role; store.set("hatch-role", role); }
+    if (mine && !$("name").value) $("name").placeholder = mine.name;
+    if ((m.state === "lobby" || m.setup) && screen !== "lobby") { joining = false; if (!demo) startDemo(); go("lobby"); }
     drawRoom();
   } else if (m.k === "full") {
-    demo = null;
+    demo = null; seated = true;
     V = new View();
     R.clear();
     V.full(m);
@@ -170,8 +169,9 @@ function go(name) {
   document.body.classList.toggle("in-lobby", name === "lobby"); // hides the demo crew's names behind the real one
   placeStage();
   show("home", name === "home"); show("lobby", name === "lobby"); show("hud", name === "play"); show("end", false);
-  if (name !== "play") show("vote", false);
-  if (name === "home") { show("codeRow", !invited); show("ownRoom", !!invited); show("invited", !!invited); $("enter").textContent = invited ? "Jump in" : "Host a shelter"; if (invited) $("invited").textContent = `You're invited to shelter ${invited}`; }
+  if (name !== "play") show("vote", false); else $("name").blur();
+  if (name === "home") { drawHome(); stage?.wave(); }
+  if (name === "lobby" && !$("name").value && !isTouch) $("name").focus({ preventScroll: true });
 }
 // One canvas serves both screens, so it moves to whichever is showing.
 function placeStage() {
@@ -181,13 +181,15 @@ function placeStage() {
 }
 // You stand in the middle, then the other people, then the helper bots that will fill in.
 function drawLineup(now, dt) {
-  const list = [...room.crew].sort((a, b) => (b.id === room.you) - (a.id === room.you)).concat((room.helpers || []).map((h) => ({ ...h, id: "helper " + h.name, bot: true })));
+  // Setting up to join, or waiting for a seat, you aren't in the crew yet. You still get to see yourself with them.
+  const you = room.you ?? "me", crew = room.you ? room.crew.map((c) => (c.id === you ? { ...c, look } : c)) : [{ id: you, name: $("name").value.trim() || "You", role, look }, ...room.crew];
+  const list = crew.sort((a, b) => (b.id === you) - (a.id === you)).concat((room.helpers || []).map((h) => ({ ...h, id: "helper " + h.name, bot: true })));
   const spots = stage.lineup(list, now, dt), box = $("lineNames");
   while (box.children.length < spots.length) box.append(el("span"));
   while (box.children.length > spots.length) box.lastChild.remove();
   const tight = stage.gap < 40; box.classList.toggle("small", stage.gap < 72); // no room for names on a small phone with a big crew; the list below has them
   spots.forEach((s, i) => {
-    const n = box.children[i], p = list[i], mine = p.id === room.you;
+    const n = box.children[i], p = list[i], mine = p.id === you;
     setText(n, p.name); n.className = mine ? "mine" : p.bot ? "bot" : ""; n.hidden = tight && !mine;
     n.style.maxWidth = `${tight ? 120 : stage.gap - 4}px`; n.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${s.back ? "-100%" : "0"})`;
   });
@@ -205,29 +207,24 @@ function roleButtons(box) {
   box.replaceChildren(...SHIFTS.map(([title, ids]) => { const g = el("div", {}, el("h3", { textContent: title }), ...ids.map(button)); g.setAttribute("role", "group"); g.setAttribute("aria-label", title); return g; }));
 }
 function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); }
-for (const id of ["lobbyRoles", "playRoles"]) roleButtons($(id));
+roleButtons($("playRoles"));
 
-// ---------- your survivor, on the title screen ----------
+// ---------- your survivor, set up in the lobby ----------
 let stage = null;
 try { stage = new Stage($("stage"), calm); } catch { show("stage", false); } // the game itself still runs without it
 const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox" };
-$("homeRoles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
+$("jobTiles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
   const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
-  const b = el("button", { type: "button" }, cv, el("b", { textContent: ROLES[id].name }));
+  const b = el("button", { type: "button", title: ROLES[id].perk }, cv, el("b", { textContent: ROLES[id].name }));
   b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
-  b.onclick = () => { wake(); play("ui"); role = id; store.set("hatch-role", id); markRoles(); stage?.face(false); stage?.hop(); };
+  b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
   return b;
 }));
-function tab(name, focus) {
-  for (const [t, p] of [["tabJob", "paneJob"], ["tabLook", "paneLook"]]) { const on = t === name; $(t).setAttribute("aria-selected", on); $(t).tabIndex = on ? 0 : -1; $(p).classList.toggle("off", !on); if (on && focus) $(t).focus(); }
-}
-for (const [t, other] of [["tabJob", "tabLook"], ["tabLook", "tabJob"]]) {
-  $(t).onclick = () => { wake(); play("ui"); tab(t); stage?.face(false); };
-  $(t).onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); tab(other, true); } };
-}
+let lookTimer = 0;
 function wear(next, k) {
   wake(); play("ui"); look = next; store.set("hatch-look", JSON.stringify(look)); markLook();
-  if (k === "pack") stage?.face(true); else { stage?.face(false); k ? stage?.wave() : stage?.hop(); }
+  clearTimeout(lookTimer); lookTimer = setTimeout(() => send("look", look), 150); // flicking through hats sends only the last one
+  stage?.show(room?.you ?? "me", k);
 }
 const LOOK_NAME = { hat: "Hat", face: "Face", pack: "Pack", color: "Color", skin: "Skin", hair: "Hair" };
 $("lookRows").append(...LOOK_KEYS.map((k, i) => {
@@ -249,7 +246,7 @@ function markLook() {
   });
 }
 $("shuffle").onclick = () => wear(randomLook());
-tab("tabJob"); markLook(); markRoles();
+markLook(); markRoles();
 const inviteUrl = () => `${location.origin}${BASE}${code}`;
 function crewItems(kick) {
   const list = room.crew.map((c) => {
@@ -263,15 +260,16 @@ function crewItems(kick) {
   return list;
 }
 function drawRoom() {
-  const hosting = room.host === room.you, people = room.crew.filter((c) => !c.bot).length;
+  const hosting = !!room.you && room.host === room.you, people = room.crew.filter((c) => !c.bot).length;
   setText($("bigCode"), room.code);
   setText($("link"), inviteUrl().replace(/^https?:\/\//, ""));
   setText($("crewHead"), `Crew, ${people} of ${MAX_PLAYERS}${room.watchers ? `, ${room.watchers} waiting` : ""}`);
+  $("lobby").classList.toggle("guest", !hosting);
   $("crew").replaceChildren(...crewItems(true)); $("crew2").replaceChildren(...crewItems(true));
   setText($("target"), String(room.target));
-  show("start", hosting); show("waiting", !hosting); show("less", hosting); show("more", hosting);
+  show("start", hosting); show("waiting", !hosting); show("less", hosting); show("more", hosting); show("jump", !!room.setup); show("helpers", !room.setup);
   show("again", hosting); show("endWait", !hosting);
-  setText($("waiting"), room.you ? "Waiting for the host to start." : "The shelter is full. You'll get the next free seat.");
+  setText($("waiting"), room.setup ? (room.state === "over" ? "That round just ended. Jump in for the next one." : "The game has started. Get set, then jump in.") : room.you ? "Waiting for the host to start." : "The shelter is full. You'll get the next free seat.");
   setText($("invite2"), `Join at ${inviteUrl().replace(/^https?:\/\//, "")}`);
   markRoles();
 }
@@ -284,15 +282,33 @@ async function copy(btn, text) {
 }
 $("copyChat").onclick = (e) => copy(e.currentTarget, `Help me hold the hatch! Jump in, no download: ${inviteUrl()} (code ${code})`);
 $("copyLink").onclick = (e) => copy(e.currentTarget, inviteUrl());
+$("jump").onclick = () => { wake(); send("in"); };
+$("leave").onclick = () => { play("ui"); leave(); };
 $("start").onclick = () => { wake(); send("start"); };
 $("again").onclick = () => send("again");
 $("less").onclick = () => send("crew", Math.max(0, room.target - 1));
 $("more").onclick = () => send("crew", Math.min(MAX_PLAYERS, room.target + 1));
 $("name").value = store.get("hatch-name") || "";
+let nameTimer = 0;
+$("name").oninput = () => { store.set("hatch-name", $("name").value.trim()); clearTimeout(nameTimer); nameTimer = setTimeout(() => send("name", $("name").value), 250); };
+$("name").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
 let invited = /^([A-Za-z]{4})$/.exec(location.pathname.slice(BASE.length))?.[1].toUpperCase() || null;
-$("join").onsubmit = (e) => { e.preventDefault(); if (document.activeElement === $("code") && $("code").value) return joinTyped(); invited ? connect(invited) : host(); };
-const joinTyped = () => { const c = $("code").value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) connect(c); else $("err").textContent = "Codes are four letters."; };
-$("joinCode").onclick = joinTyped;
+let joining = false; // the title screen is asking for a code
+function drawHome() {
+  busy(false);
+  show("enter", !joining); show("joinOpen", !joining && !invited); show("codeRow", joining); show("joinBack", joining); show("ownRoom", !!invited); show("invited", !!invited);
+  $("enter").textContent = invited ? "Join game" : "Host game";
+  if (invited) $("invited").textContent = `You're invited to shelter ${invited}`;
+}
+$("join").onsubmit = (e) => {
+  e.preventDefault();
+  if (!joining) return invited ? connect(invited) : host();
+  const c = $("code").value.trim().toUpperCase();
+  if (/^[A-Z]{4}$/.test(c)) connect(c); else $("err").textContent = "Codes are four letters.";
+};
+const askCode = (on) => { wake(); play("ui"); joining = on; $("err").textContent = ""; drawHome(); $(on ? "code" : "joinOpen").focus(); };
+$("joinOpen").onclick = () => askCode(true);
+$("joinBack").onclick = () => askCode(false);
 $("ownRoom").onclick = () => { invited = null; history.replaceState(null, "", BASE); go("home"); };
 
 // ---------- HUD ----------
@@ -842,9 +858,8 @@ function loop(now) {
   else if (screen === "lobby" && stage && room) drawLineup(now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
-window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, V, R }); // read by the browser tests
+window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, V, R }); // read by the browser tests
 startDemo();
 go("home");
-if (invited && !isTouch) $("name").focus({ preventScroll: true });
 document.fonts?.load('40px "Saira Stencil One"').then(() => (V.redraw = "all"));
 requestAnimationFrame(loop);

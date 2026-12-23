@@ -7,6 +7,7 @@ const HELPERS = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Sprocket"
 const SEAT_HOLD = 45000; // how long a dropped player keeps their seat
 const MAX_CONNS = 80;
 
+const defaultName = (id) => `Survivor ${id.slice(1)}`;
 export const cleanName = (v) => String(v ?? "").normalize("NFKC").replace(/[^\p{L}\p{N} _.\-!?]/gu, "").replace(/\s+/g, " ").trim().slice(0, 14);
 
 // Any language and emoji are fine. Control and text-direction characters, and stacks of accents, are not.
@@ -65,7 +66,21 @@ export class Room {
     if (!Array.isArray(m)) return;
     if (m[0] === "hi") return this.hello(conn, m);
     const seat = conn.seat;
-    if (!seat) return;
+    // Name, job and look can change any time before a seat too: while waiting for one, or setting up to join a game already going.
+    const who = seat || conn.setup || this.watchers.find((w) => w.conn === conn);
+    if (!who) return;
+    if (m[0] === "look") { const look = cleanLook(m[1]); if (look) { who.look = look; this.syncRoom(); } return; }
+    if (m[0] === "name") {
+      who.name = cleanName(m[1]) || (seat ? defaultName(seat.id) : "");
+      const p = seat && this.world?.players.get(seat.id);
+      if (p) p.name = who.name;
+      return this.syncRoom();
+    }
+    if (!seat) {
+      if (m[0] === "role" && ROLES[m[1]]) who.role = m[1];
+      if (m[0] === "in" && conn.setup) this.admit(who);
+      return;
+    }
     const host = seat.id === this.host;
     const p = this.world?.players.get(seat.id);
     if (m[0] === "role" && ROLES[m[1]] && (this.state !== "play" || this.world.phase !== "wave")) {
@@ -94,12 +109,20 @@ export class Room {
     this.world.command(p, m);
   }
 
-  hello(conn, [, token, name, role, look]) {
-    if (conn.seat || conn.watching) return;
+  // `setup` asks to pick a name, job and look before dropping into a game that is already going.
+  hello(conn, [, token, name, role, look, setup]) {
+    if (conn.seat || conn.watching || conn.setup) return;
     token = String(token ?? "").slice(0, 40);
     if (token.length < 8) return;
-    if (this.banned.has(token)) { conn.send(JSON.stringify({ k: "err", text: "The host removed you from this shelter.", fatal: true })); return conn.close("removed"); }
     const who = { token, name: cleanName(name), role: ROLES[role] ? role : "builder", look: cleanLook(look), conn };
+    if (setup && this.state !== "lobby" && !this.banned.has(token) && ![...this.seats.values()].some((s) => s.token === token)) { conn.setup = who; return this.syncRoom(); }
+    this.admit(who);
+  }
+  // Give them their old seat back, a new one, or a place in line.
+  admit(who) {
+    const { conn, token } = who;
+    conn.setup = null;
+    if (this.banned.has(token)) { conn.send(JSON.stringify({ k: "err", text: "The host removed you from this shelter.", fatal: true })); return conn.close("removed"); }
     const old = [...this.seats.values()].find((s) => s.token === token);
     if (old) {
       const stale = old.conn;
@@ -119,7 +142,7 @@ export class Room {
   }
   seat(who) {
     const id = "p" + this.next++;
-    const seat = { id, token: who.token, name: who.name || `Survivor ${id.slice(1)}`, role: who.role, look: who.look || lookFor(id), conn: who.conn, leftAt: 0 };
+    const seat = { id, token: who.token, name: who.name || defaultName(id), role: who.role, look: who.look || lookFor(id), conn: who.conn, leftAt: 0 };
     who.conn.seat = seat;
     who.conn.watching = false;
     this.seats.set(id, seat);
@@ -193,6 +216,8 @@ export class Room {
     this.world = null;
     for (const s of [...this.seats.values()]) if (!s.conn) this.seats.delete(s.id);
     this.seatWatchers();
+    for (const c of [...this.conns]) if (c.setup) this.admit(c.setup);
+    this.pickHost();
     this.syncRoom();
   }
 
@@ -225,7 +250,7 @@ export class Room {
   }
   syncRoom() {
     const base = { k: "room", code: this.code, state: this.state, host: this.host, target: this.target, crew: this.crewList(), watchers: this.watchers.length, helpers: this.state === "lobby" ? this.helpers() : undefined };
-    for (const c of this.conns) if (c.seat || c.watching) c.send(JSON.stringify({ ...base, you: c.seat?.id ?? null }));
+    for (const c of this.conns) if (c.seat || c.watching || c.setup) c.send(JSON.stringify({ ...base, you: c.seat?.id ?? null, setup: c.setup ? true : undefined }));
   }
   fullState() { return JSON.stringify({ k: "full", ...this.world.full(), over: this.state === "over" ? this.world.results() : undefined }); }
   broadcast(text) { for (const c of this.conns) if (c.seat || c.watching) c.send(text); }

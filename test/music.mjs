@@ -19,11 +19,11 @@ await p.addInitScript(() => {
 await p.goto(url);
 const songs = () => p.evaluate(() => songs.map(({ node, ...s }) => s));
 check(!(await songs()).length, "silent until the first click");
-await p.click("#name");
+await p.click("#joinOpen"); await p.click("#joinBack");
 await p.waitForFunction(() => songs.length, null, { timeout: 15000 }); await p.waitForTimeout(1500);
 let db = await p.evaluate(() => loud());
 check(db > -40, `the title screen plays the song, at ${db.toFixed(1)} dBFS`);
-await p.fill("#name", "Music"); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
+await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
 await p.waitForTimeout(2000);
 await p.click("#ready");
 await p.waitForFunction(() => window.__hatch().V.phase === "wave", null, { timeout: 150000 });

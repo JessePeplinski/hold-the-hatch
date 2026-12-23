@@ -22,17 +22,19 @@ input { font: 700 18px/1 "Barlow Semi Condensed", system-ui, sans-serif; color: 
 input::placeholder { color: #8a8576; }
 
 .screen { position: fixed; inset: 0; overflow: auto; padding: max(20px, env(safe-area-inset-top)) 20px 24px; z-index: 5; }
-#home { display: grid; grid-template: "t f" auto "p f" auto "s f" minmax(200px, 1fr) / minmax(0, 1fr) minmax(320px, 430px); gap: 0 40px; max-width: 1180px; margin: auto; }
+#home { display: grid; grid-template: "t s" auto "p s" auto "f s" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); gap: 0 40px; max-width: 1180px; margin: auto; }
 #home::before { content: ""; position: fixed; inset: 0; background: linear-gradient(90deg, rgba(20,23,31,.82), rgba(20,23,31,.3) 55%, rgba(20,23,31,.62)); z-index: -1; }
 #home h1 { grid-area: t; margin-bottom: 14px; }
-#stage { grid-area: s; width: 100%; height: 100%; min-height: 0; max-width: 560px; touch-action: pan-y; cursor: grab; } #stage:active { cursor: grabbing; }
+#stage { grid-area: s; width: 100%; height: 100%; min-height: 0; justify-self: center; max-width: 640px; touch-action: pan-y; cursor: grab; } #stage:active { cursor: grabbing; }
 .pitch { grid-area: p; font-size: clamp(18px, 2vw, 24px); max-width: 24ch; }
-#join { grid-area: f; }
+#join { grid-area: f; display: grid; gap: 12px; align-content: start; width: 100%; max-width: 380px; margin-top: clamp(16px, 5vh, 44px); }
+#join > button:not(.link), #joinCode { font-size: 24px; padding: 18px; } #join > .link { justify-self: start; padding-left: 0; color: var(--paper); }
+#codeRow { display: grid; gap: 10px; } #code { font: 400 44px/1 "Saira Stencil One", Impact, sans-serif; letter-spacing: .12em; text-align: center; color: var(--sign); }
 .card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
-.card.wide { max-width: 860px; margin: auto; gap: 20px; }
+.card.wide { max-width: 860px; margin: auto; gap: 20px; } #lobby .card.wide { max-width: 1060px; }
 /* The crew stands on top of the panel. */
 #lobby { align-content: safe center; justify-items: center; } #lobby .card { width: 100%; margin: 0 auto; }
-#lineup { position: relative; width: 100%; max-width: 1000px; height: clamp(120px, calc(100vh - 640px), 300px); pointer-events: none; }
+#lineup { position: relative; width: 100%; max-width: 1000px; height: clamp(120px, calc(100vh - 600px), 300px); pointer-events: none; }
 #lineup #stage { max-width: none; display: block; }
 #lineNames span { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 15px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 4px #000; } #lineNames.small span { font-size: 13px; } .in-lobby #over { visibility: hidden; } #lineNames .mine { color: var(--sign); } #lineNames .bot { color: #d3cab2; font-weight: 500; }
 #lobby, #end { display: grid; background: rgba(20,23,31,.45); }
@@ -46,39 +48,36 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 .roles button i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
 .roles button span { grid-column: 1 / -1; font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--dim); }
 .roles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
-.nameRow { display: grid; gap: 10px; }
-.tabs { display: grid; grid-template-columns: 1fr 1fr; background: #10131a; border-radius: 8px; padding: 4px; gap: 4px; }
-.tabs button { background: none; color: var(--dim); padding: 9px; } .tabs button[aria-selected=true] { background: #2a303d; color: var(--paper); }
-/* Both panes share one cell, so the Host button stays put when you switch. */
-.panes { display: grid; } .panes > div { grid-area: 1 / 1; display: grid; gap: 8px; align-content: start; min-width: 0; } .panes > .off { visibility: hidden; }
+.part { display: grid; gap: 8px; align-content: start; min-width: 0; } .partHead { display: flex; justify-content: space-between; align-items: center; } #shuffle { padding: 7px 12px; font-size: 15px; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .tiles button { display: grid; justify-items: center; gap: 2px; padding: 8px 4px 9px; border: 2px solid transparent; } .tiles canvas { width: 48px; height: 48px; }
 .tiles button b { display: flex; align-items: center; gap: 6px; } .tiles button b::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
 .tiles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
-#perk { font-weight: 700; } #paneJob .note { font-size: 14px; }
+#perk { font-weight: 700; } #job .note { font-size: 14px; }
 #lookRows { display: grid; gap: 6px; } .lookRow { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 8px; } .lookRow > span { color: var(--dim); }
 .stepper { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; text-align: center; background: #10131a; border-radius: 6px; font-weight: 700; } .stepper button { padding: 5px 0 8px; font-size: 22px; line-height: 1; }
 .swatches { display: flex; gap: 6px; } .swatches button { flex: 0 1 34px; height: 32px; padding: 0; background: var(--c); border: 3px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1px rgba(243,231,201,.28); } .swatches button[aria-pressed=true] { border-color: var(--paper); }
-.or { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
-#code { text-transform: uppercase; }
+#code { text-transform: uppercase; } #code::placeholder { color: #4b5160; }
 #err { color: #ff9a8c; font-weight: 700; } #err:empty { display: none; }
 #invited { font-size: 19px; font-weight: 700; color: var(--sign); }
 .invite { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; }
 #bigCode { font: 400 clamp(54px, 9vw, 92px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); display: block; user-select: text; }
 .share { display: flex; flex-wrap: wrap; gap: 8px; }
 .share p { flex-basis: 100%; font-size: 18px; font-weight: 700; user-select: text; overflow-wrap: anywhere; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-.cols > div { display: grid; gap: 8px; align-content: start; }
+#setup { display: grid; grid-template: "name job look" auto "crew job look" 1fr / .8fr 1.15fr 1fr; gap: 16px 24px; }
+#nameBox { grid-area: name; } #job { grid-area: job; } #look { grid-area: look; } #crewCol { grid-area: crew; }
 #crew, #crew2 { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
 #crew li, #crew2 li { display: flex; align-items: center; gap: 7px; min-height: 28px; font-weight: 700; min-width: 0; }
 #crew li b, #crew2 li b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #crew li i, #crew2 li i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); flex: none; }
 #crew li small, #crew2 li small { color: var(--dim); font-weight: 500; }
 #crew li button, #crew2 li button { margin-left: auto; padding: 5px 8px; font-size: 13px; }
-.launch { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
-#helpers { display: flex; align-items: center; gap: 8px; }
-#helpers button { padding: 8px 13px; } #target { min-width: 1.6em; text-align: center; font-size: 20px; }
-#start { font-size: 20px; padding: 15px 26px; }
+/* Guests came through an invite already, so theirs is one small line. */
+.guest .invite > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .guest #bigCode { font-size: 38px; } .guest .share { justify-content: flex-end; } .guest .share p { display: none; } .guest .share button { font-size: 15px; padding: 8px 12px; } .guest #copyChat { background: #2a303d; color: var(--paper); } .guest #copyChat:hover { background: #38404f; }
+.launch { display: flex; align-items: center; gap: 16px; } #waiting { margin-left: auto; text-align: right; } #start { margin-left: auto; }
+#helpers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#helpers span { flex-basis: 100%; } #helpers button { padding: 8px 13px; } #target { min-width: 1.6em; text-align: center; font-size: 20px; }
+:is(#start, #jump) { font-size: 20px; padding: 15px 26px; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 #hud button, #hud [title] { pointer-events: auto; }
@@ -160,20 +159,32 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (max-width: 1280px) { #feed { bottom: 190px; } }
 @media (max-width: 1140px) { #build { max-width: calc(100vw - 230px); left: auto; right: 12px; transform: none; justify-content: flex-end; } #build button { width: 58px; font-size: 11px; } body:not(.touch) #gear { left: auto; right: 12px; transform: none; } #guns > *, #gear > :not(#guns) { width: 56px; font-size: 11px; } }
 @media (max-width: 760px) {
-  #home { grid-template: "t" "s" "f" / minmax(0, 1fr); align-content: start; gap: 10px; } #home h1 { margin-bottom: 0; } #home .pitch { display: none; }
-  #home h1 { font-size: min(46px, 12vw); } #home h1 br { display: none; } .nameRow { grid-template-columns: auto 1fr; align-items: center; }
-  #home #stage { height: clamp(140px, 25vh, 230px); justify-self: center; } #home .card { padding: 14px; } .tiles canvas { width: 38px; height: 38px; } .tiles button { padding: 5px 2px 7px; font-size: 14px; } .tiles button b { gap: 4px; } .tiles button b::before { width: 8px; height: 8px; } #paneJob .note { display: none; } .panes > .off { display: none; }
+  .tiles canvas { width: 38px; height: 38px; } .tiles button { padding: 5px 2px 7px; font-size: 14px; } .tiles button b { gap: 4px; } .tiles button b::before { width: 8px; height: 8px; } #job .note { display: none; }
   #lineup { height: clamp(110px, 40vw, 260px); }
-  .invite, .cols { grid-template-columns: 1fr; gap: 14px; }
+  .invite { grid-template-columns: 1fr; gap: 14px; } #lobby .card { padding: 14px 16px; }
+  #setup { grid-template: "name" "job" "look" "crew" / minmax(0, 1fr); } #nameBox { grid-template-columns: auto 1fr; align-items: center; }
+  /* Guests see their own controls right under the crew. */
+  .guest .invite { order: 1; } .guest .launch { order: 2; } .guest .share { justify-content: flex-start; }
 }
+/* Upright: title, survivor, then the buttons in reach of a thumb. */
+@media (max-width: 760px), (orientation: portrait) {
+  #home { grid-template: "t" auto "p" auto "s" minmax(140px, 1fr) "f" auto / minmax(0, 1fr); gap: 10px; max-width: 600px; } #home h1 { margin-bottom: 0; font-size: min(72px, 12vw); } #home h1 br { display: none; }
+  #join { max-width: none; margin-top: 0; } #join > .link { justify-self: center; } #invited { text-align: center; }
+}
+/* The card scrolls by itself, so the crew above it and the way in stay on screen. */
+@media (max-width: 1000px) {
+  #lobby { grid-template-rows: auto minmax(0, 1fr); } #lobby .card { align-self: start; margin-top: 18px; max-height: calc(100% - 18px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+  #lobby .launch { position: sticky; bottom: 0; background: var(--ink); margin: 0 -20px; padding: 10px 20px 12px; z-index: 1; } #start, #jump { padding: 13px 20px; }
+}
+@media (min-width: 761px) and (max-width: 1000px) { #setup { grid-template: "name job" auto "crew job" auto "crew look" 1fr / 1fr 1fr; } }
 /* Short screens (phones held sideways): everything needed to join fits without scrolling. */
 @media (max-height: 480px) {
-  #home h1 { font-size: 58px; } .pitch { font-size: 17px; } .screen { padding: 10px 14px; } .card { padding: 12px; gap: 7px; }
-  #lineup { height: 100px; }
-  #home h1 { margin-bottom: 0; } #home .pitch, #paneJob p { display: none; } .panes > .off { display: none; } .tabs button { padding: 5px; }
-  .nameRow { grid-template-columns: auto 1fr; align-items: center; } #shuffle { padding: 6px; }
-  .tiles button { padding: 5px 4px; } .tiles canvas { display: none; } #lookRows { gap: 4px; } .stepper button { padding: 1px 0 4px; } .swatches button { height: 26px; }
-  #invited { font-size: 16px; } .link { padding: 2px; } input { padding: 8px 10px; }
+  .pitch { font-size: 17px; } .screen { padding: 10px 14px; } #lobby .card { padding: 12px 12px 0; gap: 10px; } #lobby .launch { padding: 7px 12px; margin: 0 -12px; } #start, #jump { padding: 10px 18px; }
+  #lineup { height: 100px; } .part { gap: 5px; } .invite > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; } #bigCode { font-size: 38px; } .share { justify-content: flex-end; } .share p { display: none; } .share button { padding: 8px 12px; } #shuffle { padding: 6px; }
+  .tiles button { padding: 7px 2px; font-size: 13px; } .tiles button b { gap: 4px; } .tiles button b::before { width: 8px; height: 8px; } .tiles canvas { display: none; } #lookRows { gap: 4px; } .stepper button { padding: 1px 0 4px; } .swatches button { height: 26px; }
+  #home { grid-template: "t s" auto "p s" auto "f s" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; max-width: 900px; } #home h1 { font-size: 54px; margin-bottom: 8px; } #home h1 br { display: inline; }
+  #join { gap: 8px; margin-top: 12px; } #join > button:not(.link), #joinCode { font-size: 20px; padding: 13px; } #join > .link { justify-self: start; padding: 2px 0; } #invited { font-size: 17px; text-align: left; }
+  #codeRow { grid-template-columns: 1fr auto; } #codeRow label { grid-column: 1 / -1; } #code { font-size: 30px; }
 }
 /* Phones: the map and sticks need the room, so panels shrink to the edges. */
 .touch #feed { top: 178px; bottom: auto; width: 190px; } .touch #feed li:nth-last-child(n+3) { display: none; } .touch #feed li { font-size: 12px; }

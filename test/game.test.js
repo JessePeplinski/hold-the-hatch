@@ -408,6 +408,11 @@ test("everybody sees the look you picked, and nonsense gets a valid one", () => 
   const seen = (from, who) => from.last("room").crew.find((x) => x.id === who.last("room").you).look;
   assert.deepEqual(seen(b, a), mine); for (const x of [b, c]) assert.ok(cleanLook(seen(a, x)));
   r.message(a, '["start"]'); r.close(a); const a2 = hi(1, [0, 0, 0, 0, 0, 0]); assert.deepEqual(seen(b, a2), [0, 0, 0, 0, 0, 0], "coming back with a new look updates it");
+  r.message(b, '["look",[1,2,3,4,5,1]]'); assert.deepEqual(seen(a2, b), [1, 2, 3, 4, 5, 1], "you can change after joining");
+  r.message(b, '["look",[99,0,0,0,0,0]]'); r.message(b, '["look"]'); assert.deepEqual(seen(a2, b), [1, 2, 3, 4, 5, 1], "nonsense changes nothing");
+  const full = new Room("FULL", 1, () => 0), all = Array.from({ length: 17 }, (_, n) => { const x = conn(); full.open(x); full.message(x, JSON.stringify(["hi", "token-10" + (100 + n), "P" + n, "medic", mine])); return x; }), last = all[16];
+  assert.equal(last.last("room").you, null); full.message(last, '["look",[1,1,1,1,1,1]]'); full.message(last, '["role","digger"]'); full.message(all[0], JSON.stringify(["kick", all[5].last("room").you]));
+  const got = last.last("room").crew.find((x) => x.id === last.last("room").you); assert.deepEqual([got.look, got.role], [[1, 1, 1, 1, 1, 1], "digger"], "changes made while waiting for a seat stick");
   assert.equal(cleanLook([0, 0, 0, 0, 0, 6]), null); assert.equal(cleanLook([0.5, 0, 0, 0, 0, 0]), null);
   assert.deepEqual(lookFor("Rusty"), lookFor("Rusty")); assert.ok(new Set(["Rusty", "Dot", "Gizmo", "Hank", "Olive"].map((n) => lookFor(n).join())).size === 5);
 });
@@ -510,4 +515,17 @@ test("tasks are suggested by job, people before bots, and nobody is left out", a
   assert.ok([...suggest(["rack", "hunt"], [P("m", "medic", false), P("b", "builder", true), P("g", "gunner", true)]).values()].includes("m"));
   assert.equal(new Set(suggest(["frames0", "rack", "gen"], [P("x", "builder", false), P("y", "builder", false), P("w", "builder", false)]).values()).size, 3);
   assert.equal(suggest(["rack"], []).size, 0); assert.equal(suggest(["mystery"], [P("a", "medic", false)]).get("mystery"), "a");
+});
+
+test("names can change in the lobby, and joining a running game starts with setting up", () => {
+  const r = new Room("TEST", 1, () => 0), hi = (n, setup) => { const c = conn(); r.open(c); r.message(c, JSON.stringify(["hi", "token-000" + n, "", "medic", [0, 0, 0, 0, 0, 0], setup])); return c; };
+  const a = hi(1, 1), names = () => a.last("room").crew.filter((c) => !c.bot).map((c) => c.name);
+  assert.deepEqual(names(), ["Survivor 1"], "in the lobby you are seated right away");
+  r.message(a, '["name","  Ana<b> "]'); assert.deepEqual(names(), ["Anab"]); r.message(a, '["name",""]'); assert.deepEqual(names(), ["Survivor 1"]); r.message(a, '["name","Ana"]');
+  r.message(a, '["start"]'); const b = hi(2, 1), c = hi(3, 1);
+  assert.equal(b.last("room").setup, true); assert.equal(b.last("room").you, null); assert.deepEqual(names(), ["Ana"]);
+  r.message(b, '["name","Bo"]'); r.message(b, '["role","digger"]'); r.message(b, '["in"]');
+  const you = b.last("room"), p = r.world.players.get(you.you); assert.equal(you.setup, undefined); assert.deepEqual([p.name, p.role], ["Bo", "digger"]); assert.ok(b.last("full")); assert.deepEqual(names(), ["Ana", "Bo"]);
+  r.close(b); const b2 = hi(2, 1); assert.equal(b2.last("room").you, you.you, "coming back skips the setup");
+  r.state = "over"; r.message(a, '["again"]'); assert.ok(c.last("room").you, "back in the lobby, whoever was setting up gets a seat"); assert.equal(c.last("room").setup, undefined);
 });

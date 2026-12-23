@@ -5,7 +5,7 @@ const b = await chromium.launch({ channel: "chrome" });
 const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
 p.setDefaultTimeout(8000);
 await p.goto(process.argv[2] || "http://localhost:8787");
-await p.fill("#name", "Hopper"); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])");
+await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.fill("#name", "Hopper");
 await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForTimeout(500);
 // Walk in from each side and press F on the first frame the browser thinks we are in range.
 const res = await p.evaluate(async ({ c, T }) => {

@@ -858,10 +858,9 @@ export class Stage {
     el.onpointermove = (e) => { if (this.drag === undefined) return; this.turn += (e.clientX - this.drag) * 0.012; this.yaw = this.turn; this.drag = e.clientX; };
     el.onpointerup = el.onpointercancel = () => (this.drag = undefined);
   }
-  // Turn the short way round to show the front or the back.
-  face(back) { const to = back ? Math.PI - 0.5 : 0; this.turn = this.yaw + Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)); }
-  hop() { this.hopAt = performance.now(); }
   wave() { this.waveAt = performance.now(); }
+  // In the lobby: turn round to show off a new pack, wave for anything else, hop for a whole new outfit.
+  show(id, k) { const a = this.cast.get(id); if (a) a[k === "pack" ? "turnAt" : k ? "waveAt" : "hopAt"] = performance.now(); }
   // Fits a box this wide, between these two heights, into the canvas. False while there is nothing to draw on.
   fit(wide, low, high) {
     const w = this.el.clientWidth, h = this.el.clientHeight, dpr = Math.min(2, devicePixelRatio || 1), key = [w, h, dpr, wide, low, high].join();
@@ -898,7 +897,8 @@ export class Stage {
       const s = this.calm ? 1 : Math.min(1, dt * 7); a.x += (x - a.x) * s; a.y += (y - a.y) * s; a.z += (z - a.z) * s;
       seen.add(p.id);
       this.put("step", M(null, x, y, z, 0, 0, 0, 1, back ? 4.4 : 1, 1));
-      const base = M(null, a.x, a.y, a.z, -Math.PI / 2 - a.x * 0.0022 + Math.sin((this.calm ? 0 : now / 1500) + i * 1.9) * 0.12);
+      const t = (now - (a.turnAt ?? -9e9)) / 2200, r = t > 0 && t < 1 ? Math.min(1, Math.min(t, 1 - t) * 5) : 0, turned = (this.calm ? Math.ceil(r) : r * r * (3 - 2 * r)) * (Math.PI - 0.5);
+      const base = M(null, a.x, a.y, a.z, turned - Math.PI / 2 - a.x * 0.0022 + Math.sin((this.calm ? 0 : now / 1500) + i * 1.9) * 0.12);
       this.figure(base, p.role, p.look || lookFor(p.name), now, a, i * 1.3, true);
       // Front row names go on the step, back row names overhead.
       _p.set(a.x, back ? a.y + 52 : -7, back ? a.z : 14).project(this.cam);
