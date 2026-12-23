@@ -29,7 +29,7 @@ input::placeholder { color: #8a8576; }
 #join { grid-area: f; display: grid; gap: 12px; align-content: start; width: 100%; max-width: 380px; margin-top: clamp(16px, 5vh, 44px); }
 #join > button:not(.link), #joinCode { font-size: 24px; padding: 18px; } #join > .link { justify-self: start; padding-left: 0; color: var(--paper); }
 #codeRow { display: grid; gap: 10px; } #code { font: 400 44px/1 "Saira Stencil One", Impact, sans-serif; letter-spacing: .12em; text-align: center; color: var(--sign); }
-.mutes { display: flex; gap: 8px; } .mutes button { min-width: 104px; min-height: 44px; background: rgba(42,48,61,.8); } .mutes button:hover { background: #38404f; } button[data-mute].off { color: var(--dim); text-decoration: line-through; }
+.mutes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .mutes button { min-height: 44px; text-align: center; background: rgba(42,48,61,.8); } .mutes button:hover { background: #38404f; } button[data-mute].off { color: var(--dim); text-decoration: line-through; }
 .card { background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 10px; align-self: center; }
 .card.wide { max-width: 860px; margin: auto; gap: 20px; } #lobby .card.wide { max-width: 1060px; }
 /* The crew stands on top of the panel. */
