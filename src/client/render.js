@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, TITAN, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, BOTS, BOT_KINDS, TITAN, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -419,6 +419,12 @@ export class Renderer {
     else if (k === "cook") { this.puff(l, x, y, 7, "#efe6da", 14, 1.1, 13, 20, 40); this.spray(l, x, y, 8, "#ff9a3a", 50, 0.6, 3.5, 12, 90); }
     else if (k === "hatch") this.ringAt(l, x, y, 36, "#f3e7c9", 0.4);
     else if (k === "jump") { const p = v.players.get(f[4]); if (p && p.id !== meId) p.jumpAt = now; this.puff(l, x, y, 4, "#c9b790", 26, 0.4, 9, 2, 6); }
+    else if (k === "skill") {
+      const c = ROLES[f[5]].color; this.ringAt(l, x, y, 90, c, 0.6); this.ringAt(l, x, y, 46, c, 0.45); this.spray(l, x, y, 22, c, 130, 0.7, 5, 14, 130);
+      this.text.push({ l, x, y, h: 58, s: SKILLS[f[5]].name + "!", t: 1.5, color: c });
+      if (f[5] === "cook") for (const q of v.players.values()) this.ringAt(q.l, q.rx, q.ry, 40, c, 0.6);
+    }
+    else if (k === "shake") { this.rings.push({ l, x, y, r: f[4], t: f[5], life: f[5], color: "#f0b35a", warn: true }); this.puff(l, x, y, 8, l ? "#7d5f45" : "#a89778", f[4] * 0.7, 0.8, 16); }
     else if (k === "warn") this.rings.push({ l, x, y, r: f[4], t: 1.2, life: 1.2, color: "#ff3a28", warn: true });
     else if (k === "burst") { this.puff(l, x, y, 14, l ? "#7d5f45" : "#a89778", 70, 1.1, 30, 4, 40); this.scrap(l, x, y, 16, ["#8a6446", "#847e74"], 170, 8, 8); this.scorch(l, x, y, 40); this.shake = Math.min(12, this.shake + 4); }
     else if (k === "roar") { // thin and pale: a red ring on the ground always means "get out"
@@ -505,6 +511,7 @@ export class Renderer {
     for (let i = 0; i < W * W; i++) { const t = v.terr[L][i]; if (t && (L ? t !== 1 && t !== 3 : true)) { const x = ((i % W) + 0.5) * T, y = (Math.floor(i / W) + 0.5) * T; if (vis(x, y)) this.prop(t, i, x, y); } }
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) this.struct(s, v, L, dt);
     for (const o of v.strays) if (o.l === L && vis(o.x, o.y)) this.stray(o, v);
+    for (const z of v.zones) if (z.l === L && vis(z.x, z.y)) this.zone(z, now, dt);
     for (const p of v.players.values()) if (p.l === L && vis(p.rx, p.ry)) this.player(p, p === me, v, dt);
     for (const e of v.robots.values()) if (e.l === L && (vis(e.rx, e.ry) || (e.big && Math.abs(e.rx - this.cam.x) < far + 260 && Math.abs(e.ry - this.cam.y) < far + 360))) { this.swell = e.big ? e : null; this.robot(e, dt, v); if (e.big) e.lift *= TITAN.size; this.swell = null; }
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
@@ -618,6 +625,7 @@ export class Renderer {
         if (f < 0.6 && Math.random() < dt * 14 * (1 - f)) this.puff(0, x + rnd(34), y + rnd(34), 1, "#39332e", 6, 1.8, 24, 32, 44); if (f < 0.3 && Math.random() < dt * 22) this.flame(0, x + rnd(34), y + rnd(34), 30, 2, 16);
       }
     } else if (s.k === "turret") {
+      if (s.hot) this.charged(l, x, y, base, now, dt);
       let d = s.aim - (s.look ??= s.aim); d = Math.atan2(Math.sin(d), Math.cos(d)); s.look += d * Math.min(1, dt * 16);
       const kick = Math.max(0, 1 - (now - (s.kick || 0)) / 90) * 4, a = s.look;
       this.put("turret", m); this.put("gun", M(null, x - Math.cos(a) * kick, base + 19, y - Math.sin(a) * kick, -a)); if (!s.off) this.light(x, y, base + 34, 66, "#4fc4e8", 0.45);
@@ -626,7 +634,7 @@ export class Renderer {
       this.build(s.k, m, s, v);
       if (s.up) { this.put("frame", m, WHITE, "#f7c12d", 0.75); if (s.grow > 0.02) this.build("steel", M(null, x, base, y, rot, 0, 0, 1.05, s.grow, 1.05), null, v); }
       if (s.off) { /* dark until it has power */ }
-      else if (s.k === "tesla") { this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
+      else if (s.k === "tesla") { if (s.hot) this.charged(l, x, y, base, now, dt); this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
       else if (s.k === "rack") this.rack(m, x, y);
       else if (s.k === "tower") this.light(x, y, 72, 130, "#ffe2a0", 0.7);
       else if (s.k === "gate") this.light(x, y, 32, 56, "#8dff6a", 0.4);
@@ -684,6 +692,22 @@ export class Renderer {
     if (two) { const d = 4.6, g = Math.cos(tilt) * d; this.grasp(b, -1, X - Math.cos(ry) * g, Y - Math.sin(tilt) * d, Z + Math.sin(ry) * g, tint, M(tool, -d, 0, 0), 4.5); }
     else this.limb(M(b, 1.5, 2.2, -6.8, 0.3, 0, -0.5 - step * 0.4), tint);
   }
+  charged(l, x, y, base, now, dt) {
+    this.flat("ring", x, y, base + 2, 22 + Math.sin(now / 60) * 2, "#8fe8ff", 1.2); this.light(x, y, base + 40, 170, "#8fe8ff", 1.3);
+    if (Math.random() < dt * 22) this.spray(l, x + rnd(8), y + rnd(8), 2, "#8fe8ff", 100, 0.3, 4, base + 26, 90);
+  }
+  // Healing zones and brambles. Both fade in their last second. Never red: that means danger to you.
+  zone(z, now, dt) {
+    const k = Math.min(1, z.t), heal = z.k === "heal", c = heal ? "#7dffa6" : "#8fce5a";
+    this.flat("disc", z.x, z.y, 1.5, z.r, c, (heal ? 0.2 + 0.05 * Math.sin(now / 260) : 0.14) * k); this.flat("ring", z.x, z.y, 1.8, z.r, c, 0.8 * k);
+    if (heal) {
+      this.put("chunk", M(null, z.x, 2.4, z.y, 0, 0, 0, 30 * k, 2, 9 * k), "#eafff0", "#7dffa6", 0.9); this.put("chunk", M(null, z.x, 2.4, z.y, 0, 0, 0, 9 * k, 2, 30 * k), "#eafff0", "#7dffa6", 0.9);
+      this.light(z.x, z.y, 40, z.r * 1.8, c, 0.8 * k);
+      if (Math.random() < dt * 16) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * z.r; this.bit({ l: z.l, x: z.x + Math.cos(a) * d, y: z.y + Math.sin(a) * d, h: 4, vx: 0, vy: 0, vh: 34, t: 0.9, c: C3(c), size: 5, add: true, k: 1.5 }); }
+      return;
+    }
+    for (let i = 0; i < 19; i++) { const a = i * 2.4, d = Math.sqrt((i + 0.5) / 19) * z.r * 0.92; this.put("tree", M(null, z.x + Math.cos(a) * d, -3, z.y + Math.sin(a) * d, i * 1.7, 0, Math.sin(now / 300 + i) * 0.06, (0.42 + (i % 4) * 0.06) * k), "#86c255"); }
+  }
   player(p, mine, v, dt) {
     const now = this.now, tint = ROLES[p.role].color, x = p.rx, y = p.ry, h = this.height(p, v);
     this.hot = now - (p.flash || 0) < 110 ? 2.4 : 1;
@@ -715,6 +739,8 @@ export class Renderer {
     }
     this.ghosting = false; this.wash = null; this.hot = 1;
     if (mine) this.flat("ring", x, y, p.floor + 1.8, 15, "#ffffff", 0.75);
+    // Job abilities at work: orange for rapid fire, pink for hot loads, blue for the dinner bell.
+    for (const [b, r] of [["rapid", 19], ["hot", 22], ["tough", 25]]) if (p.buff?.[b]) { const c = ROLES[{ rapid: "gunner", hot: "armorer", tough: "cook" }[b]].color; this.flat("ring", x, y, p.floor + 1.6, r + Math.sin(now / 90) * 1.5, c, 1); if (Math.random() < dt * 9) this.bit({ l: p.l, x: x + rnd(10), y: y + rnd(10), h: h + 6, vx: 0, vy: 0, vh: 46, t: 0.6, c: C3(c), size: 4, add: true, k: 1.6 }); }
     if (p.heal && Math.random() < dt * 14) this.bit({ l: p.l, x: x + rnd(9), y: y + rnd(9), h: h + 8, vx: 0, vy: 0, vh: 40, t: 0.7, c: C3("#7dffa6"), size: 5, add: true, k: 1.6 });
     if (run > 0.5 && !air && Math.random() < dt * 5) this.puff(p.l, x, y, 1, p.l ? "#7d6a58" : "#b8a684", 5, 0.45, 7, p.floor + 2, 7);
     this.light(x, y + 6, h + 74, mine ? 225 : 130, "#ffe9c4", mine ? 1 : 0.5); if (mine) this.lights[this.lights.length - 1].mine = 1;
@@ -830,6 +856,10 @@ export class Renderer {
       const [x, y] = this.screen(s.x, s.y, s.top || 30);
       if (s.k === "breach") { if (s.done < 1) this.bar(x, y, 32 * z, 1 - s.done, "#4fb7a8"); } else if (s.done < 1) this.bar(x, y, 28 * z, s.done, "#f7c12d");
       else this.bar(x, y - (main ? 14 : 4), (main ? 96 : 28) * z, f, f < 0.35 ? "#e5483a" : main ? "#a6e06b" : "#f3e7c9", main ? 7 : 4);
+    }
+    for (const e of v.robots.values()) if (e.l === L && e.stun && vis(e.rx, e.ry)) {
+      const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r * 2.2 + 6);
+      c.fillStyle = "#ffe08a"; for (let i = 0; i < 3; i++) { const a = now / 180 + i * 2.094; c.beginPath(); c.arc(x + Math.cos(a) * 11 * z, y + Math.sin(a) * 4 * z, 2.8 * z, 0, TAU); c.fill(); }
     }
     for (const e of v.robots.values()) if (e.l === L && e.hp < 100 && e.k !== "seg" && !BOTS[e.k].boss && vis(e.rx, e.ry)) { const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r * 2.6 + 8); this.bar(x, y, Math.max(20, e.r * 2) * z, e.hp / 100, "#ff7a5a", 3); }
     if (me && !me.down && ui.ghost && ui.ghost.k === "turret") this.reachOf(ui.ghost, v, L);

@@ -1,5 +1,5 @@
 // Helper survivors. They fill empty seats, drive the title screen and double as the balance test.
-import { W, T, MID, BUILD, REACH, TERR, WEAPONS, AMMO } from "./defs.js";
+import { SKILL, W, T, MID, BUILD, REACH, TERR, WEAPONS, AMMO } from "./defs.js";
 import { at, solid, outward } from "./grid.js";
 const mid = (c) => (c + 0.5) * T;
 const C = mid(MID);
@@ -71,6 +71,26 @@ function workOn(g, p, l, x, y, dt, reach = REACH * 0.8, dig = false) {
   else go(g, p, l, x, y, dt, dig);
 }
 
+// When a helper would press Q. Each one waits for a moment where it clearly helps.
+const count = (list, f) => { let n = 0; for (const q of list) if (f(q)) n++; return n; };
+function useSkill(g, p, foe) {
+  const crew = [...g.players.values()].filter((q) => !q.away), near = (q, r) => q.l === p.l && dist(q.x, q.y, p.x, p.y) < r;
+  const pack = foe && count(g.robots.values(), (e) => e.l === foe.l && dist(e.x, e.y, foe.x, foe.y) < 2.4 * T) >= 4;
+  const ask = {
+    builder: () => count(g.structs.values(), (s) => (s.l === 2 || s.l === p.l) && s.done >= 1 && s.hp < s.max * 0.65 && near({ ...s, l: p.l }, SKILL.patch.near)) >= 3,
+    gunner: () => foe && !p.own.has("fists") && dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T,
+    digger: () => pack && dist(foe.x, foe.y, p.x, p.y) < SKILL.cave.reach,
+    farmer: () => pack && dist(foe.x, foe.y, p.x, p.y) < SKILL.bramble.reach,
+    sparky: () => count(g.robots.values(), (e) => e.l === 0 && dist(e.x, e.y, C, C) < 10 * T) >= 6,
+    medic: () => crew.some((q) => q.down && near(q, SKILL.heal.r)) || count(crew, (q) => !q.down && q.hp < q.max * 0.6 && near(q, SKILL.heal.r)) >= 2,
+    armorer: () => foe && count(crew, (q) => !q.down && near(q, SKILL.hot.near)) >= Math.min(2, crew.length),
+    cook: () => count(crew, (q) => !q.down && q.hp < q.max * 0.55) >= Math.max(1, crew.length / 4),
+  }[p.role];
+  if (!ask()) return;
+  if (foe) { p.inp.ax = foe.x; p.inp.ay = foe.y; }
+  g.skill(p);
+}
+
 export function think(g, p, dt) {
   const b = (p.brain ||= { next: g.rand(), job: null });
   const inp = p.inp;
@@ -89,6 +109,7 @@ export function think(g, p, dt) {
     if (b.pressing) for (const s of g.structs.values()) if (s.k === "press" && s.done >= 1) return workOn(g, p, 1, s.x, s.y, dt);
   }
   const foe = g.nearestRobot(p.l, p.x, p.y, (g.towerOf(p) ? 14 : 8) * T);
+  if (g.phase === "wave" && p.rest <= 0 && g.rand() < dt * 0.7) useSkill(g, p, foe);
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
     inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T * (g.towerOf(p) ? 1.6 : 1) + foe.r;

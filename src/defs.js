@@ -50,6 +50,26 @@ export const ROLES = {
 };
 export const ROLE_IDS = Object.keys(ROLES);
 // Cook: speed is how fast they work a cookfire, food is how much more they get out of each piece of meat.
+// One thing each job can do on Q, then wait for. The numbers are in SKILL.
+export const SKILLS = {
+  builder: { name: "Patch-up", cd: 45, text: "Mends everything near you at once" },
+  gunner: { name: "Rapid fire", cd: 45, text: "Double fire rate for 6 seconds, and no ammo used" },
+  digger: { name: "Cave-in", cd: 40, text: "Brings the ground down on robots, stuns them, fills tunnels" },
+  farmer: { name: "Brambles", cd: 40, text: "Thorns where you aim, slowing and cutting robots" },
+  sparky: { name: "Overcharge", cd: 45, text: "One turret or coil fires far faster, even with no power" },
+  medic: { name: "Healing zone", cd: 50, text: "Heals everyone inside and gets the downed back up" },
+  armorer: { name: "Hot loads", cd: 50, text: "Nearby crew get full guns and hit 40% harder" },
+  cook: { name: "Dinner bell", cd: 75, text: "The whole crew heals and takes half damage for a bit" },
+};
+export const SKILL = {
+  patch: { near: 4 * T, share: 0.4, main: 0.05 }, rapid: { time: 6, cd: 0.5 },
+  cave: { reach: 6 * T, wait: 0.7, r: 2.3 * T, fill: 1.6 * T, dmg: 110, stun: 3 },
+  bramble: { reach: 7 * T, r: 2.4 * T, time: 9, dps: 20, slow: 0.4 },
+  charge: { time: 10, speed: 2.5 }, heal: { r: 2.6 * T, time: 8, hps: 12, raise: 4 },
+  hot: { near: 5 * T, time: 8, dmg: 1.4 }, bell: { time: 8, heal: 40, hurt: 0.5 },
+};
+export const ZONES = ["heal", "bramble"];
+export const BUFFS = ["rapid", "hot", "tough"]; // sent as bits, in this order
 export const COOK = { speed: 2, food: 1.5 };
 // Armorer: load speeds up reloading for them and anyone within near, press is their speed there, cost is what guns and grenades cost them.
 export const ARMORER = { load: 1.3, near: 4 * T, press: 2, cost: 0.75 };

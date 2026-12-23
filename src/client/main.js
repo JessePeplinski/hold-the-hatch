@@ -1,4 +1,4 @@
-import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -144,6 +144,8 @@ function sound([k, l, x, y, a, b, c]) {
   else if (k === "sw") { if (b !== room?.you) play("swing", near(x, y) * 0.6); }
   else if (k === "rk") play("rocket", near(x, y));
   else if (k === "nade" || k === "jump") play(k, near(x, y) * 0.7);
+  else if (k === "skill") { play("skill", a === room?.you || b === "cook" ? 1 : near(x, y) * 0.7); if (b === "cook") play("bell"); }
+  else if (k === "shake") play("dig", near(x, y));
   else if (k === "lob") play("lob", near(x, y));
   else if (k === "bul") play("orb", near(x, y) * 0.7);
   else if (k === "tink" || k === "cook" || k === "loot") play(k, near(x, y));
@@ -204,14 +206,15 @@ function closeDialogs() { for (const d of document.querySelectorAll("dialog[open
 const SHIFTS = [["Works up top", ROLE_IDS.filter((id) => !ROLES[id].below)], ["Works below", ROLE_IDS.filter((id) => ROLES[id].below)]];
 function roleButtons(box) {
   const button = (id) => {
-    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("span", { textContent: ROLES[id].perk }));
+    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("span", { textContent: `${ROLES[id].perk}. ${SKILLS[id].name}: ${SKILLS[id].text.toLowerCase()}` }));
     b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
     b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
     return b;
   };
   box.replaceChildren(...SHIFTS.map(([title, ids]) => { const g = el("div", {}, el("h3", { textContent: title }), ...ids.map(button)); g.setAttribute("role", "group"); g.setAttribute("aria-label", title); return g; }));
 }
-function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); countJobs(); }
+const skillLine = (id) => `${isTouch ? "Ability" : "Q"}: ${SKILLS[id].name}. ${SKILLS[id].text}.`;
+function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); setText($("perkSkill"), skillLine(role)); countJobs(); }
 // Each job tile says how many of the crew have it, helper bots too, so people can spread out.
 function countJobs() {
   if (!room) return;
@@ -231,7 +234,7 @@ function lockJobs() {
   const wave = V.phase === "wave";
   for (const b of [...$("boardJobs").children, ...$("playRoles").querySelectorAll("button")]) if (b.disabled !== wave) b.disabled = wave;
   setText($("crewNote"), wave ? "You can switch jobs when this wave is over." : "You can switch jobs between waves.");
-  setText($("boardNote"), wave ? `You are the ${ROLES[role].name}. You can switch when this wave is over.` : `${ROLES[role].name}: ${ROLES[role].perk}.`);
+  setText($("boardNote"), wave ? `You are the ${ROLES[role].name}. You can switch when this wave is over.` : `${ROLES[role].name}: ${ROLES[role].perk}. ${skillLine(role)}`);
 }
 
 // ---------- the crew, and your survivor, in the lobby ----------
@@ -509,7 +512,32 @@ const atRack = (m) => !m.down && World.prototype.nearRack.call(V, { x: body.x, y
 const doing = (m) => ({ x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true, took: m.took, own: new Set(m.own) });
 const unarmed = (m) => m.own.includes("fists");
 const canCraft = (m) => World.prototype.canCraft.call(V, { x: body.x, y: body.y, l: m.l });
+// Your job's own move. The button counts down until it is back.
+let skillSeen = "", everSkill = !!store.get("hatch-skilled"), wasResting = false;
+function skill() {
+  const m = me();
+  if (!m || m.down || V.phase === "over" || V.phase === "won") return;
+  if (m.rest) { play("no"); return flashTip(`${SKILLS[m.role].name} is back in ${m.rest} seconds`); }
+  if (!isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y); send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(x), Math.round(y), 0); } // so it lands where you point right now
+  send("q");
+}
+function skillButton(m) {
+  const b = $("gSkill"), o = SKILLS[m.role];
+  if (skillSeen !== m.role) {
+    skillSeen = m.role;
+    const c = b.querySelector("canvas").getContext("2d"); c.clearRect(0, 0, 72, 72); c.drawImage(R.pics[JOB_PIC[m.role]], 0, 0, 72, 72);
+    setText(b.querySelector("span"), o.name); b.title = `${o.name}. ${o.text}`; b.style.setProperty("--c", ROLES[m.role].color);
+  }
+  setText(b.querySelector("b"), m.rest ? String(m.rest) : "");
+  b.style.setProperty("--left", `${(m.rest / o.cd) * 100}%`); b.classList.toggle("resting", !!m.rest);
+  if (m.rest && !everSkill) { everSkill = true; store.set("hatch-skilled", "1"); }
+  if (wasResting && !m.rest) play("ready");
+  wasResting = !!m.rest;
+  b.classList.toggle("nudge", !everSkill && !m.down);
+  b.ariaLabel = `${o.name}, ${m.rest ? `back in ${m.rest} seconds` : "ready"}`;
+}
 function gear(m) {
+  skillButton(m);
   for (const [id, n] of [["gNade", m.nade], ["gBand", m.band], ["gMeat", m.meat]]) { setText($(id).querySelector("b"), String(n)); $(id).classList.toggle("none", !n); }
   const held = m.gun + m.own, max = WEAPONS[m.gun].mag;
   if (gunSeen !== held) {
@@ -769,7 +797,7 @@ addEventListener("keydown", (e) => {
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
-  if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
+  if (e.code === "Space") jump(); else if (e.code === "KeyQ") skill(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
   else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); showBoard(false); } else if (e.code === "Tab") { showBoard($("board").hidden); play("ui"); } else if (e.code === "KeyM") toggleMute();
 });
@@ -832,7 +860,7 @@ const toggleMute = () => { const on = !isMuted("sound") || !isMuted("music"); fo
 markMutes();
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
 $("scoreBtn").onclick = (e) => { showBoard($("board").hidden); play("ui"); e.currentTarget.blur(); }; $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
-$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn(); $("tLoad").onclick = reload;
+$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gSkill").onclick = skill; $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn(); $("tLoad").onclick = reload;
 for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
@@ -921,9 +949,9 @@ function control(dt, now) {
   if (building === "x" && mouse.left && job?.i !== undefined && job.i === Math.floor(ay / T) * W + Math.floor(ax / T)) work = true;
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
   const club = dry(m), gun = club ? "fists" : m.gun, w = WEAPONS[gun];
-  if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * 1000 && V.phase !== "over" && V.phase !== "won") {
+  if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * (m.buff.rapid ? SKILL.rapid.cd : 1) * 1000 && V.phase !== "over" && V.phase !== "won") {
     shotAt = now; if (gun !== "rocket") play(GUNSHOT[GUNS.indexOf(gun)], 0.8); shoot(m, ax, ay, gun);
-    if (w.mag) m.mag--; // the server's count replaces this in a moment
+    if (w.mag && !m.buff.rapid) m.mag--; // the server's count replaces this in a moment
     if (club && now - dryAt > 5000) { dryAt = now; play("empty"); flashTip("Out of ammo! Speed up the ammo press underground"); }
   }
   if (work && m.act && now - hammerAt > 240) { hammerAt = now; play(m.act && V.terr[m.l][Math.floor(m.act[1] / T) * W + Math.floor(m.act[0] / T)] ? "dig" : "hammer", 0.8); }

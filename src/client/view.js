@@ -1,5 +1,5 @@
 // The browser's copy of the world, rebuilt from server messages.
-import { W, T, KINDS, BOT_KINDS, TITAN, BOTS, ANIMAL_KINDS, GUNS, SLOTS, lookFor } from "../defs.js";
+import { W, T, KINDS, BOT_KINDS, TITAN, BOTS, ANIMAL_KINDS, GUNS, SLOTS, ZONES, BUFFS, lookFor } from "../defs.js";
 import { World } from "../sim.js";
 
 export class View {
@@ -16,7 +16,7 @@ export class View {
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.ammo = 0; this.ammoMax = 0; this.meat = 0; this.meal = [0, 2, 0, 0]; // cooked, needed, eaten for this wave, well fed this wave
     this.supply = 0; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
     this.scores = []; // leaderboard rows: id, then one number per SCORES
-    this.ready = null; this.rack = []; this.strays = [];
+    this.ready = null; this.rack = []; this.strays = []; this.zones = [];
     this.live = false;
     this.redraw = "all"; // terrain tiles the renderer still has to repaint
   }
@@ -44,7 +44,7 @@ export class View {
       if (s.k === "main") this.main = s;
     }
     if (hp < s.hp) s.flash = performance.now();
-    s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2; s.up = flags & 8; s.off = flags & 16;
+    s.hp = hp; s.max = max; s.done = done / 100; s.grow = grow / 100; s.spark = flags & 1; s.ruin = flags & 2; s.up = flags & 8; s.off = flags & 16; s.hot = flags & 32;
     if (s.k !== KINDS[k]) { s.k = KINDS[k]; s.doneAt = 0; } // a barricade became steel
     if (s.rot !== rot) { s.rot = rot; s.aim = (rot * Math.PI) / 2; }
   }
@@ -66,19 +66,21 @@ export class View {
     for (const id of m.G || []) this.drop(id);
     for (const s of m.S || []) this.struct(s);
     for (const [l, i, v] of m.T || []) { this.terr[l][i] = v; if (this.redraw !== "all") (this.redraw ||= []).push([l, i]); }
+    this.zones = (m.Z || []).map(([k, l, x, y, r, t]) => ({ k: ZONES[k], l, x, y, r, t }));
     const seen = new Set();
-    for (const [id, x, y, aim, hp, l, f, warp, down, gun, nade, band, meat, own, max, mag, load, ax, ay, prog] of m.P) {
+    for (const [id, x, y, aim, hp, l, f, warp, down, gun, nade, band, meat, own, max, mag, load, rest, buffs, ax, ay, prog] of m.P) {
       seen.add(id);
       let p = this.players.get(id);
       if (!p) this.players.set(id, (p = { id, rx: x, ry: y, walk: 0, inp: { ax: x, ay: y } }));
       if (hp < p.hp) p.flash = now;
       if (p.warp !== warp || p.l !== l) { p.rx = x; p.ry = y; }
       const c = crew.get(id);
-      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], mag, load: load / 100, nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), took: f & 128, air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", look: c?.look || lookFor(c?.name || id), bot: c?.bot });
+      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], mag, load: load / 100, rest, buff: Object.fromEntries(BUFFS.map((k, i) => [k, !!(buffs & (1 << i))])), nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), took: f & 128, air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", look: c?.look || lookFor(c?.name || id), bot: c?.bot });
     }
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     seen.clear();
-    for (const [id, k, x, y, hp, l, big] of m.E) {
+    for (const [id, k, x, y, hp, l, bits] of m.E) {
+      const big = bits & 1;
       seen.add(id);
       let e = this.robots.get(id);
       if (!e) this.robots.set(id, (e = { id, k: BOT_KINDS[k], r: BOTS[BOT_KINDS[k]].r * (big ? TITAN.size : 1), big: !!big, rx: x, ry: y, dir: 0, walk: Math.random() * 9 }));
@@ -86,7 +88,7 @@ export class View {
       if (e.l !== l) { e.rx = x; e.ry = y; }
       const dx = x - e.x, dy = y - e.y;
       if (dx * dx + dy * dy > 1) e.want = Math.atan2(dy, dx);
-      Object.assign(e, { fx: e.rx, fy: e.ry, x, y, hp, l, at: now });
+      Object.assign(e, { fx: e.rx, fy: e.ry, x, y, hp, l, at: now, stun: bits & 2 });
     }
     for (const id of [...this.robots.keys()]) if (!seen.has(id)) this.robots.delete(id);
     seen.clear();

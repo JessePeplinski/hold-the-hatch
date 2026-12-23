@@ -21,7 +21,7 @@ const spot = (g) => { // somewhere worth a picture
   const mean = (l) => [l.reduce((a, i) => a + (i % W), 0) / l.length, l.reduce((a, i) => a + Math.floor(i / W), 0) / l.length];
   if (g.map === "river") return mean(g.bridges.slice().sort((a, b) => Math.hypot((a % W) - MID, a / W - MID) - Math.hypot((b % W) - MID, b / W - MID)).slice(0, 9));
   if (g.map === "ruins") return [MID + 10, MID + 10];
-  const s = [...g.structs.values()].find((q) => q.k === "ladder"); return s ? [s.cx - Math.sign(s.cx - MID), s.cy] : [MID, MID + 3];
+  const s = [...g.structs.values()].find((q) => q.k === "ladder"); return s ? [s.cx - Math.sign(s.cx - MID) * 0.3, s.cy] : [MID, MID + 3];
 };
 await Promise.all([
   ...MAP_IDS.map(async (map, n) => {
@@ -30,7 +30,7 @@ await Promise.all([
     if (map === "river") await p.screenshot({ path: "shots/map-lobby.png" });
     await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); check(r.world.map === map, `${map}: the pick starts that map`);
     await p.waitForTimeout(900); await p.screenshot({ path: `shots/map-${map}-start.png` });
-    const g = r.world, [x, y] = spot(g), me = [...g.players.values()].find((q) => !q.bot); me.x = me.inp.x = (x + 0.5) * T; me.y = me.inp.y = (y + 0.5) * T; me.warp++;
+    const g = r.world, [x, y] = spot(g), me = [...g.players.values()].find((q) => !q.bot); me.x = me.inp.x = (x + 0.5) * T; me.y = me.inp.y = (y + 0.5) * T; me.warp++; // a message already on its way walks them back up to half a tile
     await p.waitForTimeout(3000); await p.screenshot({ path: `shots/map-${map}.png` });
     if (map === "outpost") { await p.keyboard.press("f"); await p.waitForFunction(() => window.__hatch().me.l === 1); await p.waitForTimeout(900); await p.screenshot({ path: "shots/map-outpost-below.png" }); check(true, "outpost: F goes down the second hatch"); }
   }),

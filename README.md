@@ -97,6 +97,20 @@ A few things worth knowing:
 - Flying robots go straight over walls and gates and ignore them, heading for people, The Hatch and whatever is behind the walls. Only shooting stops them.
 - Every third wave brings a mini boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and 10 more health. After wave 15 they come in pairs.
 - Every fifth wave brings a Titan, three times the size of a boss you have already met: the Titan Watcher at wave 5, Colossus at 10, Scrapworm at 15 and Tin Queen at 20, then around again. It hits harder, attacks a wider area, and every time it loses a quarter of its health it roars, sheds scrap and calls in more robots. You get 30 extra seconds to prepare, and fewer small robots come with it. Beating one gives everyone a new weapon, 20 more health and a full set of bandages, and repairs The Hatch by a quarter. At wave 15 one mini boss comes along. The numbers are in `TITAN` in `src/defs.js`.
+- Every job has one ability on Q, or its button by the guns on a phone. It costs nothing but takes a while to come back:
+
+| Job | Ability | Wait | What it does |
+| --- | --- | --- | --- |
+| Builder | Patch-up | 45s | Mends everything within 4 tiles by 40%, but The Hatch by only 5% |
+| Gunner | Rapid fire | 45s | Double fire rate for 6 seconds, with no ammo or reloads |
+| Digger | Cave-in | 40s | Hurts and stuns robots where you aim. Underground it also fills the tunnel back in |
+| Farmer | Brambles | 40s | Thorns where you aim that slow and cut robots on foot for 9 seconds |
+| Sparky | Overcharge | 45s | One turret or coil fires 2.5x faster for 10 seconds. It needs no power and ignores jammers |
+| Medic | Healing zone | 50s | Heals everyone inside for 8 seconds and gets downed friends up |
+| Armorer | Hot loads | 50s | Crew within 5 tiles get full guns and hit 40% harder for 8 seconds |
+| Cook | Dinner bell | 75s | The whole crew heals and takes half damage for 8 seconds, on both layers |
+
+- Stuns and thorns don't slow bosses down, though both still hurt them. Switching jobs doesn't skip the wait. Helper bots use their abilities too.
 - Clearing wave 10 wins, as long as its Titan is down. The game waits while the host picks endless mode or a new shelter. The number is `WIN_WAVE` in `src/defs.js`.
 - Your best results are kept in your own browser, one for each size of crew, counting real people only. You have to be there from the start for a game to count. Share result on the end screen makes a picture: phones open the share sheet, computers copy it.
 - Some waves come with fog, acid rain, a power storm or a swarm.
@@ -112,13 +126,14 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 
 ### How it fits together
 
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
+- Abilities are `SKILLS` (names, waits, text) and `SKILL` (numbers) in `src/defs.js`, and one `skill_<job>` method each in `src/sim.js`. `useSkill` in `src/bots.js` decides when a helper bot presses Q.
 - The maps are `MAPS` in `src/defs.js`, built by `addRiver`, `addRuins` and `addOutpost` in `src/sim.js`. They never touch the ground within 7 tiles of The Hatch.
 - `src/client/records.js` keeps the records and `src/client/card.js` draws the share picture.
 - `src/bosses.js` holds the flying and burrowing bosses.

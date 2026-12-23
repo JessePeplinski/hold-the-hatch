@@ -253,3 +253,11 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (prefers-reduced-motion: reduce) { #banner, #raid, #raidGlow { animation: none; } }
 @media (orientation: landscape) and (max-width: 950px) { .touch #stock { left: 8px; gap: 2px; } .touch #stock div { padding: 3px 4px 3px 3px; grid-template-columns: 17px auto; column-gap: 3px; } .touch #stock canvas { width: 17px; height: 17px; } .touch #stock b { font-size: 13.5px; } }
 @media (orientation: landscape) { .touch.raided #boss { top: 156px; } .touch.raided #banner { top: 52%; } }
+
+/* Your job's ability: a dark cover drains away as it comes back, then the edge lights up in your job's color. */
+#gear #gSkill { margin-left: 8px; border-color: var(--c); overflow: hidden; } #gSkill::after { content: ""; position: absolute; inset: auto 0 0; height: var(--left, 0%); background: rgba(8,10,16,.66); pointer-events: none; }
+#gear #gSkill.resting { border-color: #3a4150; } #gSkill.resting canvas { opacity: .5; } #gear #gSkill b { z-index: 1; } .touch #gear #gSkill { margin-left: 2px; order: -1; } .touch #gSkill u { display: none; }
+#gear #gSkill span { position: relative; z-index: 1; } #gSkill.resting span { color: var(--dim); } .touch #gear #gSkill canvas { width: 24px; height: 24px; } .touch #gear #gSkill span { line-height: .95; }
+#perk { font-size: 15px; line-height: 1.2; } #perkSkill { color: var(--sign); font-weight: 700; font-size: 14px; line-height: 1.25; margin-top: -4px; }
+#gear #gSkill.nudge { animation: skill 1.1s ease-in-out infinite alternate; } @keyframes skill { to { background: #3b4254; box-shadow: 0 0 14px 2px var(--c); } }
+@media (prefers-reduced-motion: reduce) { #gear #gSkill.nudge { animation: none; background: #3b4254; } }

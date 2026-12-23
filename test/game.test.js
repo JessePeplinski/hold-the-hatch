@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
+import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
+const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
 const solo = (role = "builder") => { const g = new World(4); const p = g.addPlayer("a", "Ann", role); g.arm(p, "rifle"); g.scrap = 500; g.food = 50; return [g, p]; };
 const put = (g, p, l, cx, cy) => { p.l = l; p.x = p.inp.x = mid(cx); p.y = p.inp.y = mid(cy); };
@@ -723,4 +724,76 @@ test("records keep the best for each crew size, once per game, and survive nonse
   r = save(store, m(13), "g3", 0); assert.equal(r.was, 6, "endless is the same game"); assert.equal(r.wins, 1);
   r = save(store, m(20), "g4", 7); assert.ok(r.late); assert.equal(load(store).best[2].held, 13); assert.equal(load(store).best[1], undefined);
   for (const bad of ["{", "null", "[]", '{"best":{"2":{"held":"x"}},"wins":-1}']) { box["hatch-records"] = bad; assert.deepEqual(load(store), { best: {}, wins: 0, lastWin: null }); }
+});
+
+// A quiet world with one person in it, and robots that only do what a test asks.
+const quiet = (role, seed = 5) => { const g = new World(seed), p = g.addPlayer("a", "A", role); g.phase = "wave"; g.wave = 1; g.queue = [{ k: "scuttler", at: 1e9 }]; return [g, p]; };
+const cast = (g, p) => { g.fx = []; g.command(p, ["q"]); return g.fx.some((f) => f[0] === "skill"); };
+
+test("every job has an ability that waits its turn, and none works while you are down", () => {
+  for (const role of Object.keys(ROLES)) {
+    const [g, p] = quiet(role), s = SKILLS[role]; assert.ok(s.name && s.text && s.cd >= 30, role);
+    put(g, p, 0, MID + 3, MID); const wall = g.addStruct("wall", 0, MID + 4, MID, true); wall.hp = 10; g.addStruct("turret", 0, MID + 4, MID + 1, true);
+    p.down = 5; assert.ok(!cast(g, p), "not while down"); p.down = 0;
+    assert.ok(cast(g, p), role); assert.equal(p.rest, s.cd); assert.ok(!cast(g, p), "not twice");
+    run(g, 1); assert.ok(p.rest < s.cd && p.rest > s.cd - 2); const row = JSON.parse(JSON.stringify(g.delta())).P[0]; assert.equal(row[17], Math.ceil(p.rest));
+    p.rest = 0; p.away = true; assert.ok(!cast(g, p)); p.away = false; g.phase = "won"; assert.ok(!cast(g, p));
+  }
+  const [g, p] = quiet("builder"); assert.ok(!cast(g, p)); assert.equal(p.rest, 0, "nothing to mend costs nothing"); assert.equal(g.fx[0][0], "no");
+  const [h, q] = quiet("sparky"); assert.ok(!cast(h, q)); assert.equal(q.rest, 0);
+  q.role = "medic"; cast(h, q); q.role = "gunner"; assert.ok(!cast(h, q), "switching jobs does not skip the wait");
+});
+
+test("patch-up mends what is close, only a little of The Hatch, and never wrecks", () => {
+  const [g, p] = quiet("builder"); put(g, p, 0, MID + 3, MID);
+  const near = g.addStruct("wall", 0, MID + 4, MID, true), far = g.addStruct("wall", 0, MID + 12, MID, true), frame = g.addStruct("wall", 0, MID + 4, MID + 1, true);
+  near.hp = 1; far.hp = 1; g.hurtStruct(frame, 1e9, 0); g.main.hp = g.main.max * 0.5; cast(g, p);
+  assert.ok(near.hp > near.max * 0.4 && near.hp < near.max * 0.5); assert.equal(far.hp, 1); assert.equal(frame.done, 0); assert.ok(Math.abs(g.main.hp / g.main.max - 0.55) < 0.001);
+});
+
+test("rapid fire doubles the shots and uses no ammo, then stops", () => {
+  const shots = (use) => { const [g, p] = quiet("gunner"); g.arm(p, "rifle"); p.gun = "rifle"; p.mag.rifle = 10; g.ammo = 0; put(g, p, 0, MID + 5, MID); p.inp.fire = true; p.inp.ax = p.x + 100; p.inp.ay = p.y; if (use) cast(g, p); let n = 0; for (let k = 0; k < 40; k++) { g.fx = []; g.step(0.05); n += g.fx.filter((f) => f[0] === "s").length; } return [n, p, g]; };
+  const [slow] = shots(false), [fast, p, g] = shots(true); assert.ok(fast >= slow * 1.8, `${slow} and ${fast}`); assert.equal(p.mag.rifle, WEAPONS.rifle.mag); assert.equal(g.ammo, 0);
+  run(g, 6); assert.ok(p.mag.rifle < WEAPONS.rifle.mag, "ammo counts again afterwards");
+});
+
+test("a cave-in hurts and stuns robots, fills the tunnel, and never buries people or homes", () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const [g, p] = quiet("digger", seed), y = MID, x0 = MID + 5; for (let x = x0; x < MID + 18; x++) for (let d = -1; d <= 1; d++) g.setTerr(1, (y + d) * W + x, 0);
+    put(g, p, 1, MID + 8, y); const o = g.addPlayer("b", "B", "medic"); put(g, o, 1, MID + 12, y); const rack = g.addStruct("ladder", 2, MID + 14, y, true);
+    p.inp.ax = (MID + 13.5) * T; p.inp.ay = (y + 0.5) * T; const e = g.spawnRobot("brute", 1, (MID + 13) * T, (y + 0.5) * T), hp = e.hp; e.cd = 99; cast(g, p); run(g, 0.4); assert.equal(e.hp, hp, "there is a moment's warning"); run(g, 0.5);
+    assert.ok(e.hp < hp && e.stun > g.t); assert.equal(o.hp, 100, "friends are safe"); assert.ok(!g.terr[1][at(o.x, o.y)] && !g.terr[1][at(p.x, p.y)]);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) assert.ok(!g.terr[1][(y + a) * W + MID + 14 + b], "the way out of an escape hatch stays open"); assert.ok(g.structs.has(rack.id));
+    const spot = [e.x, e.y]; run(g, 1); assert.deepEqual([e.x, e.y].map(Math.round), spot.map(Math.round), "stunned robots stay put");
+  }
+  const [g, p] = quiet("digger"); for (let x = MID; x < MID + 18; x++) for (let d = -1; d <= 1; d++) g.setTerr(1, MID * W + d * W + x, 0); put(g, p, 1, MID + 7, MID); p.inp.ax = (MID + 11.5) * T; p.inp.ay = (MID + 0.5) * T; cast(g, p); run(g, 1); assert.equal(g.terr[1][MID * W + MID + 11], 1, "the tunnel is full of dirt again");
+  p.rest = 0; put(g, p, 1, MID + 2, MID); p.inp.ax = (MID + 4) * T; cast(g, p); run(g, 1); for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (Math.max(Math.abs(x), Math.abs(y)) > 1) assert.ok(!g.terr[1][(MID + y) * W + MID + x], "the shelter never fills in");
+});
+
+test("brambles slow and cut robots on foot, but bosses walk through", () => {
+  const walk = (thorns, k, big) => { const [g, p] = quiet("farmer"); g.terr[0].fill(0); g.computeFlow(0); put(g, p, 0, MID + 9, MID); p.inp.ax = (MID + 13.5) * T; p.inp.ay = (MID + 0.5) * T; const e = g.spawnRobot(k, 0, (MID + 14) * T, (MID + 0.5) * T, big); e.hunt = e.raid = false; const x = e.x, hp = e.hp; if (thorns) assert.ok(cast(g, p)); run(g, 1); return [Math.hypot(e.x - x, e.y - (MID + 0.5) * T), hp - e.hp]; };
+  const [free] = walk(false, "brute"), [held, cut] = walk(true, "brute"); assert.ok(held < free * 0.55, `${held} of ${free}`); assert.ok(cut > 15 && cut < 25);
+  const [a] = walk(false, "boss"), [b, sting] = walk(true, "boss"); assert.ok(Math.abs(a - b) < 1 && sting > 15); assert.equal(walk(true, "drone")[1], 0, "fliers are above it");
+});
+
+test("overcharge drives a gun with no power, past a jammer, then it goes dark again", () => {
+  const [g, p] = quiet("sparky"), s = g.addStruct("turret", 0, MID + 5, MID, true); put(g, p, 1, MID + 2, MID); const e = g.spawnRobot("jammer", 0, s.x + 60, s.y); e.hp = e.max = 1e6; e.stun = 1e9;
+  run(g, 1); assert.ok(s.off); assert.equal(e.hp, 1e6); assert.ok(cast(g, p), "it reaches up from below"); run(g, 2); assert.ok(!s.off && e.hp < 1e6); assert.ok(g.packStruct(s)[9] & 32); run(g, 9); assert.ok(s.off); assert.ok(!(g.packStruct(s)[9] & 32)); const hp = e.hp; run(g, 1); assert.equal(e.hp, hp);
+});
+
+test("healing zone, hot loads and dinner bell help the right people", () => {
+  { const [g, p] = quiet("medic"), q = g.addPlayer("b", "B", "gunner"), r = g.addPlayer("c", "C", "gunner"); put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, r, 0, MID + 6, MID); r.hp = 0; r.down = 20; q.hp = 20; cast(g, p); put(g, p, 0, MID + 14, MID); run(g, 3); assert.ok(q.hp > 50, "it heals after the medic walks off"); run(g, 1.5); assert.equal(r.down, 0); assert.equal(p.stats.revived, 1); run(g, 5); assert.equal(g.zones.length, 0); assert.equal(g.delta().Z, undefined); }
+  { const [g, p] = quiet("armorer"), q = g.addPlayer("b", "B", "gunner"), far = g.addPlayer("c", "C", "gunner"); for (const z of [q, far]) { g.arm(z, "rifle"); z.mag.rifle = 1; } g.ammo = 0; put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, far, 0, MID + 20, MID); const was = g.power(q); cast(g, p); assert.equal(q.mag.rifle, WEAPONS.rifle.mag); assert.equal(far.mag.rifle, 1); assert.ok(Math.abs(g.power(q) / was - SKILL.hot.dmg) < 0.001); assert.equal(g.ammo, 0); run(g, 8.2); assert.ok(Math.abs(g.power(q) - was) < 0.001); }
+  { const [g, p] = quiet("cook"), q = g.addPlayer("b", "B", "gunner"); put(g, p, 1, MID + 3, MID); put(g, q, 0, MID + 20, MID); q.hp = 50; cast(g, p); g.hurtPlayer(q, 20); assert.equal(q.hp, 40, "half damage, a layer away"); run(g, 2); assert.ok(q.hp > 55); run(g, 7); const hp = q.hp; g.hurtPlayer(q, 20); assert.equal(Math.round(hp - q.hp), 20); }
+});
+
+test("helper bots use every ability in real games", () => {
+  const used = new Set(); for (let seed = 1; seed <= 3 && used.size < 8; seed++) { const g = new World(seed * 31); Object.keys(ROLES).forEach((r, i) => g.addPlayer("b" + i, "Bot", r, true)); g.begin(); while (g.phase !== "over" && g.wave < 9 && g.t < 1500) { g.step(0.05); for (const f of g.fx) if (f[0] === "skill") used.add(f[5]); g.fx = []; } } assert.deepEqual([...used].sort(), Object.keys(ROLES).sort());
+});
+
+test("F works right at the edge of a hatch, where rounding the position can land you just outside", () => {
+  const g = new World(1, "outpost"), p = g.addPlayer("a", "A", "builder"), r = (v) => Math.round(v * 10) / 10, s = [...g.structs.values()].find((q) => q.k === "ladder");
+  for (const [x, y, reach] of [[mid(MID), mid(MID), T * 2.9], [s.x, s.y, T * 1.3]]) for (let a = 0; a < 6.28; a += 0.01) {
+    p.l = 0; p.x = p.inp.x = r(x + Math.cos(a) * (reach - 0.01)); p.y = p.inp.y = r(y + Math.sin(a) * (reach - 0.01)); g.command(p, ["f"]); assert.equal(p.l, 1, `angle ${a}`);
+  }
 });
