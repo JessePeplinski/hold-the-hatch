@@ -11,7 +11,7 @@ await Promise.all(bases.map(async (base) => {
     p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await p.goto(base + path); await p.waitForTimeout(1500);
     const s = await p.evaluate(() => ({ url: location.href, jobs: document.querySelectorAll("#jobTiles button").length, enter: document.querySelector("#enter").textContent, invited: !document.querySelector("#invited").hidden }));
-    let ok = s.jobs === 7 && s.enter === (path === "/" ? "Host game" : "Join game") && s.invited === (path !== "/") && !errors.length;
+    let ok = s.jobs === 8 && s.enter === (path === "/" ? "Host game" : "Join game") && s.invited === (path !== "/") && !errors.length;
     if (ok && s.invited) { await p.click("#enter"); ok = await p.waitForSelector("#lobby:not([hidden])", { timeout: 8000 }).then(() => p.textContent("#bigCode")).then((c) => c === code, () => false); }
     if (!ok) bad++;
     console.log(ok ? "ok  " : "FAIL", base + path, "->", s.url, ok ? "" : JSON.stringify({ ...s, errors: errors.slice(0, 2) }));

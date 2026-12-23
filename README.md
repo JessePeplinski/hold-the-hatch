@@ -8,7 +8,7 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 The title screen asks one thing: host a game, or join one with a four-letter code. Hosting opens the lobby, where you can share the link or the code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
-There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers and Sparkies head below. Everyone can move between the two.
+There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers, Sparkies and Cooks head below. Everyone can move between the two.
 
 Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, generators, med bays, workshops and escape hatches are underground builds. Barricades, turrets and mines work on both.
 
@@ -17,12 +17,26 @@ Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, 
 | Builder | Building and repairing |
 | Gunner | Weapon damage and hunting |
 | Digger | Tunnels, scrap seams and salvage |
-| Farmer | Harvests and cooking. Food is what the whole crew eats at the start of each wave |
+| Farmer | Harvests and tending beds. Food is what the whole crew eats at the start of each wave |
 | Sparky | Generators, turrets and tesla coils |
+| Cook | Cooking twice as fast, with 50% more food from meat. Cooked meat makes the crew meal |
 | Medic | Reviving and healing |
 | Armorer | Faster reloads for everyone nearby, cheaper guns and grenades, and the ammo press |
 
-Anyone can do any job. The role only makes you faster at it. The "Needs doing" list suggests who should take each task, based on jobs, with yours first. Those are only suggestions.
+Anyone can do any job. The role only makes you faster at it. The top left lists your own tasks, split into "Needs doing up here" and "Needs doing down below". The crew's work is shared out by job, and each player only sees their share. Every job always has something: when none of its own tasks are needed, it gets its standing duty.
+
+| Job | Gets these tasks first | Standing duty |
+| --- | --- | --- |
+| Builder | Weapon rack, blueprints, wrecks and repairs that are not electrical or gardens, welding The Hatch | Walls, then steel |
+| Gunner | Hunting, robots in the tunnels, supply drops | Shooting robots, extra hunting, guard towers |
+| Digger | Scrap, salvage, sealing breaches | Digging for more scrap |
+| Farmer | Planting, harvesting, garden blueprints and repairs | Tending the beds |
+| Sparky | Generators, sparks, turrets and coils, electrical blueprints, wrecks and repairs | More power or more turrets |
+| Cook | Cookfires, and cooking meat for the crew meal | Hunting for meat, or helping in the garden |
+| Medic | Anyone who is down | Healing whoever is hurt, or a med bay |
+| Armorer | Building and running the ammo press | More ammo, better guns, standing by the shooters in a wave |
+
+If a job is missing from the crew, the next best one gets its tasks. These are only suggestions. The table lives in `src/tasks.js`.
 
 You pick your name, job and look (hat, face, pack, color, skin and hair) in the lobby while you wait. If you join a game that has already started, you get the same screen first, with a Jump in button. Your look is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
 

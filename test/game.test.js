@@ -228,7 +228,7 @@ test("a farmer's harvest matches a deer", () => {
 });
 
 test("helper bots hand meat over and cook it", () => {
-  for (const roles of [["gunner", "farmer"], ["gunner", "sparky", "builder"]]) {
+  for (const roles of [["gunner", "farmer"], ["gunner", "sparky", "builder"], ["gunner", "farmer", "cook"]]) {
     const g = new World(9); roles.forEach((r, i) => g.addPlayer("b" + i, r, r, true)); g.begin(); g.scrap = 400;
     let handed = 0, cooked = 0, last = 0;
     for (let i = 0; i < 170 * 20; i++) { g.step(0.05); if (g.meat > last) handed += g.meat - last; if (g.meat < last) cooked += last - g.meat; last = g.meat; }
@@ -436,6 +436,20 @@ test("the lobby shows exactly the helper bots that will join", () => {
   const s = new Room("TEST", 1, () => 0), b = join(s, 1); s.message(b, '["crew",0]'); assert.deepEqual(b.last("room").helpers, []);
 });
 
+test("changing job in the lobby only swaps the helper bot whose job you took", () => {
+  const r = new Room("TEST", 1, () => 0), a = join(r, 1, "builder"), bots = () => a.last("room").helpers, moved = (x, y) => y.filter((h) => x.find((o) => o.name === h.name)?.role !== h.role);
+  let was = bots(); assert.equal(was.length, 5);
+  for (const role of ["gunner", "farmer", "medic", "armorer", "builder", "digger", "sparky"]) {
+    r.message(a, JSON.stringify(["role", role])); const now = bots();
+    assert.deepEqual(now.map((h) => h.name), was.map((h) => h.name)); assert.ok(moved(was, now).length <= 1, role);
+    assert.ok(!now.some((h) => h.role === role), "no bot doubles up on " + role); assert.equal(new Set(now.map((h) => h.role)).size, 5); was = now;
+  }
+  // Somebody joining takes one bot's place and leaves the others alone.
+  const b = join(r, 2, "gunner"), now = bots(); assert.equal(now.length, 4); assert.ok(moved(was, now).length <= 1);
+  // A person can use a bot's name. That bot gets another.
+  r.message(b, JSON.stringify(["name", now[0].name])); assert.equal(bots().length, 4); assert.ok(!bots().some((h) => h.name === now[0].name));
+});
+
 test("typed chat reaches everyone, cleaned up and rate limited", () => {
   let now = 0; const r = new Room("TEST", 1, () => now), a = join(r, 1), b = join(r, 2);
   const say = (c, text) => r.message(c, JSON.stringify(["say", text]));
@@ -507,25 +521,44 @@ test("the armorer speeds up reloads nearby, pays less for guns and runs the pres
   const a = press(p), b = press(q); assert.ok(Math.abs(b / a - 2) < 0.1, `${a} ${b}`);
 });
 
-test("helper bots fill the armorer last", () => {
-  const roles = (n) => { const r = new Room("TEST", 1, () => 0), a = join(r, 1, "builder"); r.message(a, JSON.stringify(["crew", n])); return a.last("room").helpers.map((h) => h.role); };
-  assert.ok(!roles(6).includes("armorer")); assert.equal(roles(7).at(-1), "armorer"); assert.equal(new Set(["builder", ...roles(7)]).size, 7);
+test("the cook works a cookfire twice as fast, gets more food from meat, and helpers leave it to a person", () => {
+  const cook = (role) => { const [g, p] = solo(role), s = wall(g, 1, MID, MID - 4, "stove"); g.meat = 1; put(g, p, 1, MID, MID - 3); const was = g.food; let n = 0; while (g.meat && n++ < 200) { aim(g, p, s.x, s.y, 2); g.step(0.05); } return [n, g.food - was]; };
+  const [slow, less] = cook("farmer"), [fast, more] = cook("cook"); assert.ok(Math.abs(slow / fast - 2) < 0.15, `${slow} ${fast}`); assert.deepEqual([less, more], [4, 6]);
+  // With a person as the Cook, helper bots only cook when the wave is close.
+  const [g] = solo("cook"); g.addPlayer("b", "Bot", "farmer", true); wall(g, 1, MID, MID - 4, "stove"); g.begin(); g.meat = 3; g.timer = 100; g.scrap = 0; g.herd = 1e9;
+  run(g, 40); assert.equal(g.meat, 3); run(g, 58); assert.ok(g.meat < 3);
 });
 
-test("tasks are suggested by job, people before bots, and nobody is left out", async () => {
-  const { suggest, SUITS } = await import("../src/tasks.js"), P = (id, role, bot) => ({ id, role, bot }), keys = Object.keys(SUITS);
+test("helper bots fill the armorer and then the cook last", () => {
+  const roles = (n) => { const r = new Room("TEST", 1, () => 0), a = join(r, 1, "builder"); r.message(a, JSON.stringify(["crew", n])); return a.last("room").helpers.map((h) => h.role); };
+  assert.ok(!roles(6).includes("armorer")); assert.equal(roles(7).at(-1), "armorer"); assert.equal(new Set(["builder", ...roles(7)]).size, 7); assert.equal(roles(8).at(-1), "cook"); assert.equal(new Set(["builder", ...roles(8)]).size, ROLE_IDS.length);
+});
+
+test("tasks go to the job that suits them, people before bots, and nobody is left out", async () => {
+  const { suggest, shortlist, SUITS, DUTY } = await import("../src/tasks.js"), P = (id, role, bot) => ({ id, role, bot }), keys = Object.keys(SUITS);
   for (const [k, roles] of Object.entries(SUITS)) for (const r of roles) assert.ok(ROLE_IDS.includes(r), k);
-  const crew = ROLE_IDS.map((r, i) => P("b" + i, r, true)), by = (m, k) => crew.find((p) => p.id === m.get(k)).role;
+  assert.deepEqual(Object.keys(DUTY).sort(), [...ROLE_IDS].sort(), "every job has a duty to fall back on");
+  const crew = ROLE_IDS.map((r, i) => P("b" + i, r, true)), by = (m, k) => crew.find((p) => p.id === m.get(k)[0]).role;
   const all = suggest(keys, crew); for (const k of keys) assert.equal(by(all, k), SUITS[k][0]);
   // The same answer whoever works it out.
   assert.deepEqual([...suggest(keys, [...crew].reverse())], [...all]);
   // A person beats a bot in the same job, and the next best job steps in when one is missing.
-  assert.equal(suggest(["rack"], [P("a", "builder", true), P("z", "builder", false)]).get("rack"), "z");
-  assert.equal(suggest(["cook"], [P("a", "gunner", false), P("c", "sparky", false)]).get("cook"), "c");
-  // A medic with nobody hurt still gets something, and so does everyone in a crew of the same job.
-  assert.ok([...suggest(["rack", "hunt"], [P("m", "medic", false), P("b", "builder", true), P("g", "gunner", true)]).values()].includes("m"));
-  assert.equal(new Set(suggest(["frames0", "rack", "gen"], [P("x", "builder", false), P("y", "builder", false), P("w", "builder", false)]).values()).size, 3);
-  assert.equal(suggest(["rack"], []).size, 0); assert.equal(suggest(["mystery"], [P("a", "medic", false)]).get("mystery"), "a");
+  assert.deepEqual(suggest(["rack"], [P("a", "builder", true), P("z", "builder", false)]).get("rack"), ["z"]);
+  assert.deepEqual(suggest(["cook"], [P("a", "gunner", false), P("c", "sparky", false)]).get("cook"), ["c"]);
+  // The builder keeps the rack whoever else is idle, and with nothing going on every job still has its own duty.
+  for (const r of ROLE_IDS) {
+    const m = suggest(["rack"], [...crew, P("me", r, false)]);
+    assert.deepEqual(m.get("rack"), [r === "builder" ? "me" : "b0"], r);
+    assert.ok(r === "builder" || m.get(DUTY[r]).includes("me"), r);
+    assert.deepEqual([...suggest([], [P("me", r, false)])], [[DUTY[r], ["me"]]]);
+  }
+  for (const ks of [[], ["rack"], ["frames0", "gen", "beds", "hunt"], keys]) { const busy = new Set([...suggest(ks, [...crew, P("x", "digger", false), P("y", "digger", false)]).values()].flat()); assert.equal(busy.size, ROLE_IDS.length + 2); }
+  assert.equal(new Set([...suggest(["frames0", "rack", "gen"], [P("x", "builder", false), P("y", "builder", false), P("w", "builder", false)]).values()].flat()).size, 3);
+  assert.equal(suggest(["rack"], []).size, 0); assert.deepEqual(suggest(["mystery"], [P("a", "medic", false)]).get("mystery"), ["a"]);
+  // What fits on screen puts trouble first, and shows something on each layer that has a task for you.
+  const T4 = [{ l: 0 }, { l: 0, hot: 1 }, { l: 0, hot: 1 }, { l: 1 }], [t0, t1, t2, t3] = T4;
+  assert.deepEqual(shortlist(T4, 5), [[t1, t2, t0], [t3]]); assert.deepEqual(shortlist(T4, 2), [[t1], [t3]]);
+  assert.deepEqual(shortlist([t0], 2), [[t0], []]); assert.deepEqual(shortlist([], 5), [[], []]);
 });
 
 test("names can change in the lobby, and joining a running game starts with setting up", () => {

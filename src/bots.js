@@ -148,36 +148,38 @@ function wantsRack(g, p, bare) {
   return bare ? "pistol" : null;
 }
 
-// One helper does the cooking: the farmer if there is one, otherwise whoever is most often below.
-const COOKS = ["farmer", "sparky", "medic", "builder", "armorer", "gunner", "digger"];
+// One helper does the cooking: the cook if there is one, then the farmer, otherwise whoever is most often below.
+const COOKS = ["cook", "farmer", "sparky", "medic", "builder", "armorer", "gunner", "digger"];
 function cookRole(g) {
   let best = COOKS.length;
   for (const p of g.players.values()) if (p.bot) best = Math.min(best, COOKS.indexOf(p.role));
   return COOKS[best];
 }
 // Another makes the ammo, unless there is nobody else.
-const PRESSERS = ["armorer", "sparky", "medic", "builder", "digger", "farmer", "gunner"];
+const PRESSERS = ["armorer", "sparky", "medic", "builder", "digger", "farmer", "gunner", "cook"];
 function pressRole(g, cook) {
   const have = new Set([...g.players.values()].filter((p) => p.bot).map((p) => p.role));
   return PRESSERS.find((r) => have.has(r) && r !== cook) || cook;
 }
 function choose(g, p) {
   if (g.rand() < 0.01) p.brain.skip = null; // walls come and go, so try again now and then
-  const fight = g.phase === "wave", r = p.role, cook = r === cookRole(g), press = r === pressRole(g, cookRole(g));
+  const fight = g.phase === "wave", r = p.role, cook = r === cookRole(g), press = r === pressRole(g, cookRole(g)), low = r === "farmer" || r === "cook"; // low: stays below
   const structJob = (s, l = s.l === 2 ? p.l : s.l) => ({ id: s.id, ok: () => g.structs.has(s.id), run: (dt) => workOn(g, p, l, s.x, s.y, dt, s.k === "main" ? T * 2.7 : REACH * 0.8) });
   const near = (list, f) => list.reduce((a, s) => { if (p.brain.skip?.has(s.id)) return a; const d = dist(s.x, s.y, p.x, p.y) + (s.l !== 2 && s.l !== p.l ? 300 : 0) + (f ? f(s) : 0); return !a || d < a[0] ? [d, s] : a; }, null)?.[1];
   for (const q of g.players.values()) if (q.down && q.l === p.l && dist(p.x, p.y, q.x, q.y) < (r === "medic" ? 20 : 7) * T)
     return { ok: () => q.down > 0 && q.l === p.l, run: (dt) => workOn(g, p, q.l, q.x, q.y, dt) };
   const all = [...g.structs.values()];
   const breach = near(all.filter((s) => s.k === "breach"));
-  if (breach && (r === "digger" || r === "farmer" || cook)) return structJob(breach, 1);
+  if (breach && (r === "digger" || low || cook)) return structJob(breach, 1);
   // With no digger or farmer around, the cook goes down to deal with whatever got in.
-  if (cook && r !== "farmer" && p.l === 0) for (const e of g.robots.values()) if (e.l === 1 && !e.of) return { ok: () => p.l === 0 && g.robots.has(e.id), run: (dt) => go(g, p, 1, C, C + T * 2.6, dt) };
-  if (r === "sparky" || r === "farmer") { const s = near(all.filter((q) => q.spark)); if (s) return structJob(s); }
+  if (cook && !low && p.l === 0) for (const e of g.robots.values()) if (e.l === 1 && !e.of) return { ok: () => p.l === 0 && g.robots.has(e.id), run: (dt) => go(g, p, 1, C, C + T * 2.6, dt) };
+  if (r === "sparky" || low) { const s = near(all.filter((q) => q.spark)); if (s) return structJob(s); }
   if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1 && q.grow >= 1)); if (s) return structJob(s); }
-  if (cook && g.meat > 0) { const s = near(all.filter((q) => q.k === "stove" && q.done >= 1)); if (s) return structJob(s); }
+  // A person playing the Cook gets first go at the meat. Helpers only step in when a wave is close.
+  const chef = [...g.players.values()].some((q) => !q.bot && q.role === "cook" && !q.away);
+  if (cook && g.meat > 0 && (!chef || (!fight && g.timer < 30))) { const s = near(all.filter((q) => q.k === "stove" && q.done >= 1)); if (s) return structJob(s); }
   if (press && g.ammo < g.crew * (fight ? 15 : 45) && g.scrap >= AMMO.scrap + (g.people ? 40 : 10)) { const s = near(all.filter((q) => q.k === "press" && q.done >= 1)); if (s) return structJob(s); }
-  if (r !== "digger" && !(fight && (r === "farmer" || r === "gunner"))) {
+  if (r !== "digger" && !(fight && (low || r === "gunner"))) {
     const mine = near(all.filter((s) => s.up || (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
     if (mine) return structJob(mine);
   }
@@ -216,8 +218,10 @@ function choose(g, p) {
       else go(g, p, l, mid(cx), mid(cy), dt);
     } };
   }
-  if (r === "farmer") { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1), (q) => q.grow * 50); if (s) return structJob(s); }
-  if (r === "digger" || (!fight && r !== "farmer")) {
+  // The cook helps in the garden, but leaves ripe beds to a farmer, who gets twice as much out of them.
+  const farmer = [...g.players.values()].some((q) => q.role === "farmer" && !q.away);
+  if (low) { const s = near(all.filter((q) => q.k === "garden" && q.done >= 1 && (r === "farmer" || !farmer || q.grow < 1)), (q) => q.grow * 50); if (s) return structJob(s); }
+  if (r === "digger" || (!fight && !low)) {
     const l = r === "digger" ? 1 : 0;
     let best = -1, bd = 1e9;
     for (let i = 0; i < W * W; i++) {
@@ -231,10 +235,10 @@ function choose(g, p) {
   // Nothing to build: man a tower, or hold the side the robots are coming from.
   const taken = new Set([...g.players.values()].filter((q) => q !== p).map((q) => at(q.x, q.y)));
   const tower = near(all.filter((s) => s.k === "tower" && s.done >= 1 && !taken.has(s.cy * W + s.cx)));
-  if (tower && r !== "farmer") return { ok: () => tower.done >= 1, run: (dt) => go(g, p, 0, tower.x, tower.y, dt) };
+  if (tower && !low) return { ok: () => tower.done >= 1, run: (dt) => go(g, p, 0, tower.x, tower.y, dt) };
   const a = [-1.57, 0, 1.57, 3.14][g.dirs[p.id.length % Math.max(1, g.dirs.length)] || 0] + (g.rand() - 0.5) * 1.6;
   const x = C + Math.cos(a) * T * 3.5, y = C + Math.sin(a) * T * 3.5;
-  return { ok: () => true, run: (dt) => go(g, p, r === "farmer" ? 1 : 0, x, y, dt) };
+  return { ok: () => true, run: (dt) => go(g, p, low ? 1 : 0, x, y, dt) };
 }
 function digJob(g, p, l, i) {
   return { id: -i, ok: () => g.terr[l][i] !== 0, run: (dt) => workOn(g, p, l, mid(i % W), mid((i / W) | 0), dt, REACH * 0.8, true) };

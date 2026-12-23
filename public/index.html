@@ -38,7 +38,7 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
 </main>
 
 <section id="lobby" class="screen" hidden>
-  <div id="lineup"><div id="lineNames" aria-hidden="true"></div></div>
+  <div id="lineup"><ul id="lineNames" aria-label="Crew"></ul></div>
   <div class="card wide">
     <div class="invite">
       <div><h2>Shelter code</h2><output id="bigCode">----</output></div>
@@ -48,8 +48,9 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
       <div id="nameBox" class="part"><label for="name">Your name</label><input id="name" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
       <div id="job" class="part"><h2>Job</h2><div class="tiles" id="jobTiles"></div><p id="perk" aria-live="polite"></p><p class="note">Your job is what you're best at. Everyone can do everything.</p></div>
       <div id="look" class="part"><div class="partHead"><h2>Look</h2><button type="button" id="shuffle">Randomize</button></div><div id="lookRows"></div></div>
-      <div id="crewCol" class="part"><h2 id="crewHead">Crew</h2><ul id="crew"></ul>
-        <div id="helpers"><span>Helper bots fill the crew up to</span><button type="button" id="less" aria-label="Fewer helper bots">−</button><b id="target">6</b><button type="button" id="more" aria-label="More helper bots">+</button></div></div>
+      <div id="crewCol" class="part">
+        <div id="helpers"><span>Helper bots fill the crew up to</span><button type="button" id="less" aria-label="Fewer helper bots">−</button><b id="target">6</b><button type="button" id="more" aria-label="More helper bots">+</button></div>
+        <p id="queue" class="note" hidden></p></div>
     </div>
     <div class="launch">
       <button type="button" id="leave">Leave</button>
@@ -68,7 +69,7 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
     <div id="larder" title="Raw meat hunters handed over. Cook it at a cookfire underground" hidden><canvas width="44" height="44"></canvas><b>0</b><span>raw meat</span></div>
     <div id="power" title="Power used / power made"><canvas width="44" height="44"></canvas><b>0/6</b><span>power</span></div>
   </div>
-  <div id="jobs"><h2>Needs doing</h2><ul></ul></div>
+  <div id="jobs"></div>
   <div id="clock"><div class="row"><b id="phase">Build</b><time id="time">2:00</time></div><div class="health"><i id="hatchBar"></i><span id="hatchTxt">The Hatch</span></div><p id="sub"></p><button type="button" id="ready" class="go" tabindex="-1">Ready up</button></div>
   <div id="corner"><canvas id="map" width="171" height="171" aria-label="Map"></canvas><p id="where">Surface</p><p id="invite2"></p>
     <div class="tools"><button type="button" id="mute" aria-label="Mute sound">Sound</button><button type="button" id="help">Help</button><button type="button" id="crewBtn">Crew</button></div></div>
@@ -95,9 +96,9 @@ if (/\/[A-Za-z]{4}\/$/.test(location.pathname)) history.replaceState(null, "", l
 
 <dialog id="helpBox"><h2>How to hold the hatch</h2>
   <dl><dt>Move</dt><dd>WASD or arrows</dd><dt>Shoot, dig, place</dt><dd>Left click</dd><dt>Work</dt><dd>Hold E or right click to build, repair, dig, farm and revive</dd><dt>Jump</dt><dd>Space, clears walls, bullets and boss slams. You can stand on walls</dd><dt>Switch weapon</dt><dd>Number keys, mouse wheel or Z</dd><dt>Reload</dt><dd>R. An empty gun reloads by itself</dd><dt>Grenade, bandage</dt><dd>G throws at your cursor. H heals you, or a friend you point at</dd><dt>Get a gun</dt><dd>You start unarmed, with only your fists. Glowing guns lie around the surface and under the dirt near the tunnels. Hold E to dig one out or pick it up</dd><dt>Two guns</dt><dd>You can carry two. A new gun goes in your hand and the old one on your back. Once you have two, press E by a gun on the ground to swap it with the one in your hand</dd><dt>Weapon rack</dt><dd>Build one for 40 scrap. Press E at it to take a pistol, share spares and craft guns and grenades</dd><dt>Craft bandages</dt><dd>C, beside The Hatch, the weapon rack or a workshop</dd><dt>Use a hatch</dt><dd>F, next to the bunker or an escape hatch</dd><dt>Build</dt><dd>B opens the menu. Pick with the number keys, then click to place. R or the wheel turns it, Esc stops, X dismantles. With the menu open, R also turns finished things</dd><dt>Eat to heal</dt><dd>Q, costs 2 food</dd><dt>Shout</dt><dd>T, then 1 to 7</dd><dt>Chat</dt><dd>Enter, type anything, then Enter to send. Esc cancels</dd><dt>Ready up</dt><dd>Click the button at the top of the screen</dd></dl>
-  <p>The list at the top left suggests who should do what, based on everyone's job. Yours come first and say You. They are only suggestions, so do whatever you like.</p>
+  <p>The list at the top left shows your own tasks, up here and down below, picked to suit your job. They are only suggestions, so do whatever you like.</p>
   <p>The crew shares one pool of ammo, shown at the top left. Every reload takes from it, and bigger guns use more. An ammo press underground slowly turns scrap into ammo by itself. Hold E at it to go five times faster and to stock up beyond its usual limit. Pistols never run out.</p>
-  <p>Dig underground for scrap, or break up rocks, trees and wrecks outside. Hunt rabbits, deer and boar outside, butcher them, then walk up to The Hatch to hand the meat over. The crew below cooks it at a cookfire. One meat for every two people makes a crew meal, and everyone hits harder and takes less damage for the next wave. Walls start as barricades. Once one is built, stand by it and hold E to upgrade it to steel. Put turrets and coils on top of walls and towers for extra range. A boss arrives every third wave, and beating it gives everyone a weapon. Grow food for the wave. Turrets and tesla coils only work with power, so build generators underground. When robots wreck something, hold E on the frame to rebuild it at half price. If The Hatch falls, it's over.</p>
+  <p>Dig underground for scrap, or break up rocks, trees and wrecks outside. Hunt rabbits, deer and boar outside, butcher them, then walk up to The Hatch to hand the meat over. The crew below cooks it at a cookfire, and a Cook does it best. One meat for every two people makes a crew meal, and everyone hits harder and takes less damage for the next wave. Walls start as barricades. Once one is built, stand by it and hold E to upgrade it to steel. Put turrets and coils on top of walls and towers for extra range. A boss arrives every third wave, and beating it gives everyone a weapon. Grow food for the wave. Turrets and tesla coils only work with power, so build generators underground. When robots wreck something, hold E on the frame to rebuild it at half price. If The Hatch falls, it's over.</p>
   <form method="dialog"><button class="go">Got it</button></form></dialog>
 <dialog id="crewBox"><h2>Crew</h2><ul id="crew2"></ul><p class="note">You can switch jobs between waves.</p><div class="roles tight" id="playRoles"></div><form method="dialog"><button class="go">Close</button></form></dialog>
 

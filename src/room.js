@@ -22,6 +22,7 @@ export class Room {
     this.conns = new Set();
     this.seats = new Map(); // id -> { id, token, name, role, look, conn, leftAt }
     this.watchers = [];
+    this.bots = []; // the helper bots standing in the lobby: { name, role }
     this.host = null;
     this.target = 6; // helper bots fill the crew up to this size
     this.banned = new Set();
@@ -190,21 +191,28 @@ export class Room {
   nextHelper(crew) {
     const count = Object.fromEntries(ROLE_IDS.map((r) => [r, 0]));
     for (const p of crew) count[p.role]++;
-    const role = ["digger", "builder", "gunner", "sparky", "farmer", "medic", "armorer"].reduce((a, r) => (count[r] < count[a] ? r : a));
+    const role = ["digger", "builder", "gunner", "sparky", "farmer", "medic", "armorer", "cook"].reduce((a, r) => (count[r] < count[a] ? r : a));
     return { name: HELPERS.find((n) => !crew.some((p) => p.name === n)) || "Helper", role };
   }
-  // The helper bots that would come along if the host started right now, for the lobby to show.
+  // The helper bots that come along if the host starts right now, for the lobby to show. They stay who they are when
+  // somebody joins or changes job: only a bot whose job is now covered takes the one left open, or makes room.
   helpers() {
-    const crew = [...this.seats.values()], people = crew.length;
-    while (crew.length < Math.min(this.target, MAX_PLAYERS)) crew.push(this.nextHelper(crew));
-    return crew.slice(people);
+    const people = [...this.seats.values()], crew = [...people], open = [];
+    while (crew.length < Math.min(this.target, MAX_PLAYERS)) { const h = this.nextHelper(crew); crew.push(h); open.push(h.role); }
+    const size = open.length, old = this.bots.filter((b) => !people.some((p) => p.name === b.name)), kept = new Map();
+    for (const b of old) { const i = open.indexOf(b.role); if (i >= 0) { kept.set(b, b.role); open.splice(i, 1); } }
+    for (const b of old) if (!kept.has(b) && kept.size < size) kept.set(b, open.shift());
+    this.bots = old.filter((b) => kept.has(b)).map((b) => ({ name: b.name, role: kept.get(b) }));
+    for (const role of open) this.bots.push({ name: this.nextHelper([...people, ...this.bots]).name, role });
+    return this.bots;
   }
   start() {
+    const bots = this.helpers();
     this.world = new World((this.seed = (this.seed * 48271 + 11) >>> 0));
     this.state = "play";
     this.endedAt = 0;
     for (const s of this.seats.values()) this.world.addPlayer(s.id, s.name, s.role);
-    this.syncBots();
+    for (const b of bots) this.world.addPlayer("b" + this.next++, b.name, b.role, true);
     this.world.begin();
     this.world.step(0.01);
     this.world.delta();

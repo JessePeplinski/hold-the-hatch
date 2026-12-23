@@ -13,7 +13,7 @@ const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const TOP = { wall: 22, steel: 26, tower: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
-const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox" };
+const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 // Where each gun sits against the body, and the spots on it that the right and left hands hold.
 const GRIP = {
   pistol: [[8, 2, 1.5], [2.2, -3, 0], [2.6, -4, -1.8]],
@@ -24,7 +24,7 @@ const GRIP = {
   flamer: [[7, 1.6, 3], [-2, -3, 0], [8.5, -1.2, 0]],
   rocket: [[6, 0.6, 2.4], [5, -3, 0], [10, -0.6, 0]],
 };
-const HAFT = { hammer: 3, pick: 5, wrench: 2 }; // how far up the handle a tool is held
+const HAFT = { hammer: 3, pick: 5, wrench: 2, pan: 3 }; // how far up the handle a tool is held
 const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y / T) * W + Math.floor(x / T)]); return !s || s.done < 1 ? 0 : TOP[s.k] || (BUILD[s.k].solid === 2 && s.k !== "main" ? 22 : 0); };
 
 // Matrices are reused every frame, so nothing is thrown away while playing.
@@ -754,6 +754,7 @@ export class Renderer {
     for (const k of GUNS) shoot(k, () => this.put(k, M(null, -10, 0, 0, 0.35, 0, 0, 1.15)), 14.5, 0);
     shoot("nade", () => this.put("nade", M(null, 0, -1, 0, 0, 0, 0.2)), 5.5, 0); shoot("band", () => this.put("band", M(null, 0, -4, 0, 0.4)), 11, 0);
     for (const k of ["hammer", "pick", "wrench"]) shoot(k, () => this.put(k, M(null, -6, -5, 0, 0.5, 0, 0.75)), 9.5, 0);
+    shoot("pan", () => this.put("pan", M(null, -8.5, -5, 0, 0.7, 0, 0.55)), 11.5, 0);
     shoot("ammobox", () => this.put("ammobox", M(null, 0, -5, 0, 0.4)), 11.5, 0);
     shoot("basket", () => this.put("basket", M(null, 0, 0, 0)), 9, 1);
     shoot("meat", () => { this.put("chunk", M(null, 0, 0, 0, 0.5, 0, 0.1, 15, 8, 11), "#c9433a"); this.put("chunk", M(null, 0, 4.4, 0, 0.5, 0, 0.1, 13, 1.4, 9), "#f0b8a0"); this.put("chunk", M(null, -9, 0, 4.4, 0.5, 0, 0.1, 9, 3, 3), "#f5edd8"); }, 9, 0);
@@ -884,7 +885,7 @@ export class Stage {
   // Everybody in the lobby, first in the list front and center. Returns where each name goes.
   lineup(list, now, dt) {
     const front = list.length > 8 ? Math.ceil(list.length / 2) : list.length, cols = Math.max(front, 4), two = list.length > front;
-    if (!this.fit(cols * 28 + 8, -9, two ? 80 : 56)) return [];
+    if (!this.fit(cols * 28 + 8, -9, two ? 90 : 56)) return [];
     used = 0;
     const seen = new Set(), fresh = !this.cast.size, names = [];
     list.forEach((p, i) => {
@@ -893,7 +894,7 @@ export class Stage {
       const x = ((k % 2 ? (k + 1) / 2 : -k / 2) - (n % 2 ? 0 : 0.5)) * 28, y = back ? 20 : 0, z = back ? -27 : 0;
       let a = this.cast.get(p.id);
       if (!a) this.cast.set(p.id, (a = { x, y, z, role: p.role, hopAt: fresh ? -9e9 : now, waveAt: now + (fresh ? i * 90 : 250) }));
-      if (a.role !== p.role) { a.role = p.role; a.hopAt = now; }
+      if (a.role !== p.role) { a.role = p.role; if (!p.bot) a.hopAt = now; } // people hop when they change job, bots swap quietly
       const s = this.calm ? 1 : Math.min(1, dt * 7); a.x += (x - a.x) * s; a.y += (y - a.y) * s; a.z += (z - a.z) * s;
       seen.add(p.id);
       this.put("step", M(null, x, y, z, 0, 0, 0, 1, back ? 4.4 : 1, 1));

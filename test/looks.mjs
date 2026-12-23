@@ -17,8 +17,8 @@ const sizes = async () => { for (const [name, w, h, touch] of [["desktop", 1440,
 // Every hat, face and pack, front and back.
 const outfits = async () => {
   const p = await open({ viewport: { width: 1440, height: 810 } }); await host(p); for (let k = 0; k < 6; k++) await p.click("#less");
-  const next = (k) => p.click(`[data-look=${k}] .stepper button:last-child`), stage = p.locator("#stage"), jobs = ["builder", "gunner", "digger", "farmer", "sparky", "medic", "armorer"];
-  for (let i = 0; i < 7; i++) {
+  const next = (k) => p.click(`[data-look=${k}] .stepper button:last-child`), stage = p.locator("#stage"), jobs = ["builder", "gunner", "digger", "farmer", "sparky", "medic", "armorer", "cook"];
+  for (let i = 0; i < jobs.length; i++) {
     await p.click(`#jobTiles [data-role=${jobs[i]}]`);
     await next("face"); await next("hat"); await p.waitForTimeout(1300); await stage.screenshot({ path: `shots/look-front-${i}.png` });
     await next("pack"); await p.waitForTimeout(900); await stage.screenshot({ path: `shots/look-back-${i}.png` });

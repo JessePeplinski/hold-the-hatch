@@ -22,12 +22,15 @@ export const ROLES = {
   builder: { name: "Builder", color: "#f2a33a", perk: "Builds and repairs twice as fast", below: 0 },
   gunner: { name: "Gunner", color: "#e8604c", perk: "50% more weapon damage, extra meat from hunting", below: 0 },
   digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", below: 1 },
-  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, cooks twice as fast", below: 1 },
+  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, tends beds twice as fast", below: 1 },
   sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", below: 1 },
   medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", below: 0 },
   armorer: { name: "Armorer", color: "#f27fb2", perk: "Nearby crew reload 30% faster, guns cost 25% less, runs the ammo press twice as fast", below: 0 },
+  cook: { name: "Cook", color: "#6d8dff", perk: "Cooks twice as fast, 50% more food from meat", below: 1 },
 };
 export const ROLE_IDS = Object.keys(ROLES);
+// Cook: speed is how fast they work a cookfire, food is how much more they get out of each piece of meat.
+export const COOK = { speed: 2, food: 1.5 };
 // Armorer: load speeds up reloading for them and anyone within near, press is their speed there, cost is what guns and grenades cost them.
 export const ARMORER = { load: 1.3, near: 4 * T, press: 2, cost: 0.75 };
 

@@ -20,7 +20,7 @@ step("host got code " + code);
 const p = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, "/" + code);
 await p.waitForTimeout(800); await p.screenshot({ path: "shots/2-invite-phone.png" });
 await p.tap("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.fill("#name", "Phone Pal"); await p.tap("#jobTiles [data-role=digger]");
-await a.waitForFunction(() => document.querySelectorAll("#crew li").length === 2);
+await a.waitForFunction(() => document.querySelectorAll("#lineNames li:not(.bot)").length === 2);
 step("second player joined by link");
 await a.screenshot({ path: "shots/3-lobby.png" });
 await a.click("#start"); await a.waitForSelector("#hud:not([hidden])"); await p.waitForSelector("#hud:not([hidden])");
@@ -102,15 +102,13 @@ await a.keyboard.press("g"); await a.waitForTimeout(450); await a.screenshot({ p
 await a.waitForTimeout(420); await a.screenshot({ path: "shots/4d-boom.png" });
 await a.keyboard.press("z"); await a.waitForTimeout(250); if ((await mine()).gun === pickGun[1]) throw new Error("weapon did not switch"); step("switched weapon");
 await a.keyboard.press("1"); await a.waitForTimeout(200); if (!(await a.evaluate(() => { const { me } = window.__hatch(); return me.gun === me.own[0] && me.own.length === 2; }))) throw new Error("number key did not switch weapon, or not two guns"); await a.keyboard.press("2"); await a.waitForTimeout(200);
-// The task list says who should do what. Both browsers agree, and each has something of their own.
+// Each player only sees their own tasks, and always has some.
 {
-  const list = (q) => q.$$eval("#jobs li", (ns) => ns.map((n) => [n.querySelector("span").textContent.replace(/^(Above|Below): /, "").toLowerCase(), n.querySelector("em")?.textContent]));
+  const list = (q) => q.$$eval("#jobs li", (ns) => ns.map((n) => n.textContent));
   await a.waitForTimeout(400); const [mine, theirs] = await Promise.all([list(a), list(p)]);
-  for (const [l, me, other] of [[mine, "Jesse", theirs], [theirs, "Phone Pal", mine]]) {
-    if (!l.some(([, w]) => w === "You")) throw new Error(`nothing suggested for ${me}: ${JSON.stringify(l)}`);
-    for (const [t, w] of l) if (w === (me === "Jesse" ? "Phone Pal" : "Jesse") && other.some(([u, v]) => u === t && v !== "You")) throw new Error("the lists disagree about: " + t);
-  }
-  await a.screenshot({ path: "shots/4j-tasks.png" }); await p.screenshot({ path: "shots/4k-phone-tasks.png" }); step("tasks suggested: " + mine.map(([t, w]) => `${w}: ${t}`).join(" | "));
+  if (!mine.length || !theirs.length) throw new Error("somebody has no tasks: " + JSON.stringify([mine, theirs]));
+  if (!theirs.some((t) => /scrap/i.test(t)) || mine.some((t) => /^Dig/.test(t))) throw new Error("digging belongs to the digger: " + JSON.stringify([mine, theirs]));
+  await a.screenshot({ path: "shots/4j-tasks.png" }); await p.screenshot({ path: "shots/4k-phone-tasks.png" }); step(`builder: ${mine.join(" | ")}. digger: ${theirs.join(" | ")}`);
 }
 // Shoot, then reload with R.
 {

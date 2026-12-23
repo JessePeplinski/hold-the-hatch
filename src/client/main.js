@@ -1,6 +1,6 @@
 import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
-import { suggest } from "../tasks.js";
+import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
@@ -179,21 +179,28 @@ function placeStage() {
   if (screen === "home") { $("home").insertBefore(stage.el, $("join")); stage.el.setAttribute("aria-label", "Your survivor. Drag to turn them around."); stage.cast.clear(); }
   else if (screen === "lobby") { $("lineup").prepend(stage.el); stage.el.setAttribute("aria-label", "Everybody in your crew, standing together"); stage.cast.clear(); }
 }
-// You stand in the middle, then the other people, then the helper bots that will fill in.
-function drawLineup(now, dt) {
+// Everybody who will be in the game, you first, then the other people, then the helper bots that will fill in.
+function lobbyCrew() {
   // Setting up to join, or waiting for a seat, you aren't in the crew yet. You still get to see yourself with them.
   const you = room.you ?? "me", crew = room.you ? room.crew.map((c) => (c.id === you ? { ...c, look } : c)) : [{ id: you, name: $("name").value.trim() || "You", role, look }, ...room.crew];
-  const list = crew.sort((a, b) => (b.id === you) - (a.id === you)).concat((room.helpers || []).map((h) => ({ ...h, id: "helper " + h.name, bot: true })));
-  const spots = stage.lineup(list, now, dt), box = $("lineNames");
-  while (box.children.length < spots.length) box.append(el("span"));
+  return crew.sort((a, b) => (b.id === you) - (a.id === you)).concat((room.helpers || []).map((h) => ({ ...h, id: "helper " + h.name, bot: true })));
+}
+// You stand in the middle, then the other people, then the helper bots that will fill in. This is the lobby's only
+// crew list, so it also says what job everybody has, who is host and lets the host kick people.
+function drawLineup(now, dt) {
+  const you = room.you ?? "me", list = lobbyCrew(), spots = stage.lineup(list, now, dt), box = $("lineNames");
+  while (box.children.length < spots.length) box.append(el("li", {}, el("b"), el("i"), el("small"), el("button", { type: "button", textContent: "Kick" })));
   while (box.children.length > spots.length) box.lastChild.remove();
-  const tight = stage.gap < 40; box.classList.toggle("small", stage.gap < 72); // no room for names on a small phone with a big crew; the list below has them
+  // On a small phone with a big crew there is no room for the helper bots' names.
+  const tight = stage.gap < 40, alone = tight && list.filter((p) => !p.bot).length === 1, hosting = !!room.you && room.host === room.you; box.classList.toggle("small", stage.gap < 72);
   spots.forEach((s, i) => {
-    const n = box.children[i], p = list[i], mine = p.id === you;
-    setText(n, p.name); n.className = mine ? "mine" : p.bot ? "bot" : ""; n.hidden = tight && !mine;
-    n.style.maxWidth = `${tight ? 120 : stage.gap - 4}px`; n.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${s.back ? "-100%" : "0"})`;
+    const n = box.children[i], p = list[i], mine = p.id === you, [name, job, tag, kick] = n.children, note = p.id === room.host ? "host" : p.away ? "away" : "";
+    setText(name, p.name); setText(job, ROLES[p.role].name); if (n.dataset.role !== p.role) { n.dataset.role = p.role; job.style.color = ROLES[p.role].color; } setText(tag, note); tag.hidden = !note; n.className = mine ? "mine" : p.bot ? "bot" : ""; n.hidden = tight && !!p.bot;
+    kick.hidden = !hosting || mine || !!p.bot; if (n.dataset.id !== p.id) n.dataset.id = p.id; if (!kick.hidden && kick.title !== `Kick ${p.name}`) kick.title = kick.ariaLabel = `Kick ${p.name}`;
+    n.style.maxWidth = `${alone ? 120 : stage.gap - 4}px`; n.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${s.back ? "-100%" : "0"})`;
   });
 }
+$("lineNames").onclick = (e) => { if (e.target.tagName === "BUTTON") send("kick", e.target.parentNode.dataset.id); };
 function closeDialogs() { for (const d of document.querySelectorAll("dialog[open]")) d.close(); }
 // Jobs grouped by where they work: the surface first, then underground.
 const SHIFTS = [["Works up top", ROLE_IDS.filter((id) => !ROLES[id].below)], ["Works below", ROLE_IDS.filter((id) => ROLES[id].below)]];
@@ -206,16 +213,22 @@ function roleButtons(box) {
   };
   box.replaceChildren(...SHIFTS.map(([title, ids]) => { const g = el("div", {}, el("h3", { textContent: title }), ...ids.map(button)); g.setAttribute("role", "group"); g.setAttribute("aria-label", title); return g; }));
 }
-function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); }
+function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); countJobs(); }
+// Each job tile says how many of the crew have it, helper bots too, so people can spread out.
+function countJobs() {
+  if (!room) return;
+  const n = {}; for (const p of lobbyCrew()) n[p.role] = (n[p.role] || 0) + 1;
+  for (const b of $("jobTiles").children) { const c = n[b.dataset.role] || 0, tag = b.querySelector("u"); setText(tag, String(c)); tag.classList.toggle("none", !c); b.ariaLabel = `${ROLES[b.dataset.role].name}, ${c} in the crew`; }
+}
 roleButtons($("playRoles"));
 
 // ---------- your survivor, set up in the lobby ----------
 let stage = null;
 try { stage = new Stage($("stage"), calm); } catch { show("stage", false); } // the game itself still runs without it
-const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox" };
+const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 $("jobTiles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
   const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
-  const b = el("button", { type: "button", title: ROLES[id].perk }, cv, el("b", { textContent: ROLES[id].name }));
+  const b = el("button", { type: "button", title: ROLES[id].perk }, cv, el("b", { textContent: ROLES[id].name }), el("u", { textContent: "0" }));
   b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
   b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
   return b;
@@ -260,12 +273,12 @@ function crewItems(kick) {
   return list;
 }
 function drawRoom() {
-  const hosting = !!room.you && room.host === room.you, people = room.crew.filter((c) => !c.bot).length;
+  const hosting = !!room.you && room.host === room.you;
   setText($("bigCode"), room.code);
   setText($("link"), inviteUrl().replace(/^https?:\/\//, ""));
-  setText($("crewHead"), `Crew, ${people} of ${MAX_PLAYERS}${room.watchers ? `, ${room.watchers} waiting` : ""}`);
+  setText($("queue"), `${room.watchers} waiting for a seat`); show("queue", room.watchers > 0); show("crewCol", !room.setup || room.watchers > 0);
   $("lobby").classList.toggle("guest", !hosting);
-  $("crew").replaceChildren(...crewItems(true)); $("crew2").replaceChildren(...crewItems(true));
+  $("crew2").replaceChildren(...crewItems(true));
   setText($("target"), String(room.target));
   show("start", hosting); show("waiting", !hosting); show("less", hosting); show("more", hosting); show("jump", !!room.setup); show("helpers", !room.setup);
   show("again", hosting); show("endWait", !hosting);
@@ -486,17 +499,20 @@ function bossBar() {
   const f = b.reduce((a, e) => a + e.hp, 0) / b.length / 100;
   $("bossFill").style.transform = `scaleX(${f})`; $("boss").classList.toggle("rage", b.some((e) => e.hp < 50));
 }
-// Each layer gets its own list. Urgent trouble on the other layer still shows, marked with where it is.
-// Each task names whoever suits it best. It is only a suggestion: anyone can do anything.
+// Your own tasks, on both layers at once. Whoever suits a task best gets it, and every job always has something.
+// It is only a suggestion: anyone can do anything.
+const TRADE = { gen: "e", turret: "e", tesla: "e", garden: "g", stove: "k" }, TRADES = [["", ""], ["e", "electrical "], ["g", "garden "], ["k", "cookfire "]];
 function jobs(eaters) {
   const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
   const add = (key, l, text, hot) => out.push({ key, l, text, hot }); // no key: only you have to do it
-  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, presses = 0;
-  const broken = [0, 0], frames = [0, 0], hurt = [0, 0], down = [0, 0];
+  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, fires = 0, presses = 0, pressing = 0, towers = 0, walls = 0, bays = 0;
+  const work = {}, down = [0, 0]; // work: things to finish, rebuild or repair, by kind of work, layer and trade
   for (const s of V.structs.values()) {
     const l = s.l === 2 ? here : s.l;
-    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) (s.ruin ? broken : frames)[l]++; else if (s.k !== "main" && s.hp < s.max * 0.6) hurt[l]++;
-    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove" && s.done >= 1) stoves++; if (s.k === "press") presses++;
+    const tally = (what) => { const k = what + l + (TRADE[s.k] || ""); work[k] = (work[k] || 0) + 1; };
+    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) tally(s.ruin ? "broken" : "frames"); else if (s.k !== "main" && s.hp < s.max * 0.6) tally("hurt");
+    if (s.k === "tower" && s.done >= 1) towers++; if (s.k === "wall" && s.done >= 1) walls++; if (s.k === "medbay") bays++; if (s.k === "press" && s.done >= 1) pressing++;
+    if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (s.k === "turret" || s.k === "tesla") { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove") { fires++; if (s.done >= 1) stoves++; } if (s.k === "press") presses++;
   }
   for (const p of V.players.values()) if (p.down) down[p.l]++;
   for (const e of V.robots.values()) if (e.l === 1) low++;
@@ -506,9 +522,9 @@ function jobs(eaters) {
   const m = me(), rack = V.rackUp();
   if (m && unarmed(m)) {
     if (rack) add("", rack.l, "Grab a gun from the weapon rack", 1);
-    else for (const l of [0, 1]) { const c = V.strays.filter((o) => o.l === l && V.canLoot(doing(m), o)).length; if (c) add("", l, l ? n(c, "Dig up the buried gun", "Dig up a gun, # are buried nearby") : n(c, "Find the gun lying around", "Find a gun, # are lying around"), 1); }
+    else for (const l of [here, 1 - here]) { const c = V.strays.filter((o) => o.l === l && V.canLoot(doing(m), o)).length; if (c) add("", l, l ? n(c, "Dig up the buried gun", "Dig up a gun, # are buried nearby") : n(c, "Find the gun lying around", "Find a gun, # are lying around"), 1); if (c) break; }
   }
-  if (!rack && ![...V.structs.values()].some((s) => s.k === "rack")) add("rack", here, "Build a weapon rack");
+  if (!rack && ![...V.structs.values()].some((s) => s.k === "rack")) add("rack", 0, "Build a weapon rack");
   const [cooked, need] = V.meal;
   if (!presses) add("press", 1, "Build an ammo press", V.ammo < eaters * 6); else if (V.ammo < eaters * 15) add(V.scrap < AMMO.floor + AMMO.scrap ? "dig" : "ammo", 1, V.scrap < AMMO.floor + AMMO.scrap ? `Dig up scrap for the ammo press, ${V.ammo} ammo left` : `Speed up the ammo press, ${V.ammo} left`, V.ammo < eaters * 6);
   if (breach) add("breach", 1, n(breach, "Seal the breach", "Seal # breaches"), 1);
@@ -519,40 +535,42 @@ function jobs(eaters) {
   if (V.demand > V.supply) add("gen", 1, dark ? n(dark, "A turret or coil has no power, build a generator", "# turrets and coils have no power, build a generator") : "Not enough power, build a generator", 1);
   if (carrying) add("", here, `Take your ${carrying} raw meat to The Hatch`);
   if (V.meat) add("cook", 1, stoves ? cooked < need ? `Cook the crew meal, ${cooked} of ${need} meat done` : `Cook ${V.meat} raw meat for food` : `Build a cookfire, ${V.meat} raw meat is waiting`);
-  for (const l of [0, 1]) {
-    if (broken[l]) add("broken" + l, l, n(broken[l], "Rebuild 1 wrecked defense", "Rebuild # wrecked defenses"));
-    if (frames[l]) add("frames" + l, l, n(frames[l], "Finish 1 blueprint", "Finish # blueprints"));
-  }
+  const chores = (what, verb, state, noun) => { for (const l of [0, 1]) for (const [t, word] of TRADES) { const k = what + l + t, c = work[k]; if (c) add(k, l, `${verb} ${c} ${state}${word}${noun}${c === 1 ? "" : "s"}`); } };
+  chores("broken", "Rebuild", "wrecked ", "build"); chores("frames", "Finish", "", "blueprint");
   if (ripe) add("harvest", 1, n(ripe, "Harvest a garden bed", "Harvest # garden beds"));
-  for (const l of [0, 1]) if (hurt[l]) add("hurt" + l, l, n(hurt[l], "Repair 1 damaged defense", "Repair # damaged defenses"));
+  chores("hurt", "Repair", "damaged ", "build");
   if (!beds) add("beds", 1, "Plant a garden bed"); else if (hungry) add("grow", 1, `Grow food, ${V.food} of ${eaters} for the next wave`);
   if (cooked + V.meat + packed < need && V.phase !== "wave" && V.animals.size) add("hunt", 0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
   else if (hungry && !packed && V.phase !== "wave" && V.animals.size) add("hunt", 0, "Hunt deer for food");
   if (V.scrap < 30) { if (!out.some((o) => o.key === "dig")) add("dig", 1, "Dig up more scrap"); add("salvage", 0, "Salvage wrecks for scrap"); }
   if (!gens && !out.some((o) => o.key === "gen")) add("gen", 1, "Build a generator to power turrets"); else if (gens && !guns) add("guns", 0, "Wire up some turrets");
   for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { add("drop", 0, "Grab the supply drop"); break; }
-  const shared = out.filter((o) => o.key), crewNow = [...V.players.values()].filter((p) => !p.down && !p.away);
-  const picks = suggest([...shared.filter((o) => o.hot), ...shared.filter((o) => !o.hot)].map((o) => o.key), crewNow);
-  for (const o of out) {
-    o.who = o.key ? V.players.get(picks.get(o.key)) : m;
-    o.you = !!m && o.who === m;
-    if (o.l !== here) o.text = `${o.l ? "Below" : "Above"}: ${o.text[0].toLowerCase()}${o.text.slice(1)}`;
-  }
-  // Yours first, wherever they are. Then trouble anywhere, then what the others could do around here.
-  const mine = out.filter((o) => o.you), rest = out.filter((o) => !o.you);
-  const list = [...mine.filter((o) => o.hot), ...mine.filter((o) => !o.hot)].slice(0, 3);
-  list.push(...[...rest.filter((o) => o.hot), ...rest.filter((o) => !o.hot && o.l === here)].slice(0, 5 - list.length));
-  if (!list.length && rest.length) list.push(rest[0]); // nothing to do here, so point at the crew that needs hands
-  setText($("jobs").querySelector("h2"), here ? "Needs doing down here" : "Needs doing up here");
-  const ul = $("jobs").querySelector("ul"), sig = list.map((o) => [o.text, o.hot, o.you, o.who?.name, o.who?.role].join()).join("|");
-  show("jobs", list.length > 0);
-  if (ul.dataset.sig === sig) return;
-  ul.dataset.sig = sig;
-  ul.replaceChildren(...list.map((o) => {
-    const li = el("li", { className: `${o.hot ? "hot" : ""} ${o.you ? "mine" : ""}` }, el("span", { textContent: o.text }));
-    if (o.who) { const tag = el("em", { textContent: o.you ? "You" : o.who.name, title: o.you ? "Suggested for you. Anyone can do it" : `Suggested for ${o.who.name}, the ${ROLES[o.who.role].name}. Anyone can do it` }); tag.style.setProperty("--c", ROLES[o.who.role].color); li.append(tag); }
-    return li;
-  }));
+  const crewNow = [...V.players.values()].filter((p) => !p.down && !p.away);
+  const picks = suggest([...out.filter((o) => o.key && o.hot), ...out.filter((o) => o.key && !o.hot)].map((o) => o.key), crewNow);
+  // Standing duties, only for jobs with nothing better to do.
+  const wave = V.phase === "wave", spare = V.supply - V.demand, sore = crewNow.filter((p) => p.hp < p.max * 0.7), low1 = (list) => (list.filter((p) => p.l).length > list.length / 2 ? 1 : 0);
+  const duties = {
+    fort: () => [0, wave ? "Keep the walls standing" : V.wave > 2 && walls ? "Upgrade barricades to steel" : "Build more walls around The Hatch"],
+    guard: () => [0, wave ? "Shoot robots before they reach The Hatch" : V.animals.size ? "Hunt for extra food" : towers ? "Man a guard tower" : "Build a guard tower"],
+    seam: () => [1, "Dig for more scrap"],
+    tend: () => [1, beds ? "Tend the garden beds" : "Plant more garden beds"],
+    wire: () => (spare >= BUILD.turret.power ? [0, "Put up another turret"] : [1, "Build another generator"]),
+    heal: () => (sore.length ? [low1(sore), sore.length === 1 ? `Stand near ${sore[0].name} to heal them` : `Stand near ${sore.length} hurt crew to heal them`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
+    feed: () => (!fires ? [1, "Build a cookfire"] : V.meat && stoves ? [1, "Help cook the raw meat"] : !wave && V.animals.size ? [0, "Hunt for meat to cook"] : [1, beds ? "Help tend the garden beds" : "Plant a garden bed"]),
+    arm: () => (wave ? [0, "Stand by the shooters, they reload faster"] : pressing && V.ammo < V.ammoMax ? [1, "Make more ammo at the press"] : rack ? [rack.l, "Craft better guns at the rack"] : [0, "Help build the weapon rack"]),
+  };
+  for (const key of Object.values(DUTY)) if (picks.has(key)) add(key, ...duties[key]());
+  // Only yours are listed. Everybody else sees their own.
+  const mine = m ? out.filter((o) => !o.key || picks.get(o.key)?.includes(m.id)) : [];
+  const lists = shortlist(mine, document.body.classList.contains("touch") ? (innerHeight < 480 ? 2 : 3) : 5), box = $("jobs");
+  const sig = here + lists.map((list) => list.map((o) => [o.text, o.hot].join()).join("|")).join("/");
+  show("jobs", mine.length > 0);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(...lists.flatMap((list, l) => (list.length ? [
+    el("h2", { textContent: l ? `Needs doing ${here ? "down here" : "down below"}` : `Needs doing ${here ? "up top" : "up here"}`, className: l === here ? "here" : "" }),
+    el("ul", {}, ...list.map((o) => el("li", { className: o.hot ? "hot" : "", textContent: o.text }))),
+  ] : [])));
 }
 let voteSig = "", myVote = -1;
 function drawVote() {
@@ -860,7 +878,7 @@ function loop(now) {
   else if (screen === "lobby" && stage && room) drawLineup(now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
-window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, V, R }); // read by the browser tests
+window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, cast: stage?.cast, V, R }); // read by the browser tests
 startDemo();
 go("home");
 document.fonts?.load('40px "Saira Stencil One"').then(() => (V.redraw = "all"));

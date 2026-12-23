@@ -1,6 +1,6 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, priceOf, JUMP, CROP, BREACH_WAVE, MEAL,
+  BOSSES, BOSS_EVERY, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL,
   BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -616,7 +616,7 @@ export class World {
       return;
     }
     const electric = s.k === "gen" || s.k === "turret" || s.k === "tesla";
-    const skill = role === "builder" ? 2 : role === "sparky" && electric ? 2.5 : role === "farmer" && s.k === "garden" ? 2 : 1;
+    const skill = role === "builder" ? 2 : role === "sparky" && electric ? 2.5 : (role === "farmer" && s.k === "garden") || (role === "cook" && s.k === "stove") ? 2 : 1;
     if (s.done < 1) {
       if (s.ruin) {
         const cost = Math.ceil(def.cost * 0.5);
@@ -661,10 +661,10 @@ export class World {
       return;
     }
     if (s.k === "stove" && this.meat > 0) {
-      s.grow += (v / 1.7) * (role === "farmer" ? 2 : 1);
+      s.grow += (v / 1.7) * (role === "cook" ? COOK.speed : 1);
       p.prog = s.grow;
       if (s.grow >= 1) {
-        const got = Math.round(4 * this.mods.crop);
+        const got = Math.round(4 * (role === "cook" ? COOK.food : 1) * this.mods.crop);
         s.grow = 0;
         this.meat--;
         if (++this.stew === this.mealNeed) this.news.push("Crew meal ready! Everyone fights stronger next wave");
