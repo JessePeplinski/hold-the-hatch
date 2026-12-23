@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, BUILD, BOTS, BOT_KINDS, TITAN, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -29,7 +29,7 @@ const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y 
 
 // Matrices are reused every frame, so nothing is thrown away while playing.
 const pool = []; let used = 0;
-const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, "YZX"), _c = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
+const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, "YZX"), _c = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
 function M(parent, x, y, z, ry = 0, rx = 0, rz = 0, s = 1, sy = s, sz = s) {
   const m = (pool[used++] ||= new THREE.Matrix4());
   m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(s, sy, sz));
@@ -116,7 +116,7 @@ export class Renderer {
     this.clear();
     this.says = new Map(); this.shake = 0; this.night = 0.2; this.flicker = 0;
     this.sunC = new THREE.Color("#ffe0ae"); this.skyC = new THREE.Color("#dfe6ff"); this.mix = { sun: 3, sky: 1, env: 0.4 };
-    this.level = this.phone ? 1 : 3; this.slow = 0; this.frames = 0;
+    this.back = 1; this.level = this.phone ? 1 : 3; this.slow = 0; this.frames = 0;
     this.resize();
     this.thumbs();
   }
@@ -135,15 +135,13 @@ export class Renderer {
     const od = Math.min(2, devicePixelRatio || 1); this.od = od;
     this.over.width = w * od; this.over.height = h * od;
     // Everyone sees about the same slice of map, phones a little less.
-    this.zoom = Math.max(w / (30 * T), h / (17.5 * T));
-    if (w < 700 || h < 480) this.zoom = Math.max(w, h) / (22 * T);
-    this.dist = h / this.zoom / 2 / Math.tan((FOV * Math.PI) / 360);
+    this.near = Math.max(w / (30 * T), h / (17.5 * T));
+    if (w < 700 || h < 480) this.near = Math.max(w, h) / (22 * T);
     this.view.aspect = w / h; this.view.updateProjectionMatrix();
-    this.reach = Math.max(w, h * 1.25) / this.zoom / 2 + 90;
     const size = lv >= 2 ? 2048 : 1024, sh = this.sun.shadow;
     this.sun.castShadow = lv > 0;
     if (sh.mapSize.x !== size) { sh.mapSize.set(size, size); sh.map?.dispose(); sh.map = null; }
-    const cam = sh.camera; cam.left = cam.bottom = -this.reach; cam.right = cam.top = this.reach; cam.updateProjectionMatrix();
+    this.lens();
     this.composer?.dispose(); this.bloom?.dispose(); this.composer = null;
     if (lv >= 2) {
       const t = new THREE.WebGLRenderTarget(w * this.dpr, h * this.dpr, { type: THREE.HalfFloatType, samples: 4 });
@@ -155,6 +153,13 @@ export class Renderer {
     const px = (h * this.dpr) / (2 * Math.tan((FOV * Math.PI) / 360));
     this.smoke.mat.uniforms.px.value = this.fire.mat.uniforms.px.value = px;
     this.aim(0, 0);
+  }
+  // How much of the map fits on screen. `back` pulls the camera away, to make room for a Titan.
+  lens() {
+    this.zoom = this.near / this.back;
+    this.dist = this.h / this.zoom / 2 / Math.tan((FOV * Math.PI) / 360);
+    this.reach = Math.max(this.w, this.h * 1.25) / this.zoom / 2 + 90;
+    const cam = this.sun.shadow.camera; cam.left = cam.bottom = -this.reach; cam.right = cam.top = this.reach; cam.updateProjectionMatrix();
   }
   // Steps the picture quality down on slow machines instead of dropping frames.
   pace(dt) {
@@ -283,6 +288,10 @@ export class Renderer {
   // ---------- drawing helpers ----------
   // Puts one model in the world. `tint` colours the white parts, `glow` the glowing ones.
   put(name, m, tint = WHITE, glow = WHITE, gk = 1) {
+    if (this.swell) { // a Titan is the same model, grown from the ground it stands on
+      const n = TITAN.size, a = _m.copy(m).elements, x = this.swell.rx, y = this.swell.ry; for (let i = 0; i < 11; i++) a[i] *= n;
+      a[12] = x + (a[12] - x) * n; a[13] *= n; a[14] = y + (a[14] - y) * n; m = _m;
+    }
     const k = this.hot || 1;
     for (const [part, geo] of Object.entries(model(name))) {
       const see = this.ghosting && part !== "g", key = name + part + (see ? "~" : "");
@@ -293,7 +302,9 @@ export class Renderer {
   }
   flat(kind, x, y, h, r, c, k = 1) { if (kind === "ring" && r > 60) kind = "thin"; this.batches.get(kind).put(M(null, x, h, y, 0, 0, 0, r, 1, r), C3(c), k); }
   beam(a, b, w, c, k = 1) { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], f = Math.hypot(dx, dz), d = Math.hypot(f, dy); if (d > 0.01) this.batches.get("beam").put(M(null, a[0], a[1], a[2], -Math.atan2(dz, dx), 0, Math.atan2(dy, f), d, w, w), C3(c), k); }
-  light(x, y, h, r, c, a = 1) { this.lights.push({ x, y, h, r, c: C3(c), a }); }
+  light(x, y, h, r, c, a = 1) {
+    if (this.swell) { const n = TITAN.size, e = this.swell; x = e.rx + (x - e.rx) * n; y = e.ry + (y - e.ry) * n; h *= n; r *= 1.8; }
+    this.lights.push({ x, y, h, r, c: C3(c), a }); }
 
   // ---------- particles ----------
   bit(o) { if (this.bits.length < 3600) { o.life = o.t; this.bits.push(o); } }
@@ -372,10 +383,11 @@ export class Renderer {
     else if (k === "z") { const s = v.structs.get(v.over[0][Math.floor(x[1] / T) * W + Math.floor(x[0] / T)]); this.lines.push({ l, path: x, h: s ? 60 : 34, t: 0.2, life: 0.2 }); for (let i = 2; i < x.length; i += 2) this.spray(l, x[i], x[i + 1], 4, "#8fe8ff", 110, 0.25, 4); }
     else if (k === "x") this.boom(l, x, y, f[4]);
     else if (k === "die") {
-      const kind = BOT_KINDS[f[4]], b = BOTS[kind], big = b.r, tint = { scuttler: "#d9553f", runner: "#3fb2c2", driller: "#ec8f2f", brute: "#7186b8", drone: "#9a63c7", spitter: "#7fa844", bomber: "#30363c", boss: "#c63f30", worm: "#b3602b", seg: "#b3602b", queen: "#f2b91f", watcher: "#f1ead8" }[kind] || "#d9b93a";
+      const kind = BOT_KINDS[f[4]], b = BOTS[kind], big = b.r * (f[5] ? TITAN.size : 1), tint = { scuttler: "#d9553f", runner: "#3fb2c2", driller: "#ec8f2f", brute: "#7186b8", drone: "#9a63c7", spitter: "#7fa844", bomber: "#30363c", boss: "#c63f30", worm: "#b3602b", seg: "#b3602b", queen: "#f2b91f", watcher: "#f1ead8" }[kind] || "#d9b93a";
       this.scrap(l, x, y, b.boss ? 60 : Math.min(16, 3 + big / 2.4), [tint, "#8d9da7", "#3a444c"], b.boss ? 260 : 110, b.boss ? 11 : 2 + big * 0.24);
       this.spray(l, x, y, 9, "#ffb04a", 130, 0.4, 5); this.puff(l, x, y, b.boss ? 24 : 3, "#57504a", big, 0.9, big * 1.3); this.scorch(l, x, y, big * 1.3);
       if (b.boss) { this.boom(l, x, y, 190, 40); this.shake = 20; this.ringAt(l, x, y, 420, "#ffe0a0", 1); }
+      if (b.boss && f[5]) { for (let j = 0; j < 7; j++) this.boom(l, x + rnd(110), y + rnd(110), 150, 40); this.scrap(l, x, y, 80, [tint, "#8d9da7", "#3a444c"], 420, 20); this.ringAt(l, x, y, 760, "#ffb060", 1.5); this.shake = 34; }
     } else if (k === "hit") { this.scrap(l, x + rnd(8), y + rnd(8), 2, ["#9b6a3c", "#8d9da7"], 70, 3, 16); this.puff(l, x, y, 1, "#a08c72", 12, 0.5, 12, 10); }
     else if (k === "tink") this.spray(l, x, y, 6, "#dff2ff", 150, 0.2, 3.4, 16, 80);
     else if (k === "ow") this.spray(l, x, y, 6, "#ff4030", 90, 0.35, 5, 12);
@@ -388,7 +400,10 @@ export class Renderer {
     else if (k === "jump") { const p = v.players.get(f[4]); if (p && p.id !== meId) p.jumpAt = now; this.puff(l, x, y, 4, "#c9b790", 26, 0.4, 9, 2, 6); }
     else if (k === "warn") this.rings.push({ l, x, y, r: f[4], t: 1.2, life: 1.2, color: "#ff3a28", warn: true });
     else if (k === "burst") { this.puff(l, x, y, 14, l ? "#7d5f45" : "#a89778", 70, 1.1, 30, 4, 40); this.scrap(l, x, y, 16, ["#8a6446", "#847e74"], 170, 8, 8); this.scorch(l, x, y, 40); this.shake = Math.min(12, this.shake + 4); }
-    else if (k === "roar") { this.ringAt(l, x, y, 360, "#ff6a4a", 0.9); this.ringAt(l, x, y, 240, "#ffb08a", 0.7); this.shake = Math.min(18, this.shake + 11); }
+    else if (k === "roar") { // thin and pale: a red ring on the ground always means "get out"
+      for (const [r, life] of f[5] ? [[900, 1.6], [640, 1.3], [400, 1]] : [[360, 0.9], [240, 0.7]]) this.ringAt(l, x, y, r, "#fff0d0", life, "thin");
+      this.shake = f[5] ? 26 : Math.min(18, this.shake + 11);
+    }
     else if (k === "loot") { this.spray(l, x, y, 50, "#ffd24a", 240, 1.2, 6, 30, 260); this.ringAt(l, x, y, 140, "#ffd24a", 0.8); }
     else if (k === "breach") { this.puff(0, x, y, 12, "#8a7552", 50, 1, 24); this.scrap(0, x, y, 12, ["#8a6446", "#5f4430"], 130, 6); this.shake = Math.min(12, this.shake + 5); }
     else if (k === "drop") { this.ringAt(l, x, y, 80, "#4fe0c8", 1); this.puff(l, x, y, 9, "#c9b790", 50, 0.9, 20); }
@@ -458,6 +473,9 @@ export class Renderer {
     this.pace(dt);
     this.paint(v);
     const L = this.cam.l;
+    let back = 1;
+    for (const e of v.robots.values()) if (e.big && e.l === L && Math.hypot(e.rx - this.cam.x, e.ry - this.cam.y) < 26 * T) back = 1.35;
+    if (Math.abs(back - this.back) > 0.002) { this.back += (back - this.back) * Math.min(1, dt * 1.6); this.lens(); }
     this.shake = ui.calm ? 0 : Math.max(0, this.shake - dt * 34);
     this.aim(rnd(this.shake / 2), rnd(this.shake / 2));
     this.levels[0].visible = !L; this.levels[1].visible = !!L;
@@ -467,7 +485,7 @@ export class Renderer {
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) this.struct(s, v, L, dt);
     for (const o of v.strays) if (o.l === L && vis(o.x, o.y)) this.stray(o, v);
     for (const p of v.players.values()) if (p.l === L && vis(p.rx, p.ry)) this.player(p, p === me, v, dt);
-    for (const e of v.robots.values()) if (e.l === L && vis(e.rx, e.ry)) this.robot(e, dt, v);
+    for (const e of v.robots.values()) if (e.l === L && (vis(e.rx, e.ry) || (e.big && Math.abs(e.rx - this.cam.x) < far + 260 && Math.abs(e.ry - this.cam.y) < far + 360))) { this.swell = e.big ? e : null; this.robot(e, dt, v); if (e.big) e.lift *= TITAN.size; this.swell = null; }
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
     if (ui.ghost && me) this.ghost(ui.ghost, v, L);
     this.weather(v, L);
@@ -839,7 +857,7 @@ export class Renderer {
     for (let i = 0; i < W * W; i++) { const k = colors[v.terr[L][i]]; if (k) { c.fillStyle = k; c.fillRect((i % W) * s, ((i / W) | 0) * s, s + 0.3, s + 0.3); } }
     for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : q.k === "wall" || q.k === "steel" || q.k === "gate" ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }
-    c.fillStyle = "#ff4a3a"; for (const e of v.robots.values()) if (e.l === L) { const b = BOTS[e.k].boss ? 9 : 3.4; c.fillRect((e.rx / T) * s - b / 2, (e.ry / T) * s - b / 2, b, b); }
+    c.fillStyle = "#ff4a3a"; for (const e of v.robots.values()) if (e.l === L) { const b = e.big && e.k !== "seg" ? 20 : e.big ? 9 : BOTS[e.k].boss ? 9 : 3.4; c.fillRect((e.rx / T) * s - b / 2, (e.ry / T) * s - b / 2, b, b); }
     for (const p of v.players.values()) if (p.l === L) { c.fillStyle = ROLES[p.role].color; c.beginPath(); c.arc((p.rx / T) * s, (p.ry / T) * s, p === me ? 4 : 2.8, 0, TAU); c.fill(); if (p === me) { c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke(); } }
   }
 }

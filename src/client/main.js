@@ -1,4 +1,4 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -144,7 +144,7 @@ function sound([k, l, x, y, a, b, c]) {
   else if (k === "bul") play("orb", near(x, y) * 0.7);
   else if (k === "tink" || k === "cook" || k === "loot") play(k, near(x, y));
   else if (k === "burst") play("boom", near(x, y) * 0.6);
-  else if (k === "roar") play("roar", 0.9);
+  else if (k === "roar") { play("roar", 0.9); if (b) { setTimeout(() => play("roar", 1), 450); banner(bossName(BOT_KINDS[a], true), "Keep moving, get out of the red rings and shoot it together", true); } }
   else if (k === "t") play("turret", near(x, y));
   else if (k === "z") play("zap", near(x[0], x[1]));
   else if (k === "g") play("spit", near(x, y));
@@ -436,9 +436,11 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 let lastTick = 0;
 function hud() {
   const m = me();
-  setText($("scrap").querySelector("b"), String(V.scrap)); setText($("ammo").querySelector("b"), String(V.ammo)); setText($("food").querySelector("b"), String(V.food)); setText($("larder").querySelector("b"), String(V.meat)); show("larder", V.meat > 0); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
-  const eaters = [...V.players.values()].filter((p) => !p.away).length * 2;
-  $("food").classList.toggle("bad", V.food < eaters); $("ammo").classList.toggle("bad", V.ammo < eaters * 6); $("power").classList.toggle("bad", V.demand > V.supply);
+  setText($("scrap").querySelector("b"), String(V.scrap)); setText($("ammo").querySelector("b"), String(V.ammo)); setText($("larder").querySelector("b"), String(V.meat)); show("larder", V.meat > 0); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
+  const eaters = [...V.players.values()].filter((p) => !p.away).length * FOOD.each, goal = FOOD.goal(eaters / FOOD.each, V.wave + 1);
+  // First what they need to not go hungry, then what it takes to be well fed.
+  setText($("food").querySelector("b"), `${V.food}/${V.food < eaters ? eaters : goal}`); $("food").title = `Food: the crew eats ${eaters} when the next wave starts, or goes hungry. Save up ${goal} and they eat ${goal - eaters}, and everyone gets +${FOOD.hp} health for that wave`;
+  $("food").classList.toggle("bad", V.food < eaters); $("food").classList.toggle("good", V.food >= goal); $("ammo").classList.toggle("bad", V.ammo < eaters * 6); $("power").classList.toggle("bad", V.demand > V.supply);
   const wave = V.phase === "wave";
   setText($("phase"), wave ? `Wave ${V.wave}` : V.wave ? `Next: wave ${V.wave + 1}` : "Build!");
   const left = V.robots.size + V.queued;
@@ -448,7 +450,7 @@ function hud() {
   if (soon && Math.ceil(V.timer) !== lastTick) { lastTick = Math.ceil(V.timer); if (lastTick) play("tick"); }
   if (V.main) { const f = V.main.hp / V.main.max; $("hatchBar").style.transform = `scaleX(${f})`; $("hatchBar").parentNode.classList.toggle("low", f < 0.35); setText($("hatchTxt"), `The Hatch ${Math.ceil(f * 100)}%`); }
   const ev = EVENTS[V.event];
-  setText($("sub"), wave ? `${ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch"}${V.meal[2] ? ". Crew meal active" : ""}` : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}${V.meal[0] >= V.meal[1] ? ". Crew meal ready" : ""}`);
+  setText($("sub"), wave ? `${ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch"}${V.meal[2] ? ". Crew meal active" : ""}${V.meal[3] ? `. Well fed, +${FOOD.hp} health` : ""}` : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}${nextBoss()}${V.meal[0] >= V.meal[1] ? ". Crew meal ready" : ""}${V.food >= goal ? ". Crew will be well fed" : ""}`);
   show("ready", !wave && V.phase !== "over" && !!m);
   if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready"), `${m.ready ? "Ready" : "Ready up"}${r && r[0] ? ` ${r[0]}/${r[1]}` : ""}`); }
   if (m) {
@@ -465,7 +467,7 @@ function hud() {
   if (tipOf) itemTip(tipOf); // scrap and power change while it is up
   bossBar();
   markBar();
-  jobs(eaters);
+  jobs(eaters, goal);
   drawVote();
   R.minimap($("map"), V, m);
 }
@@ -576,18 +578,20 @@ function raid(m) {
   } else if (m) go = isTouch ? "Go down at The Hatch to fight" : "Press F at The Hatch to go down";
   setText($("raidGo"), go);
 }
+function nextBoss() { const { titan, minis } = bossesFor(V.wave + 1); return titan ? `. ${bossName(titan, true)} is coming!` : minis.length ? `. ${minis.map((k) => bossName(k)).join(" and ")} next` : ""; }
 function bossBar() {
   const b = [...V.robots.values()].filter((e) => BOTS[e.k].boss);
   show("boss", b.length > 0);
   if (!b.length) return;
-  setText($("bossName"), b.map((e) => BOTS[e.k].name + (e.l !== R.cam.l ? (e.l ? ", underground" : ", on the surface") : "")).join(" and "));
-  const f = b.reduce((a, e) => a + e.hp, 0) / b.length / 100;
+  setText($("bossName"), b.map((e) => bossName(e.k, e.big) + (e.l !== R.cam.l ? (e.l ? ", underground" : ", on the surface") : "")).join(" and "));
+  const lead = b.find((e) => e.big), f = (lead ? lead.hp : b.reduce((a, e) => a + e.hp, 0) / b.length) / 100; // the bar is the Titan's when there is one
+  $("boss").classList.toggle("titan", b.some((e) => e.big));
   $("bossFill").style.transform = `scaleX(${f})`; $("boss").classList.toggle("rage", b.some((e) => e.hp < 50));
 }
 // Your own tasks, on both layers at once. Whoever suits a task best gets it, and every job always has something.
 // It is only a suggestion: anyone can do anything.
 const TRADE = { gen: "e", turret: "e", tesla: "e", garden: "g", stove: "k" }, TRADES = [["", ""], ["e", "electrical "], ["g", "garden "], ["k", "cookfire "]];
-function jobs(eaters) {
+function jobs(eaters, goal) {
   const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
   const add = (key, l, text, hot) => out.push({ key, l, text, hot }); // no key: only you have to do it
   let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, fires = 0, presses = 0, pressing = 0, towers = 0, walls = 0, bays = 0;
@@ -624,7 +628,7 @@ function jobs(eaters) {
   chores("broken", "Rebuild", "wrecked ", "build"); chores("frames", "Finish", "", "blueprint");
   if (ripe) add("harvest", 1, n(ripe, "Harvest a garden bed", "Harvest # garden beds"));
   chores("hurt", "Repair", "damaged ", "build");
-  if (!beds) add("beds", 1, "Plant a garden bed"); else if (hungry) add("grow", 1, `Grow food, ${V.food} of ${eaters} for the next wave`);
+  if (!beds) add("beds", 1, "Plant a garden bed"); else if (hungry) add("grow", 1, `Grow food, ${V.food} of ${eaters} for the next wave`); else if (V.food < goal) add("grow", 1, `Grow more food for +${FOOD.hp} health, ${V.food} of ${goal}`);
   if (cooked + V.meat + packed < need && V.phase !== "wave" && V.animals.size) add("hunt", 0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
   else if (hungry && !packed && V.phase !== "wave" && V.animals.size) add("hunt", 0, "Hunt deer for food");
   if (V.scrap < 30) { if (!out.some((o) => o.key === "dig")) add("dig", 1, "Dig up more scrap"); add("salvage", 0, "Salvage wrecks for scrap"); }
@@ -742,7 +746,7 @@ addEventListener("keydown", (e) => {
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
   if (e.code === "Space") jump(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
-  else if (e.code === "KeyF") send("f"); else if (e.code === "KeyQ") send("q"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
+  else if (e.code === "KeyF") send("f"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
   else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); showBoard(false); } else if (e.code === "Tab") { showBoard($("board").hidden); play("ui"); } else if (e.code === "KeyM") toggleMute();
 });
 // E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
@@ -806,7 +810,7 @@ $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () =>
 $("scoreBtn").onclick = (e) => { showBoard($("board").hidden); play("ui"); e.currentTarget.blur(); }; $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
 $("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn(); $("tLoad").onclick = reload;
 for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
-$("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("eat").onclick = () => send("q"); $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
+$("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
 
 const sticks = { move: [0, 0], aim: [0, 0] };

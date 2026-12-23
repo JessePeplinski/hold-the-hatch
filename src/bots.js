@@ -77,8 +77,8 @@ export function think(g, p, dt) {
   inp.fire = inp.work = false;
   inp.x = p.x; inp.y = p.y;
   if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
-  if (p.hp < 45 && g.food > g.crew * 2) g.eat(p);
-  if (p.hp < 60 && p.heal <= 0 && p.band && g.rand() < dt) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
+  // Bandages are the only quick way to heal, so a bot in real trouble uses one at once.
+  if (p.hp < 60 && p.heal <= 0 && p.band && (p.hp < 40 || g.rand() < dt)) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
   if (armUp(g, p, dt)) return;
   // Nothing left to load: fall back on the pistol, which never runs out. Top up between fights.
   if (g.dry(p) && p.own.has("pistol")) p.gun = "pistol";

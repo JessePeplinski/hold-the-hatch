@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, BOTS, RAMP, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
+import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
@@ -209,7 +209,7 @@ test("a crew meal takes enough cooked meat, lasts one wave, and garden food does
   assert.equal(g.mealNeed, 3); const plain = g.power(p), hit = () => { p.hp = 100; p.hurt = 0; g.hurtPlayer(p, 10); return 100 - p.hp; }, sore = hit();
   g.food = 500; g.startWave(); assert.ok(!g.feast, "food alone is not a meal"); g.endWave();
   const s = wall(g, 1, MID, MID - 4, "stove"); put(g, p, 1, MID, MID - 3); g.meat = 4; g.timer = 99; aim(g, p, s.x, s.y, 2);
-  while (g.stew < 2) g.step(0.05); assert.deepEqual(g.delta().ml, [2, 3, 0]); run(g, 5); assert.equal(g.stew, 4);
+  while (g.stew < 2) g.step(0.05); assert.deepEqual(g.delta().ml, [2, 3, 0, 0]); run(g, 5); assert.equal(g.stew, 4);
   g.startWave(); assert.ok(g.feast); assert.equal(g.stew, 1, "the spare one counts toward the next");
   assert.ok(Math.abs(g.power(p) / plain - 1.2) < 1e-9); assert.ok(Math.abs(hit() / sore - 0.85) < 1e-9);
   g.endWave(); assert.equal(g.power(p), plain);
@@ -586,7 +586,7 @@ test("the leaderboard goes out live, at most once a second, and only when a numb
 
 test("waves ramp up: more robots, tougher and faster, but never faster than you", () => {
   const size = (n, crew) => { let sum = 0; for (let seed = 1; seed < 9; seed++) { const g = new World(seed); for (let i = 0; i < crew; i++) g.addPlayer("p" + i, "P", "builder"); g.wave = n - 1; g.startWave(); sum += g.queue.reduce((a, q) => a + BOTS[q.k].cost, 0); } return sum / 8; };
-  for (const crew of [1, 6]) { const s = [1, 2, 4, 5, 7, 8, 10, 11].map((n) => size(n, crew)); s.forEach((v, i) => assert.ok(!i || v > s[i - 1], `${crew} people: ${s}`)); } // total strength, skipping boss waves, which bring fewer others
+  for (const crew of [1, 6]) { const s = [1, 2, 4, 7, 8, 11].map((n) => size(n, crew)); s.forEach((v, i) => assert.ok(!i || v > s[i - 1], `${crew} people: ${s}`)); } // total strength, skipping boss waves, which bring fewer others
   assert.equal(RAMP.count(1, 6), 1); assert.equal(RAMP.speed(1), 1); assert.equal(RAMP.health(1), 1);
   assert.ok(RAMP.count(8, 1) < RAMP.count(8, 6));
   for (const [k, d] of Object.entries(BOTS)) if (!d.boss) assert.ok(d.speed * RAMP.speed(50) * (k === "runner" ? 1.1 : 1) < PLAYER_SPEED, k);
@@ -603,5 +603,55 @@ test("drones fly over walls without stopping, alone or in a crowd, and ground ro
     const inside = es.filter((e) => Math.hypot(e.x - mid(MID), e.y - mid(MID)) < T * 4.5).length;
     if (k === "drone") { assert.equal(inside, count, `${inside} of ${count} got over`); assert.equal(hp(), was, "the walls are left alone"); assert.ok(g.main.hp < 1e9, "they go for The Hatch"); }
     else assert.equal(inside, 0);
+  }
+});
+
+test("food feeds the crew: short is hungry, enough is normal, double is well fed for one wave", () => {
+  for (const [food, fed, max] of [[3, false, 100], [4, true, 100], [7, true, 100], [8, true, 125]]) {
+    const [g, p] = solo(), q = g.addPlayer("b", "Bo", "gunner"); g.food = food; p.hp = 50; g.startWave();
+    assert.equal(p.fed, fed, `${food} food`); assert.equal(p.max, max); assert.equal(q.hp, max); assert.equal(p.hp, 50 + max - 100, "adds health, does not heal to full");
+    assert.equal(g.food, Math.max(0, food - 4), "being well fed eats no more"); assert.equal(g.delta().ml[3], max > 100 ? 1 : 0);
+    const late = g.addPlayer("c", "Cy", "medic"); assert.equal(late.hp, max, "somebody joining halfway gets it too");
+    const boss = g.spawnRobot("boss", 0, 0, 0); g.loot(boss); g.endWave();
+    for (const x of [p, q, late]) { assert.equal(x.max, 110, "boss loot stays, the food bonus does not"); assert.ok(x.hp <= x.max && x.hp > 0); }
+  }
+});
+
+test("bigger crews save up more food each wave to be well fed, and eat it", () => {
+  const [g] = solo(); for (let i = 0; i < 5; i++) g.addPlayer("q" + i, "Q", "medic");
+  for (const [wave, goal] of [[1, 48], [2, 72], [3, 96]]) {
+    g.wave = wave - 1; g.food = goal - 1; g.startWave(); assert.ok(!g.wellFed, `${goal - 1} is one short`); assert.equal(g.food, goal - 13, "only a plain meal eaten"); g.endWave();
+    g.wave = wave - 1; g.food = goal; g.startWave(); assert.ok(g.wellFed); assert.equal(g.food, 12, "one meal left for the next wave"); g.endWave();
+  }
+});
+
+test("eating is gone, and everyone gets two bandages after a wave", () => {
+  const [g, p] = solo(); p.hp = 20; g.command(p, ["q"]); assert.equal(p.hp, 20); assert.equal(g.food, 50);
+  g.startWave(); p.band = 0; g.endWave(); assert.equal(p.band, 2); p.band = 5; g.startWave(); g.endWave(); assert.equal(p.band, 6, "six is still the most");
+});
+
+test("a mini boss every third wave, a Titan every fifth, and you always meet the small one first", () => {
+  const show = (n) => { const { titan, minis } = bossesFor(n); return [titan && "TITAN " + titan, ...minis].filter(Boolean).join("+"); };
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20].map(show), ["", "", "", "watcher", "", "TITAN watcher", "boss", "", "", "worm", "TITAN boss", "queen", "TITAN worm+watcher", "boss+worm", "TITAN queen"]);
+  for (let n = 1; n < 121; n++) {
+    const { titan, minis } = bossesFor(n), all = [titan, ...minis].filter(Boolean); assert.equal(!!titan, n % 5 === 0); assert.equal(minis.length > 0, n % 3 === 0); assert.equal(new Set(all).size, all.length, `wave ${n} repeats a boss`);
+    if (titan) assert.ok(Array.from({ length: n }, (_, k) => bossesFor(k).minis).flat().includes(titan), `wave ${n}: ${titan} is new`);
+  }
+  const g = new World(3); g.addPlayer("a", "A", "builder"); g.main.max = g.main.hp = 1e9; g.wave = 3; g.startWave(); g.endWave(); assert.equal(g.timer, 45 + TITAN.rest, "longer to get ready");
+  g.startWave(); assert.equal(g.queue.filter((q) => q.big).length, 1); assert.ok(g.news.some((s) => /Titan Watcher is coming/.test(s))); run(g, 6);
+  const e = [...g.robots.values()].find((x) => x.big); assert.equal(e.r, BOTS.watcher.r * 3); assert.equal(g.delta().E.find((x) => x[0] === e.id)[6], 1); g.endWave(); assert.equal(g.timer, 45);
+});
+
+test("every Titan fights in stages, is far tougher than its small one, and pays well", () => {
+  for (const k of BOSSES) {
+    const [g, p] = solo(); put(g, p, 0, MID, MID - 4); g.phase = "wave"; g.wave = 5; g.queue = [{ k: "scuttler", at: 1e9 }]; g.main.max = g.main.hp = 1e6;
+    const small = g.spawnRobot(k, 0, 0, 0), hp = small.max; for (let i = 0; i < 80 && small.hp > 0; i++) g.hurtRobot(small, 1e4); p.max = p.hp = 100; p.band = 0;
+    const e = g.spawnRobot(k, 0, mid(MID), mid(MID - 12), true); assert.ok(e.max >= hp * 2, k); let hurt = false;
+    for (let i = 0; i < 20 * 40; i++) { g.step(0.05); assert.ok(Number.isFinite(e.x) && Number.isFinite(e.y)); if (g.main.hp < 1e6 || p.hp < 100) hurt = true; } assert.ok(hurt, k + " is dangerous");
+    for (const o of [...g.robots.values()]) if (o !== e && o.of !== e) g.robots.delete(o.id);
+    for (const left of [3, 2, 1]) { const n = g.robots.size, was = g.scrap; e.hp = e.max * (left / 4 - 0.01); g.step(0.05); assert.ok(g.robots.size > n, `${k} calls for help at ${left}/4`); assert.ok(g.scrap > was); }
+    const max = p.max, main = (g.main.hp = 5e5); for (let i = 0; i < 80 && e.hp > 0; i++) g.hurtRobot(e, 1e5);
+    assert.equal(p.max, max + TITAN.health); assert.equal(p.band, 6); assert.ok(g.main.hp > main, "The Hatch gets patched up"); assert.ok(![...g.robots.values()].some((o) => o.big), k + " leaves nothing behind");
+    assert.match(bossName(k, true), /^Titan /);
   }
 });

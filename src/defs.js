@@ -10,6 +10,10 @@ export const VOTE_TIME = 18;
 // Garden beds: food per harvest, seconds to grow alone, and seconds of tending that does the same job.
 export const CROP = { food: 6, grow: 160, tend: 80 };
 // Crew meal: cook one raw meat for every two people and the whole crew gets this for the next wave.
+// Food is for the whole crew. Everyone eats `each` when a wave starts. With `goal` in stock they are well fed, and eat all of
+// it but one plain meal, so the bonus never leaves them hungry next time. One or two people need double. Bigger crews grow far
+// more than that, so they need four meals each, and two more every wave.
+export const FOOD = { each: 2, hp: 25, goal: (crew, wave) => crew * 2 * (crew > 2 ? 2 + 2 * wave : 2) };
 export const MEAL = { per: 0.5, min: 2, dmg: 1.2, hurt: 0.85, text: "+20% weapon damage, 15% less damage taken" };
 // How waves ramp up. Wave 1 is the same as ever, then every wave adds more robots, tougher ones and faster ones.
 export const RAMP = {
@@ -75,7 +79,7 @@ export const BUILD = {
   turret: { name: "Turret", cost: 45, hp: 170, time: 5, solid: 2, on: 2, power: 2, tip: "Shoots robots by itself, furthest the way it faces. You can put it on top of a wall or tower for more range." },
   tesla: { name: "Tesla coil", cost: 95, hp: 200, time: 8, solid: 2, on: 0, power: 4, tip: "Zaps whole groups of robots by itself. You can put it on top of a wall or tower." },
   mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "Blows up once when a robot steps on it." },
-  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. The crew eats when each wave starts. If there isn't enough, everyone is slower and stops healing. Hold E at it to speed it up and pick it." },
+  garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. The crew eats when each wave starts. Save up extra and everyone gets +25 health for the wave. Run short and everyone is slower and stops healing by themselves. Hold E at it to speed it up and pick it." },
   gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Powers turrets, tesla coils, med bays and workshops. If it sparks, hold E at it to fix it." },
   stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks the raw meat hunters bring to The Hatch. Cook enough and the whole crew is stronger for a wave." },
   press: { name: "Ammo press", cost: 30, hp: 150, time: 4, solid: 2, on: 1, tip: "Turns scrap into ammo for the whole crew, so your guns don't run dry. It works slowly by itself. Hold E at it to go five times faster." },
@@ -149,9 +153,20 @@ export const CALLOUTS = ["Help here!", "Need scrap!", "Need food!", "Fix the pow
 export const SCORES = [["kills", "Kills"], ["dug", "Scrap mined"], ["built", "Built"], ["fixed", "Repaired"], ["food", "Food"], ["revived", "Revives"]];
 export const DIRS = ["NORTH", "EAST", "SOUTH", "WEST"];
 
-// One boss every third wave, in this order, then around again. From wave 15 they come in pairs.
+// Mini bosses come every third wave, in this order, then around again. After wave 15 they come in pairs.
+// Every fifth wave is a Titan: a boss the crew has already met, three times the size. When both land on one wave, the Titan brings one along.
 export const BOSSES = ["watcher", "boss", "worm", "queen"];
-export const BOSS_EVERY = 3;
+export const BOSS_EVERY = 3, TITAN_EVERY = 5;
+// hp, dmg and speed multiply the boss's own, and a small crew faces less of the extra health, but never under twice. body: how much of its size hurts to touch. rest: extra seconds to get ready.
+// limit: a wave never ends by the clock before this many seconds while a Titan stands.
+export const TITAN = { size: 3, hp: { watcher: 16, boss: 9, worm: 3.2, queen: 2.4 }, crew: (n) => Math.min(1, (n * n) / 36), crowd: (n) => 60 + 30 * n, dmg: 1.7, speed: 0.75, body: 0.6, stages: 4, rest: 30, limit: 480, health: 20, weld: 0.25 };
+export function bossesFor(n) {
+  const titan = n > 0 && n % TITAN_EVERY === 0 ? BOSSES[(n / TITAN_EVERY - 1) % 4] : null;
+  if (n < 1 || n % BOSS_EVERY) return { titan, minis: [] };
+  const turn = n / BOSS_EVERY - 1, minis = [BOSSES[turn % 4], BOSSES[(turn + 1) % 4]];
+  return { titan, minis: titan ? [minis.find((k) => k !== titan)] : minis.slice(0, n > 15 ? 2 : 1) };
+}
+export const bossName = (k, titan) => (titan ? BOTS[k].name.replace("The ", "Titan ") : BOTS[k].name);
 
 // One shared pool feeds every gun. The press underground turns scrap into ammo by itself, and much faster with someone working it.
 // start: per person when the game begins. scrap buys make rounds, in auto seconds alone or time seconds with a hand.
@@ -182,7 +197,7 @@ export const LOOT_GUNS = BASIC;
 export const FINDS = { 5: { odds: 0.35, guns: FANCY }, 8: { odds: 0.15, guns: BASIC }, 9: { odds: 0.5, guns: FANCY } };
 export const GEAR = {
   nade: { name: "Grenade", cost: 12, max: 6, tip: "Throw with G." },
-  band: { name: "Bandage", cost: 8, max: 6, tip: "Heal with H, or speed up a revive." },
+  band: { name: "Bandage", cost: 8, max: 6, free: 2, tip: "Heal with H, or speed up a revive." },
 };
 // What a gun, grenade or bandage costs somebody in this job.
 export const priceOf = (k, role) => Math.ceil((WEAPONS[k] || GEAR[k]).cost * (role === "armorer" && k !== "band" ? ARMORER.cost : 1));

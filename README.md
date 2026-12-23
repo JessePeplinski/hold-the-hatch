@@ -17,7 +17,7 @@ Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, 
 | Builder | Building and repairing |
 | Gunner | Weapon damage and hunting |
 | Digger | Tunnels, scrap seams and salvage |
-| Farmer | Harvests and tending beds. Food is what the whole crew eats at the start of each wave |
+| Farmer | Harvests and tending beds. Food decides how strong the whole crew starts each wave |
 | Sparky | Generators, turrets and tesla coils |
 | Cook | Cooking twice as fast, with 50% more food from meat. Cooked meat makes the crew meal |
 | Medic | Reviving and healing |
@@ -57,7 +57,6 @@ You pick your name, job and look (hat, face, pack, color, skin and hair) in the 
 | Build, repair, farm, revive | Hold E or right click |
 | Go up or down | F beside The Hatch or an escape hatch |
 | Build menu | B to open or close, right click to close, then number keys to pick, X to dismantle |
-| Eat to heal | Q |
 | Chat | Enter, type, Enter to send, Esc to cancel |
 | Shout a preset line | T, then a number |
 | Ready up | Click the button at the top |
@@ -84,8 +83,11 @@ A few things worth knowing:
 - Walls start as barricades. Hold E beside a finished one to upgrade it to steel, which is three times tougher, or drag the Barricade tool across several. The barricade keeps standing while you work.
 - Turrets and tesla coils can sit on top of walls and towers, where they reach further. A turret sees furthest the way it faces.
 - Every wave brings more robots than the last, with more health and up to 35% more speed, and new kinds keep arriving until wave 7. Crews of one or two get a gentler rise in numbers. The curve is `RAMP` in `src/defs.js`.
+- Food is for the whole crew, not for healing yourself. Everyone eats 2 when a wave starts, and the counter shows what you have against what they need. Save up enough extra and everyone is well fed: +25 health until the wave ends. One or two people need double. Bigger crews need four meals each for wave 1 and two more every wave. A well-fed crew eats all of that but one plain meal, so the bonus never leaves them hungry. If there is too little, everyone is slower and stops healing by themselves.
+- Bandages are the way to heal in a fight. Everyone gets 2 after each wave and can carry 6. Med bays and Medics heal too.
 - Flying robots go straight over walls and gates and ignore them, heading for people, The Hatch and whatever is behind the walls. Only shooting stops them.
-- Every third wave brings a boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and more health. From wave 15 they come in pairs.
+- Every third wave brings a mini boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and 10 more health. After wave 15 they come in pairs.
+- Every fifth wave brings a Titan, three times the size of a boss you have already met: the Titan Watcher at wave 5, Colossus at 10, Scrapworm at 15 and Tin Queen at 20, then around again. It hits harder, attacks a wider area, and every time it loses a quarter of its health it roars, sheds scrap and calls in more robots. You get 30 extra seconds to prepare, and fewer small robots come with it. Beating one gives everyone a new weapon, 20 more health and a full set of bandages, and repairs The Hatch by a quarter. At wave 15 one mini boss comes along. The numbers are in `TITAN` in `src/defs.js`.
 - Some waves come with fog, acid rain, a power storm or a swarm.
 
 ## Development
