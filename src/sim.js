@@ -1,7 +1,7 @@
 import {
   W, T, MID, SIZE, ROLES, BUILD, KINDS, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
   SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
-  BUILD_TIME, REST_TIME, VOTE_TIME, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
+  BUILD_TIME, REST_TIME, VOTE_TIME, WIN_WAVE, MAPS, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
 import { updateBoss } from "./bosses.js";
@@ -24,8 +24,13 @@ function rng(seed) {
 }
 
 export class World {
-  constructor(seed = 1) {
+  constructor(seed = 1, map = "field") {
     this.rand = rng(seed);
+    this.seed = seed;
+    this.map = Object.hasOwn(MAPS, map) ? map : "field";
+    this.bridges = []; // tiles where the river can be crossed
+    this.won = false; // the crew held through WIN_WAVE
+    this.peak = 0; // the most real people here at once
     this.t = 0;
     this.players = new Map();
     this.structs = new Map();
@@ -114,6 +119,46 @@ export class World {
       top[Math.round(MID + Math.sin(a) * d) * W + Math.round(MID + Math.cos(a) * d)] = 8;
     }
     this.main = this.addStruct("main", 2, MID, MID, true);
+    if (this.map === "river") this.addRiver();
+    else if (this.map === "ruins") this.addRuins();
+    else if (this.map === "outpost") this.addOutpost();
+  }
+  // Three tiles wide, winding past one side of the shelter, always outside a normal ring of walls.
+  addRiver() {
+    const top = this.terr[0], side = Math.floor(this.rand() * 4), bend = this.rand() * 6.28, spread = 13 + Math.floor(this.rand() * 4);
+    for (let a = 0; a < W; a++) {
+      const off = 15 + Math.round(2 * Math.sin(a * 0.16 + bend)), bridge = [0, -spread, spread].some((b) => Math.abs(a - MID - b) <= 1);
+      for (let d = off - 3; d <= off + 3; d++) {
+        const [cx, cy] = side === 0 ? [a, MID - d] : side === 1 ? [MID + d, a] : side === 2 ? [a, MID + d] : [MID - d, a], i = cy * W + cx, wet = Math.abs(d - off) <= 1;
+        if (bridge) { top[i] = 0; if (wet) this.bridges.push(i); } // and nothing in the way at either end
+        else if (wet) top[i] = 10;
+      }
+    }
+  }
+  // One broken building in each corner, clear of the roads, with a way in on two sides.
+  addRuins() {
+    const top = this.terr[0];
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const w = 3 + Math.floor(this.rand() * 2), h = 3, x0 = MID + sx * (12 + Math.floor(this.rand() * 4)), y0 = MID + sy * (12 + Math.floor(this.rand() * 4));
+      for (let y = -h; y <= h; y++) for (let x = -w; x <= w; x++) {
+        const side = Math.abs(x) === w || Math.abs(y) === h, corner = Math.abs(x) === w && Math.abs(y) === h;
+        const door = (Math.abs(x) <= 1 && y === -sy * h) || (Math.abs(y) <= 1 && x === -sx * w);
+        top[(y0 + y) * W + x0 + x] = side && !door && (corner || this.rand() > 0.22) ? 11 : 0;
+      }
+      for (const [x, y] of [[-1, 1], [1, -1]]) top[(y0 + y) * W + x0 + x] = 8;
+    }
+  }
+  // A working escape hatch in the corner of a broken building, over a small room dug into rich ground.
+  addOutpost() {
+    const [top, low] = this.terr, sx = this.rand() < 0.5 ? -1 : 1, sy = this.rand() < 0.5 ? -1 : 1;
+    const x0 = MID + sx * (11 + Math.floor(this.rand() * 4)), y0 = MID + sy * (11 + Math.floor(this.rand() * 4));
+    for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) {
+      const i = (y0 + y) * W + x0 + x, far = Math.max(Math.abs(x), Math.abs(y));
+      top[i] = far === 3 && (x === 3 * sx || y === 3 * sy) && (x + y) % 4 ? 11 : 0;
+      low[i] = far <= 1 ? 0 : far === 2 ? ((x * 2 + y * 3) % 3 ? 2 : 4) : 1;
+    }
+    low[(y0 + 3 * sy) * W + x0] = 5;
+    this.addStruct("ladder", 2, x0, y0, true);
   }
 
   setTerr(l, i, v) {
@@ -160,7 +205,9 @@ export class World {
       inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false },
       stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
     };
+    p.from = this.wave; // the wave they joined on
     this.players.set(id, p);
+    if (!bot) this.peak = Math.max(this.peak, [...this.players.values()].filter((q) => !q.bot && !q.away).length);
     if (this.wellFed) this.feed(p, FOOD.hp);
     this.spawn(p, 0);
     return p;
@@ -198,7 +245,7 @@ export class World {
       p.inp.work = !!(n[4] & 2);
       return;
     }
-    if (this.phase === "over") return;
+    if (this.phase === "over" || this.phase === "won") return;
     if (c === "v" && this.vote && this.vote.cards[a]) { this.vote.by.set(p.id, a); this.vote.dirty = true; return; }
     if (c === "r" && this.phase !== "wave") { p.ready = !p.ready; return; }
     if (p.down) return;
@@ -229,6 +276,7 @@ export class World {
     if (k === "rack") for (const s of this.structs.values()) if (s.k === "rack") return "The crew already has a weapon rack";
     const i = cy * W + cx;
     for (const l of def.on === 3 ? [0, 1] : [p.l]) {
+      if (this.terr[l][i] === 10) return "Can't build on water";
       if (this.terr[l][i]) return def.on === 3 ? (l ? "Dig out the spot below first" : "Something is in the way up top") : "Clear the spot first";
       const s = this.structs.get(this.grid[l][i]);
       if (def.from) {
@@ -1321,7 +1369,7 @@ export class World {
     for (let k = 0; k < 50; k++) {
       const a = this.rand() * 6.28, d = 12 + this.rand() * 9;
       const i = Math.round(MID + Math.sin(a) * d) * W + Math.round(MID + Math.cos(a) * d);
-      if (this.terr[0][i] || this.grid[0][i]) continue;
+      if (this.terr[0][i] || this.grid[0][i] || this.bridges.includes(i)) continue;
       this.setTerr(0, i, 9);
       this.fx.push(["drop", 0, mid(i % W), mid((i / W) | 0)]);
       break;
@@ -1329,8 +1377,17 @@ export class World {
     // Scrap keeps coming: a couple of new wrecks blow in every break.
     for (let k = 0; k < 4; k++) {
       const i = (4 + Math.floor(this.rand() * (W - 8))) * W + 4 + Math.floor(this.rand() * (W - 8));
-      if (!this.terr[0][i] && !this.grid[0][i] && dist(mid(i % W), mid((i / W) | 0), CENTER, CENTER) > 9 * T) this.setTerr(0, i, 8);
+      if (!this.terr[0][i] && !this.grid[0][i] && !this.bridges.includes(i) && dist(mid(i % W), mid((i / W) | 0), CENTER, CENTER) > 9 * T) this.setTerr(0, i, 8);
     }
+    // Dawn: the big night is over, unless its Titan is somehow still standing. Everything waits until the host decides what is next.
+    if (!this.won && this.wave >= WIN_WAVE && ![...this.robots.values()].some((e) => e.big)) { this.won = true; this.phase = "won"; }
+  }
+  // The crew has won, and wants more.
+  keepGoing() {
+    if (this.phase !== "won") return;
+    this.phase = "rest";
+    if (this.vote) this.vote.left = VOTE_TIME;
+    this.news.push("Endless mode. See how long you can hold");
   }
   closeVote() {
     const v = this.vote;
@@ -1366,10 +1423,11 @@ export class World {
     this.fx.push(["x", 0, CENTER, CENTER, 240], ["x", 1, CENTER, CENTER, 240], ["over"]);
   }
   results() {
-    const rows = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, bot: p.bot, ...Object.fromEntries(Object.entries(p.stats).map(([k, v]) => [k, Math.round(v)])) }));
+    const rows = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, bot: p.bot, from: p.from, ...Object.fromEntries(Object.entries(p.stats).map(([k, v]) => [k, Math.round(v)])) }));
     const awards = [["kills", "Robot Wrecker", "kills"], ["built", "Master Builder", "built"], ["fixed", "Duct Tape Hero", "repaired"], ["dug", "Mole Person", "scrap dug"], ["food", "Tomato Tycoon", "food grown"], ["revived", "Guardian Angel", "revives"]]
       .map(([k, title, unit]) => { const best = rows.reduce((a, b) => (b[k] > (a?.[k] || 0) ? b : a), null); return best && { title, name: best.name, role: best.role, value: best[k], unit }; }).filter(Boolean);
-    return { wave: this.wave, kills: this.kills, wrecked: this.wrecked, rows, awards };
+    const ended = this.phase === "over";
+    return { ended, won: this.won, held: ended ? this.wave - 1 : this.wave, people: this.peak, map: this.map, run: this.seed, wave: this.wave, kills: this.kills, wrecked: this.wrecked, rows, awards };
   }
 
   begin() {
@@ -1383,7 +1441,7 @@ export class World {
 
   step(dt) {
     this.t += dt;
-    if (this.phase === "over") return;
+    if (this.phase === "over" || this.phase === "won") return;
     if (this.flowDirty && this.t - this.flowAt > 0.4) {
       this.flowDirty = false;
       this.flowAt = this.t;
@@ -1427,12 +1485,12 @@ export class World {
   // Everybody's numbers for the leaderboard.
   scores() { return [...this.players.values()].map((p) => [p.id, ...SCORES.map(([k]) => Math.round(p.stats[k]))]); }
   full() {
-    return { L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
+    return { mp: this.map, br: this.bridges, L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
   }
   // Everything that changed since the last call. One string serves the whole room.
   delta() {
     const d = {
-      t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave,
+      t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave, wn: this.won ? 1 : 0,
       sc: this.scrap, fo: this.food, am: [this.ammo, this.ammoMax], mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0, this.wellFed ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, rk: this.rack.map((k) => GUNS.indexOf(k)), lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0) | (p.took ? 128 : 0), p.warp,

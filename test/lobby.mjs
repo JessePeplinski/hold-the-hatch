@@ -47,7 +47,7 @@ await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["portrait", 3
   const kicks = p.locator("#lineNames button:visible"); if (await kicks.count() !== 1) throw new Error("the host should be able to kick one person");
   await kicks.click(); await q.waitForSelector("#home:not([hidden])");
   await q.close(); await p.waitForFunction(() => document.querySelector("#lineNames").textContent.indexOf("A Long") < 0);
-  await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
+  await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
   // Somebody types the code once the game is going: they get set up first, then jump in.
   const late = watch(await (await b.newContext({ viewport: { width: 1280, height: 760 } })).newPage()), names = () => p.evaluate(() => window.__hatch().crew.map((c) => c.name));
   await late.goto(url); await late.click("#joinOpen"); await late.screenshot({ path: "shots/title-code.png" }); await late.fill("#code", "ab"); await late.click("#joinCode"); if (!/four letters/.test(await late.textContent("#err"))) throw new Error("short code was let through");

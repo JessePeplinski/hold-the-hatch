@@ -23,7 +23,7 @@ await p.click("#joinOpen"); await p.click("#joinBack");
 await p.waitForFunction(() => songs.length, null, { timeout: 15000 }); await p.waitForTimeout(1500);
 let db = await p.evaluate(() => loud());
 check(db > -40, `the title screen plays the song, at ${db.toFixed(1)} dBFS`);
-await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
+await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
 await p.waitForTimeout(2000);
 await p.click("#ready");
 await p.waitForFunction(() => window.__hatch().V.phase === "wave", null, { timeout: 150000 });

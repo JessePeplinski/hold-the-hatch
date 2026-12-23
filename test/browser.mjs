@@ -23,7 +23,7 @@ await p.tap("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.
 await a.waitForFunction(() => document.querySelectorAll("#lineNames li:not(.bot)").length === 2);
 step("second player joined by link");
 await a.screenshot({ path: "shots/3-lobby.png" });
-await a.click("#start"); await a.waitForSelector("#hud:not([hidden])"); await p.waitForSelector("#hud:not([hidden])");
+await a.selectOption("#mapPick", "field"); await a.click("#start"); await a.waitForSelector("#hud:not([hidden])"); await p.waitForSelector("#hud:not([hidden])");
 await a.waitForTimeout(1500);
 const scrap = () => a.$eval("#scrap b", (n) => +n.textContent);
 const before = await scrap();

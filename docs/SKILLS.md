@@ -1,0 +1,19 @@
+# Project skills
+
+**Scope**: Hold the Hatch, a co-op browser game. Three.js client, Cloudflare Worker with one Durable Object per room. Desktop and phones.
+
+| When | Skills | What to verify |
+| --- | --- | --- |
+| Every session | `opengame-router` | Read the README first |
+| Rules, waves, goals | `opengame-depth` | `npm test`, then `npm run balance` before and after |
+| Maps | `opengame-maps` | The map tests in `test/game.test.js`, then screenshots from `node test/win.mjs` |
+| Robots and bosses | `opengame-enemies` | `npm test`, `node test/titan.mjs`, `node test/raid.mjs` |
+| Rooms and joining | `opengame-multiplayer`, `durable-objects` | `node test/browser.mjs`, `node test/lobby.mjs`, `node test/load.mjs` |
+| Menus and HUD | `opengame-front-end`, `opengame-mobile` | Screenshots at desktop and phone sizes |
+| Sound | `opengame-audio` | `node test/music.mjs`, `node test/mute.mjs`, and a person listening |
+| Proving a change | `opengame-verification` | The changed player path in a real browser |
+| Finished game | `opengame-quality-bar` | Whole-game review, with gaps listed |
+
+**Gaps**: Browser checks run in desktop Chrome with phone emulation. Nothing here covers Safari or a real phone.
+
+**Release**: `npm run deploy` ends games in progress. Picking a skill never gives permission to push, deploy or spend.

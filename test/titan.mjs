@@ -9,7 +9,7 @@ async function look([name, w, h, touch, kinds]) {
   const p = await (await b.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch })).newPage(); p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(e.message));
   let robots = null, extra = [], n = 0, over = {};
   await p.routeWebSocket(/api\/room/, (ws) => { const s = ws.connectToServer(); s.onMessage((t) => { const m = JSON.parse(t); if (m.k === "d") { Object.assign(m, over); if (robots) { n++; m.E = robots(n); m.ph = "wave"; if (extra.length) (m.F = (m.F || []).concat(extra)), (extra = []); } } ws.send(JSON.stringify(m)); }); });
-  await p.goto(url); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForFunction(() => window.__hatch().me);
+  await p.goto(url); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForFunction(() => window.__hatch().me);
   for (const [wave, text] of [[2, "The Watcher next"], [4, "Titan Watcher is coming!"], [9, "Titan Colossus is coming!"]]) { over = { w: wave, ph: "rest", tm: 40 }; await p.waitForFunction((t) => document.querySelector("#sub").textContent.includes(t), text); }
   check(true, `${name}: the break says which boss is next`); over = { w: 5 };
   const near = await p.evaluate(() => window.__hatch().R.zoom);

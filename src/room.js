@@ -1,7 +1,7 @@
 // One shelter: seats, lobby, host controls and the game loop. No Cloudflare code in here,
 // so tests can drive a full 16-player room in plain Node.
 import { World } from "./sim.js";
-import { MAX_PLAYERS, ROLES, ROLE_IDS, CALLOUTS, CHAT_MAX, AMMO, cleanLook, lookFor } from "./defs.js";
+import { MAX_PLAYERS, MAPS, MAP_IDS, ROLES, ROLE_IDS, CALLOUTS, CHAT_MAX, AMMO, cleanLook, lookFor } from "./defs.js";
 
 const HELPERS = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Sprocket", "Biscuit", "Mabel", "Fuse", "Clementine", "Duke", "Penny", "Moss", "Walt", "Beans"];
 const SEAT_HOLD = 45000; // how long a dropped player keeps their seat
@@ -25,6 +25,7 @@ export class Room {
     this.bots = []; // the helper bots standing in the lobby: { name, role }
     this.host = null;
     this.target = 6; // helper bots fill the crew up to this size
+    this.map = "any"; // or one of MAPS
     this.banned = new Set();
     this.world = null;
     this.next = 1;
@@ -90,7 +91,9 @@ export class Room {
       return this.syncRoom();
     }
     if (host && m[0] === "start" && this.state === "lobby") return this.start();
-    if (host && m[0] === "again" && this.state === "over") return this.backToLobby();
+    if (host && m[0] === "map" && this.state === "lobby" && (m[1] === "any" || (typeof m[1] === "string" && Object.hasOwn(MAPS, m[1])))) { this.map = m[1]; return this.syncRoom(); }
+    if (host && m[0] === "again" && (this.state === "over" || this.state === "won")) return this.backToLobby();
+    if (host && m[0] === "more" && this.state === "won") return this.keepGoing();
     if (host && m[0] === "crew" && Number.isInteger(m[1])) { this.target = Math.max(0, Math.min(MAX_PLAYERS, m[1])); this.syncBots(); return this.syncRoom(); }
     if (host && m[0] === "kick" && m[1] !== seat.id) return this.kick(m[1]);
     if (this.state !== "play" || !p) return;
@@ -147,7 +150,7 @@ export class Room {
     who.conn.seat = seat;
     who.conn.watching = false;
     this.seats.set(id, seat);
-    if (this.world && this.state === "play") {
+    if (this.playing) {
       // Someone real always beats a helper bot to a seat.
       this.syncBots();
       this.world.addPlayer(id, seat.name, seat.role);
@@ -176,9 +179,11 @@ export class Room {
     this.syncRoom();
   }
 
+  // Winning only pauses the game: people can still come and go.
+  get playing() { return !!this.world && (this.state === "play" || this.state === "won"); }
   syncBots() {
     const w = this.world;
-    if (!w || this.state !== "play") return;
+    if (!w || !this.playing) return;
     const people = this.seats.size, want = Math.max(0, Math.min(this.target - people, MAX_PLAYERS - people));
     const bots = [...w.players.values()].filter((p) => p.bot);
     while (bots.length > want) w.players.delete(bots.pop().id);
@@ -208,7 +213,8 @@ export class Room {
   }
   start() {
     const bots = this.helpers();
-    this.world = new World((this.seed = (this.seed * 48271 + 11) >>> 0));
+    this.seed = (this.seed * 48271 + 11) >>> 0;
+    this.world = new World(this.seed, this.map === "any" ? MAP_IDS[Math.floor((this.seed / 2 ** 32) * MAP_IDS.length)] : this.map);
     this.state = "play";
     this.endedAt = 0;
     for (const s of this.seats.values()) this.world.addPlayer(s.id, s.name, s.role);
@@ -216,6 +222,12 @@ export class Room {
     this.world.begin();
     this.world.step(0.01);
     this.world.delta();
+    this.syncRoom();
+    this.broadcast(this.fullState());
+  }
+  keepGoing() {
+    this.world.keepGoing();
+    this.state = "play";
     this.syncRoom();
     this.broadcast(this.fullState());
   }
@@ -233,7 +245,7 @@ export class Room {
     if (this.state !== "play") return;
     const w = this.world;
     for (let left = Math.min(dt, 0.2); left > 0.001; left -= 0.05) w.step(Math.min(0.05, left));
-    if (++this.beat % 2 === 0 || w.phase === "over") {
+    if (++this.beat % 2 === 0 || w.phase === "over" || w.phase === "won") {
       const t = this.now();
       for (const s of [...this.seats.values()]) if (!s.conn && t - s.leftAt > SEAT_HOLD) {
         this.seats.delete(s.id);
@@ -244,8 +256,8 @@ export class Room {
       }
       this.broadcast(JSON.stringify({ k: "d", ...w.delta() }));
     }
-    if (w.phase === "over") {
-      this.state = "over";
+    if (w.phase === "over" || w.phase === "won") {
+      this.state = w.phase;
       this.broadcast(JSON.stringify({ k: "over", ...w.results() }));
       this.syncRoom();
     }
@@ -257,9 +269,9 @@ export class Room {
     return list;
   }
   syncRoom() {
-    const base = { k: "room", code: this.code, state: this.state, host: this.host, target: this.target, crew: this.crewList(), watchers: this.watchers.length, helpers: this.state === "lobby" ? this.helpers() : undefined };
+    const base = { k: "room", code: this.code, state: this.state, map: this.map, host: this.host, target: this.target, crew: this.crewList(), watchers: this.watchers.length, helpers: this.state === "lobby" ? this.helpers() : undefined };
     for (const c of this.conns) if (c.seat || c.watching || c.setup) c.send(JSON.stringify({ ...base, you: c.seat?.id ?? null, setup: c.setup ? true : undefined }));
   }
-  fullState() { return JSON.stringify({ k: "full", ...this.world.full(), over: this.state === "over" ? this.world.results() : undefined }); }
+  fullState() { return JSON.stringify({ k: "full", ...this.world.full(), over: this.state === "over" || this.state === "won" ? this.world.results() : undefined }); }
   broadcast(text) { for (const c of this.conns) if (c.seat || c.watching) c.send(text); }
 }

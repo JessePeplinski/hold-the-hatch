@@ -28,7 +28,7 @@ async function screens([name, w, h, touch]) {
   const p = await open(w, h, touch); let robots = [], hits = [];
   await p.routeWebSocket(/api\/room/, (ws) => { const s = ws.connectToServer(); s.onMessage((t) => { const m = JSON.parse(t); if (m.k === "d") { m.E = robots; m.S = (m.S || []).concat(hits); if (robots.length) { m.ph = "wave"; m.w = 6; } } ws.send(JSON.stringify(m)); }); });
   await enter(p); for (let k = 7; k <= 16; k++) { await p.click("#more"); await p.waitForFunction((v) => +document.querySelector("#target").textContent === v, k); }
-  await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForTimeout(800);
+  await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForTimeout(800);
   const bot = (id, k, x, y, l) => [id, BOT_KINDS.indexOf(k), x, y, 80, l], boss = Object.keys(BOTS).find((k) => BOTS[k].boss);
   robots = [bot(9001, "scuttler", c + 300, c, 0)]; await p.waitForTimeout(500);
   check(!(await p.isVisible("#raid")), `${name}: robots on the surface raise no alert`);
@@ -85,7 +85,7 @@ async function real() {
   const a = await open(1280, 720); await enter(a); const q = await open(1100, 700, 0, await a.textContent("#bigCode")); await enter(q);
   // Neither player fights, so bring enough helpers to survive wave 1.
   for (let k = 7; k <= 14; k++) { await a.click("#more"); await a.waitForFunction((v) => +document.querySelector("#target").textContent === v, k); }
-  await a.click("#start"); await a.waitForSelector("#hud:not([hidden])"); await q.waitForSelector("#hud:not([hidden])"); 
+  await a.selectOption("#mapPick", "field"); await a.click("#start"); await a.waitForSelector("#hud:not([hidden])"); await q.waitForSelector("#hud:not([hidden])"); 
   await Promise.all([a, q].map((p) => p.waitForFunction(() => window.__hatch().me)));
   // The second player walks to The Hatch and goes down.
   await goDown(q);

@@ -7,6 +7,16 @@ export const MAX_PLAYERS = 16;
 export const BUILD_TIME = 120;
 export const REST_TIME = 45;
 export const VOTE_TIME = 18;
+export const WIN_WAVE = 10; // hold through this one, Titan and all, and the crew has won. After that it is endless.
+
+// Every game is the same field with The Hatch in the middle. A map adds one thing on top of it.
+export const MAPS = {
+  field: { name: "Open field", text: "Open ground on every side." },
+  river: { name: "River", text: "A river cuts off one side. Robots on foot can only cross at the three bridges." },
+  ruins: { name: "Ruins", text: "Old buildings stand around the shelter, with wrecks inside. Robots have to go around the walls." },
+  outpost: { name: "Second hatch", text: "An old escape hatch still works, out past your walls, with rich scrap under it." },
+};
+export const MAP_IDS = Object.keys(MAPS);
 // Garden beds: food per harvest, seconds to grow alone, and seconds of tending that does the same job.
 export const CROP = { food: 6, grow: 160, tend: 80 };
 // Crew meal: cook one raw meat for every two people and the whole crew gets this for the next wave.
@@ -101,6 +111,8 @@ export const TERR = {
   6: { name: "dead tree", time: 1.4, scrap: 3 },
   7: { name: "rock", time: 2, scrap: 5 },
   8: { name: "wreck", time: 2.6, scrap: 14 },
+  10: { name: "water" },
+  11: { name: "ruin wall", time: 2.4, scrap: 3 },
   9: { name: "supply drop", time: 1.2, scrap: 60, food: 10, ammo: 40 },
 };
 

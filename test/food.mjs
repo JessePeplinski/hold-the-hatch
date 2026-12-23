@@ -9,7 +9,7 @@ await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["landscape", 
   const p = await (await b.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch })).newPage(); p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(e.message));
   let fake = null; const sent = [];
   await p.routeWebSocket(/api\/room/, (ws) => { const s = ws.connectToServer(); ws.onMessage((t) => { sent.push(String(t)); s.send(t); }); s.onMessage((t) => { const m = JSON.parse(t); if (m.k === "d" && fake) fake(m); ws.send(JSON.stringify(m)); }); });
-  await p.goto(url); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
+  await p.goto(url); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
   await p.waitForFunction(() => window.__hatch().me);
   const food = () => p.evaluate(() => { const f = document.querySelector("#food"); return [f.querySelector("b").textContent, f.className]; });
   const shows = async (n, text, cls) => { fake = (m) => { m.fo = n; }; await p.waitForFunction((t) => document.querySelector("#food b").textContent === t, text); const f = await food(); check(f[1].trim() === cls, `${name}: ${text} food is ${cls || "plain"}`); };

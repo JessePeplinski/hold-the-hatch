@@ -27,7 +27,7 @@ const outfits = async () => {
   const saved = await p.evaluate(() => localStorage.getItem("hatch-look")); await p.click("#leave"); await p.waitForSelector("#home:not([hidden])"); await p.reload(); await p.waitForTimeout(500);
   if (saved !== (await p.evaluate(() => localStorage.getItem("hatch-look")))) throw new Error("look was not kept");
   // Starting straight after a change still wears it.
-  await host(p); await next("hat"); const last = await p.evaluate(() => localStorage.getItem("hatch-look")); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForTimeout(1500);
+  await host(p); await next("hat"); const last = await p.evaluate(() => localStorage.getItem("hatch-look")); await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])"); await p.waitForTimeout(1500);
   const worn = await p.evaluate(() => JSON.stringify(window.__hatch().me.look)); if (worn !== last) throw new Error(`wearing ${worn}, picked ${last}`);
   await p.screenshot({ path: "shots/look-game.png" });
 };

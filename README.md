@@ -1,6 +1,6 @@
 # Hold the Hatch
 
-A top-down co-op bunker defense game for 1 to 16 players, in the browser. You get two minutes to dig, farm, wire and wall. Then waves of wind-up robots come for The Hatch, and they keep getting worse until it falls.
+A top-down co-op bunker defense game for 1 to 16 players, in the browser. You get two minutes to dig, farm, wire and wall. Then waves of wind-up robots come for The Hatch, and they keep getting worse. Hold through wave 10, Titan and all, and you make it to dawn. After that, endless mode runs until The Hatch falls.
 
 ![Hold the Hatch](public/og.jpg)
 
@@ -8,7 +8,16 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 The title screen asks one thing: host a game, or join one with a four-letter code. Hosting opens the lobby, where you can share the link or the code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
-There are two maps stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers, Sparkies and Cooks head below. Everyone can move between the two.
+The host picks a map in the lobby, or leaves it on Surprise me. Every map is the same field with The Hatch in the middle, plus one thing on top:
+
+| Map | What it adds |
+| --- | --- |
+| Open field | Nothing. Open ground on every side |
+| River | A river past one side. Robots on foot can only cross at three bridges, and you can build on them |
+| Ruins | Four broken buildings with wrecks inside. Everyone has to go around the walls, or knock them down for scrap |
+| Second hatch | A working escape hatch out past your walls, over a small room with rich scrap around it |
+
+There are two layers stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers, Sparkies and Cooks head below. Everyone can move between the two.
 
 Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, generators, med bays, workshops and escape hatches are underground builds. Barricades, turrets and mines work on both.
 
@@ -88,6 +97,8 @@ A few things worth knowing:
 - Flying robots go straight over walls and gates and ignore them, heading for people, The Hatch and whatever is behind the walls. Only shooting stops them.
 - Every third wave brings a mini boss: The Watcher, The Colossus, The Scrapworm, then The Tin Queen. Beating one gives everyone a new weapon and 10 more health. After wave 15 they come in pairs.
 - Every fifth wave brings a Titan, three times the size of a boss you have already met: the Titan Watcher at wave 5, Colossus at 10, Scrapworm at 15 and Tin Queen at 20, then around again. It hits harder, attacks a wider area, and every time it loses a quarter of its health it roars, sheds scrap and calls in more robots. You get 30 extra seconds to prepare, and fewer small robots come with it. Beating one gives everyone a new weapon, 20 more health and a full set of bandages, and repairs The Hatch by a quarter. At wave 15 one mini boss comes along. The numbers are in `TITAN` in `src/defs.js`.
+- Clearing wave 10 wins, as long as its Titan is down. The game waits while the host picks endless mode or a new shelter. The number is `WIN_WAVE` in `src/defs.js`.
+- Your best results are kept in your own browser, one for each size of crew, counting real people only. You have to be there from the start for a game to count. Share result on the end screen makes a picture: phones open the share sheet, computers copy it.
 - Some waves come with fog, acid rain, a power storm or a swarm.
 
 ## Development
@@ -101,13 +112,15 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. All six accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 
 ### How it fits together
 
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
+- The maps are `MAPS` in `src/defs.js`, built by `addRiver`, `addRuins` and `addOutpost` in `src/sim.js`. They never touch the ground within 7 tiles of The Hatch.
+- `src/client/records.js` keeps the records and `src/client/card.js` draws the share picture.
 - `src/bosses.js` holds the flying and burrowing bosses.
 - `src/room.js` handles seats, hosting, kicking and helper bots. `src/worker.js` wraps it in one Durable Object per room.
 - The server steps 20 times a second and sends changes 10 times a second. Your own movement is predicted in the browser and checked by the server.

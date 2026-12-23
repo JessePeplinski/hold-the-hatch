@@ -87,6 +87,9 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 /* Guests came through an invite already, so theirs is one small line. */
 .guest .invite > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .guest #bigCode { font-size: 38px; } .guest .share { justify-content: flex-end; } .guest .share p { display: none; } .guest .share button { font-size: 15px; padding: 8px 12px; } .guest #copyChat { background: #2a303d; color: var(--paper); } .guest #copyChat:hover { background: #38404f; }
 .launch { display: flex; align-items: center; gap: 16px; } #waiting { margin-left: auto; text-align: right; } #start { margin-left: auto; }
+#mapBox { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; } #mapBox .note { grid-column: 1 / -1; font-size: 14px; } #best { color: var(--sign); } #best:empty { display: none; }
+select { font: 700 17px/1.1 "Barlow Semi Condensed", system-ui, sans-serif; color: var(--paper); background: #2a303d; border: 0; border-radius: 6px; padding: 10px 12px; min-width: 0; min-height: 44px; } select:disabled { opacity: 1; background: none; appearance: none; padding: 0; min-height: 0; }
+#record { font-size: 18px; font-weight: 700; color: var(--teal); } #record:empty { display: none; } .endGo { display: flex; flex-wrap: wrap; gap: 10px; } #end button { min-height: 44px; }
 #helpers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #helpers span, #helpers .note { flex-basis: 100%; } #helpers .note { font-size: 14px; } #helpers button { padding: 8px 13px; } #target { min-width: 1.6em; text-align: center; font-size: 20px; }
 :is(#start, #jump) { font-size: 20px; padding: 15px 26px; }

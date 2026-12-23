@@ -27,7 +27,7 @@ await press("sound"); await loud(); check((await clickPeak()) < -90, "nothing at
 await press("music"); check((await loud()) > -40, "music plays with sound off");
 await p.reload(); check((await text("sound")) === "Sound off" && (await text("music")) === "Music on", "both choices survive a reload");
 await press("music"); await p.waitForTimeout(2500); check((await loud()) < -90, "muting as the very first click keeps it silent");
-await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
+await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
 check((await text("sound", "#hud")) === "Sound off" && (await text("music", "#hud")) === "Music off", "the game's own switches agree");
 check((await loud()) < -90, "the game itself is silent");
 await press("sound", "#hud"); await press("music", "#hud"); check((await loud()) > -40, "both come back from inside the game");
@@ -48,7 +48,7 @@ const screens = () => Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680]
   for (let k = 7; k <= 16; k++) { await q.click("#more"); await q.waitForFunction((v) => +document.querySelector("#target").textContent === v, k); }
   await q.waitForTimeout(900); await q.evaluate(() => document.querySelector("#lobby .card").scrollTo(0, 0)); await q.screenshot({ path: `shots/slots-${name}-16.png` });
   if (name === "desktop") check((await q.locator("#lineNames li:not([hidden])").count()) === 16, "desktop: all 16 names show");
-  if (touch) { await q.click("#start"); await q.waitForSelector("#hud:not([hidden])"); await q.waitForTimeout(800); await q.screenshot({ path: `shots/mute-hud-${name}.png` });
+  if (touch) { await q.selectOption("#mapPick", "field"); await q.click("#start"); await q.waitForSelector("#hud:not([hidden])"); await q.waitForTimeout(800); await q.screenshot({ path: `shots/mute-hud-${name}.png` });
     const hid = await q.evaluate(() => [...document.querySelectorAll(".tools button")].filter((n) => n.offsetWidth).filter((n) => { const r = n.getBoundingClientRect(), hits = (id) => { const o = document.getElementById(id).getBoundingClientRect(); return r.x < o.right && o.x < r.right && r.y < o.bottom && o.y < r.bottom; }; return hits("stock") || hits("clock") || document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== n; }).map((n) => n.textContent));
     check(!hid.length, `${name}: the corner buttons are clear of everything else ${hid}`); }
   await q.context().close();

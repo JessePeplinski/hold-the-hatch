@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
+import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
@@ -654,4 +654,73 @@ test("every Titan fights in stages, is far tougher than its small one, and pays 
     assert.equal(p.max, max + TITAN.health); assert.equal(p.band, 6); assert.ok(g.main.hp > main, "The Hatch gets patched up"); assert.ok(![...g.robots.values()].some((o) => o.big), k + " leaves nothing behind");
     assert.match(bossName(k, true), /^Titan /);
   }
+});
+
+const seeds = Array.from({ length: 25 }, (_, k) => k * 7919 + 1);
+// Tiles you can walk to from beside The Hatch, up top.
+const reachable = (g) => { const seen = new Set([(MID + 3) * W + MID]); for (const i of seen) for (const j of [i + 1, i - 1, i + W, i - W]) if (j >= 0 && j < W * W && Math.abs((j % W) - (i % W)) <= 1 && !g.terr[0][j]) seen.add(j); return seen; };
+
+test("every map keeps the base field near The Hatch, and robots can reach it from all four sides", () => {
+  for (const seed of seeds) {
+    const base = new World(seed);
+    for (const id of MAP_IDS) {
+      const g = new World(seed, id); g.addPlayer("a", "A", "builder"); g.begin(); g.computeFlow(0);
+      assert.equal(g.map, id);
+      for (let y = MID - 7; y <= MID + 7; y++) for (let x = MID - 7; x <= MID + 7; x++) assert.equal(g.terr[0][y * W + x], base.terr[0][y * W + x], `${id} ${seed} changed the ground by The Hatch`);
+      for (let d = 0; d < 4; d++) for (let k = 0; k < 20; k++) { const [x, y] = g.edgeSpot(d); assert.ok(g.flow[0][Math.floor(y / T) * W + Math.floor(x / T)] < Infinity, `${id} ${seed} side ${d} is cut off`); }
+    }
+  }
+  assert.equal(new World(1, "constructor").map, "field");
+});
+
+test("the river can only be crossed at its three bridges, and nothing lands on them", () => {
+  for (const seed of seeds) {
+    const g = new World(seed, "river"), open = reachable(g).size;
+    const water = g.terr[0].filter((t) => t === 10).length; assert.ok(water > 100); assert.equal(g.bridges.length, 27);
+    for (const i of g.bridges) assert.equal(g.terr[0][i], 0);
+    for (const i of g.bridges) g.terr[0][i] = 10;
+    assert.ok(reachable(g).size < open - 300, "without bridges one side is cut off");
+  }
+  const g = new World(3, "river"), p = g.addPlayer("a", "A", "builder"); g.scrap = 999;
+  const i = g.terr[0].indexOf(10, W * 3); let near = null; for (const j of reachable(g)) if (Math.hypot((j % W) - (i % W), Math.floor(j / W) - Math.floor(i / W)) < 5) { near = j; break; }
+  if (near) { put(g, p, 0, near % W, Math.floor(near / W)); assert.equal(g.canPlace(p, "wall", i % W, Math.floor(i / W)), "Can't build on water"); }
+  for (let n = 0; n < 60; n++) { g.phase = "wave"; g.wave = 1; g.endWave(); } for (const b of g.bridges) assert.equal(g.terr[0][b], 0, "drops and wrecks keep off the bridges");
+});
+
+test("ruins can be walked into and knocked down, and the second hatch works from the start", () => {
+  for (const seed of seeds) {
+    const g = new World(seed, "ruins"), open = reachable(g), walls = [...g.terr[0].keys()].filter((i) => g.terr[0][i] === 11); assert.ok(walls.length > 40); assert.ok(TERR[11].time);
+    let inside = 0; for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) for (let d = 12; d < 16; d++) for (let e = 12; e < 16; e++) if (open.has((MID + sy * e) * W + MID + sx * d)) { inside++; d = 99; break; } assert.equal(inside, 4, "every ruin has a way in");
+    const o = new World(seed, "outpost"), p = o.addPlayer("a", "A", "digger"), s = [...o.structs.values()].find((q) => q.k === "ladder"); assert.ok(s && s.done === 1 && reachable(o).has(s.cy * W + s.cx));
+    put(o, p, 0, s.cx, s.cy); o.command(p, ["f"]); o.step(0.05); assert.equal(p.l, 1); assert.ok(!o.terr[1][Math.floor(p.y / T) * W + Math.floor(p.x / T)], "you come out in the open");
+  }
+});
+
+test("surviving wave 10 wins, the game waits, and the host can go endless or start over", () => {
+  const talk = () => { const got = []; return { got, send: (s) => got.push(JSON.parse(s)), close() {}, last(k) { return got.filter((m) => m.k === k).at(-1); } }; };
+  let now = 0; const r = new Room("ABCD", 5, () => (now += 1000)), a = talk(), b = talk();
+  for (const c of [a, b]) r.open(c); r.message(a, JSON.stringify(["hi", "token-aaaa", "Ann", "builder"])); r.message(b, JSON.stringify(["hi", "token-bbbb", "Bob", "medic"]));
+  r.message(b, '["map","river"]'); assert.equal(r.map, "any", "only the host picks"); r.message(a, '["map","__proto__"]'); r.message(a, '["map",["river"]]'); assert.equal(r.map, "any"); r.message(a, '["map","river"]'); assert.equal(b.last("room").map, "river");
+  r.message(a, '["start"]'); const g = r.world; assert.equal(g.map, "river"); assert.equal(a.last("full").mp, "river");
+  const clear = (n) => { g.phase = "wave"; g.wave = n; g.timer = 1; g.queue = []; g.robots.clear(); r.tick(0.05); r.tick(0.05); };
+  clear(9); assert.equal(g.phase, "rest"); assert.equal(r.state, "play");
+  g.wave = 10; g.phase = "wave"; g.robots.clear(); const titan = g.spawnRobot("boss", 0, 100, 100, true); g.endWave(); assert.equal(g.phase, "rest", "not while the Titan stands"); g.robots.delete(titan?.id); g.robots.clear();
+  clear(10); assert.equal(r.state, "won"); const m = a.last("over"); assert.deepEqual([m.won, m.ended, m.held, m.people, m.map], [true, false, 10, 2, "river"]);
+  const t = g.timer; for (let k = 0; k < 50; k++) { r.tick(0.05); g.step(0.05); } assert.equal(g.timer, t, "the clock waits");
+  const c = talk(); r.open(c); r.message(c, JSON.stringify(["hi", "token-cccc", "Cat", "cook"])); assert.ok(c.last("full").over.won, "someone who joins now sees the win"); assert.equal(g.players.size, 6);
+  r.message(b, '["more"]'); assert.equal(r.state, "won", "the host decides"); r.message(a, '["more"]'); assert.equal(r.state, "play"); assert.equal(g.phase, "rest"); assert.equal(a.last("full").over, undefined);
+  clear(11); assert.equal(g.phase, "rest", "you only win once"); g.finish(); r.tick(0.05); r.tick(0.05); const e = a.last("over"); assert.deepEqual([e.won, e.ended, e.held], [true, true, 10]);
+  assert.equal(e.rows.find((q) => q.name === "Cat").from, 10); r.message(a, '["again"]'); assert.equal(r.state, "lobby"); assert.equal(r.map, "river", "the pick stays for the next game");
+});
+
+test("records keep the best for each crew size, once per game, and survive nonsense", async () => {
+  const { save, load, sizeOf } = await import("../src/client/records.js"); const box = {}, store = { get: (k) => box[k] ?? null, set: (k, v) => (box[k] = v) };
+  assert.deepEqual([1, 2, 3, 4, 5, 8, 9, 16].map(sizeOf), [1, 2, 3, 3, 4, 4, 5, 5]);
+  const m = (held, o = {}) => ({ held, kills: 50, people: 2, map: "field", won: held >= 10, ...o });
+  let r = save(store, m(6), "g1", 0); assert.ok(r.isNew); assert.equal(r.was, null);
+  r = save(store, m(4), "g2", 0); assert.ok(!r.isNew); assert.equal(r.best.held, 6);
+  r = save(store, m(10), "g3", 0); assert.ok(r.isNew); assert.equal(r.was, 6); r = save(store, m(10), "g3", 0); assert.ok(r.isNew, "still new after a reload"); assert.equal(r.wins, 1);
+  r = save(store, m(13), "g3", 0); assert.equal(r.was, 6, "endless is the same game"); assert.equal(r.wins, 1);
+  r = save(store, m(20), "g4", 7); assert.ok(r.late); assert.equal(load(store).best[2].held, 13); assert.equal(load(store).best[1], undefined);
+  for (const bad of ["{", "null", "[]", '{"best":{"2":{"held":"x"}},"wins":-1}']) { box["hatch-records"] = bad; assert.deepEqual(load(store), { best: {}, wins: 0, lastWin: null }); }
 });

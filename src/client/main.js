@@ -1,9 +1,11 @@
-import { W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, ROLE_IDS, BUILD, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
+import * as records from "./records.js";
+import { drawCard, headline } from "./card.js";
 import { play, wake, setMuted, isMuted } from "./audio.js";
 
 // Where the game is served from: "/" on its own domain, "/hold-the-hatch/" on games.peptech.dev.
@@ -58,7 +60,7 @@ function runDemo(dt) {
     demo.clock -= 0.05;
     demo.step(0.05);
     if (++demo.beat % 2 === 0) { const d = demo.delta(); V.delta(d, demo.names); for (const f of d.F || []) R.effect(f, V, null); }
-    if (demo.phase === "over") return startDemo();
+    if (demo.phase === "over" || demo.phase === "won") return startDemo();
   }
 }
 
@@ -122,6 +124,8 @@ function receive(m) {
     $("feed").replaceChildren(); showBoard(false);
     go("play");
     if (m.over) finish(m.over);
+    else if (V.won) banner("Endless mode", `You made it to dawn. Now see how far past wave ${WIN_WAVE} you get`);
+    else if (!V.wave) banner(MAPS[V.map].name, `${MAPS[V.map].text} Hold through wave ${WIN_WAVE} to win`);
   } else if (m.k === "d" && V.live && !demo) {
     const phase = V.phase, event = V.event;
     V.delta(m, crew);
@@ -298,7 +302,12 @@ function drawRoom() {
   $("crew2").replaceChildren(...crewItems(true));
   setText($("target"), String(room.target));
   show("start", hosting); show("waiting", !hosting); show("less", hosting); show("more", hosting); show("jump", !!room.setup); show("helpers", !room.setup);
-  show("again", hosting); show("endWait", !hosting);
+  const won = room.state === "won";
+  show("again", hosting); show("more10", hosting && won); show("endWait", !hosting); $("again").classList.toggle("go", !won);
+  setText($("endWait"), won ? "Waiting for the host to keep going or start a new shelter." : "Waiting for the host to start another round.");
+  $("mapPick").value = room.map; $("mapPick").disabled = !hosting; setText($("mapNote"), MAPS[room.map]?.text || "A different one each game.");
+  const people = Math.max(1, room.crew.filter((c) => !c.bot).length), { best, wins } = records.load(store), size = records.sizeOf(people), top = best[size];
+  setText($("best"), `${top ? `Your best ${records.SIZES[size - 1][1]}: held ${records.waves(top.held)}` : ""}${top && wins ? ". " : ""}${wins ? `Made it to dawn ${wins === 1 ? "once" : `${wins} times`}` : ""}`);
   setText($("waiting"), room.setup ? (room.state === "over" ? "That round just ended. Jump in for the next one." : "The game has started. Get set, then jump in.") : room.you ? "Waiting for the host to start." : "The shelter is full. You'll get the next free seat.");
   setText($("invite2"), `Join at ${inviteUrl().replace(/^https?:\/\//, "")}`);
   markRoles();
@@ -316,6 +325,23 @@ $("jump").onclick = () => { wake(); send("in"); };
 $("leave").onclick = () => { play("ui"); leave(); };
 $("start").onclick = () => { wake(); send("start"); };
 $("again").onclick = () => send("again");
+$("more10").onclick = () => { wake(); send("more"); };
+$("mapPick").append(el("option", { value: "any", textContent: "Surprise me" }), ...Object.entries(MAPS).map(([id, m]) => el("option", { value: id, textContent: m.name })));
+$("mapPick").onchange = (e) => { send("map", e.target.value); e.target.blur(); };
+// Phones open their share sheet. Computers copy the picture, or save it where the browser can't copy one.
+let ended = null; // the result on screen
+$("shareCard").onclick = async (e) => {
+  const btn = e.currentTarget, link = `${location.origin}${BASE}`, pic = new Promise((done, no) => drawCard(ended, link.replace(/^https?:\/\/|\/$/g, "")).toBlob((b) => (b ? done(b) : no(new Error("no picture"))), "image/png")); // drawn now, while the tap still counts
+  const say = (s) => { btn.textContent = s; setTimeout(() => (btn.textContent = "Share result"), 2200); };
+  const keep = async () => { const a = el("a", { href: URL.createObjectURL(await pic), download: "hold-the-hatch.png" }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); say("Picture saved"); };
+  try {
+    if (isTouch && navigator.canShare) {
+      const file = new File([await pic], "hold-the-hatch.png", { type: "image/png" });
+      if (navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], text: `${headline(ended)}. ${link}` }); } catch (err) { if (err.name !== "AbortError") await keep(); } return; }
+    }
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": pic })]); say("Picture copied, paste it anywhere"); } catch { await keep(); }
+  } catch { say("Couldn't make the picture"); }
+};
 $("less").onclick = () => send("crew", Math.max(0, room.target - 1));
 $("more").onclick = () => send("crew", Math.min(MAX_PLAYERS, room.target + 1));
 $("name").value = store.get("hatch-name") || "";
@@ -424,7 +450,8 @@ function phaseChanged(old) {
   if (V.phase === "wave") {
     const ev = EVENTS[V.event];
     banner(`Wave ${V.wave}`, ev ? `${ev.name}! ${ev.text}` : `Coming from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(" and ")}`, true);
-  } else if (V.phase === "rest") banner("Still standing", "Rebuild, restock and vote on an upgrade");
+  } else if (V.phase === "won") banner("Dawn", "The Titan is scrap, and The Hatch still stands");
+  else if (V.phase === "rest") banner("Still standing", "Rebuild, restock and vote on an upgrade");
 }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 let lastTick = 0;
@@ -436,7 +463,7 @@ function hud() {
   setText($("food").querySelector("b"), `${V.food}/${V.food < eaters ? eaters : goal}`); $("food").title = `Food: the crew eats ${eaters} when the next wave starts, or goes hungry. Save up ${goal} and they eat ${goal - eaters}, and everyone gets +${FOOD.hp} health for that wave`;
   $("food").classList.toggle("bad", V.food < eaters); $("food").classList.toggle("good", V.food >= goal); $("ammo").classList.toggle("bad", V.ammo < eaters * 6); $("power").classList.toggle("bad", V.demand > V.supply);
   const wave = V.phase === "wave";
-  setText($("phase"), wave ? `Wave ${V.wave}` : V.wave ? `Next: wave ${V.wave + 1}` : "Build!");
+  setText($("phase"), wave ? `Wave ${V.wave}${V.won || V.wave > WIN_WAVE ? "" : ` of ${WIN_WAVE}`}` : V.phase === "won" ? "Dawn" : V.wave ? `Next: wave ${V.wave + 1}` : "Build!");
   const left = V.robots.size + V.queued;
   setText($("time"), wave ? `${left} left` : mmss(Math.ceil(V.timer)));
   const soon = !wave && V.timer <= 10;
@@ -445,7 +472,7 @@ function hud() {
   if (V.main) { const f = V.main.hp / V.main.max; $("hatchBar").style.transform = `scaleX(${f})`; $("hatchBar").parentNode.classList.toggle("low", f < 0.35); setText($("hatchTxt"), `The Hatch ${Math.ceil(f * 100)}%`); }
   const ev = EVENTS[V.event];
   setText($("sub"), wave ? `${ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch"}${V.meal[2] ? ". Crew meal active" : ""}${V.meal[3] ? `. Well fed, +${FOOD.hp} health` : ""}` : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}${nextBoss()}${V.meal[0] >= V.meal[1] ? ". Crew meal ready" : ""}${V.food >= goal ? ". Crew will be well fed" : ""}`);
-  show("ready", !wave && V.phase !== "over" && !!m);
+  show("ready", !wave && V.phase !== "over" && V.phase !== "won" && !!m);
   if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready"), `${m.ready ? "Ready" : "Ready up"}${r && r[0] ? ` ${r[0]}/${r[1]}` : ""}`); }
   if (m) {
     setText($("selfName"), `${m.name}, ${ROLES[m.role].name}`); $("selfName").style.color = ROLES[m.role].color;
@@ -671,10 +698,13 @@ function drawVote() {
 function finish(m) {
   closeDialogs();
   setTimeout(() => {
-    if (room?.state === "lobby") return;
+    if (room?.state !== "over" && room?.state !== "won") return; // left, or already playing again
     show("end", true); show("hud", false);
-    $("endTitle").textContent = m.wave <= 1 ? "The Hatch fell on wave 1" : `You held for ${m.wave - 1} wave${m.wave === 2 ? "" : "s"}`;
-    $("endSub").textContent = `${m.kills} robots scrapped, ${m.wrecked} defenses wrecked. The Hatch fell on wave ${m.wave}.`;
+    ended = m;
+    $("endTitle").textContent = !m.ended ? "You made it to dawn" : m.held ? `You held for ${records.waves(m.held)}` : "The Hatch fell on wave 1";
+    $("endSub").textContent = `${m.kills} robots scrapped, ${m.wrecked} defenses wrecked. ${!m.ended ? `The Hatch stood through all ${WIN_WAVE} waves.` : `The Hatch fell on wave ${m.wave}${m.won ? ", after you made it to dawn" : ""}.`}`;
+    const mine = m.rows.find((r) => r.id === room.you), r = mine && records.save(store, m, `${room.code}-${m.run}`, mine.from), who = r && records.SIZES[r.size - 1][1];
+    $("record").textContent = !r ? "" : r.late ? `You joined after wave ${mine.from} began, so this one doesn't count toward your records.` : r.isNew ? `New best ${who}!${r.was === null ? "" : ` Your old one was ${records.waves(r.was)}.`}` : r.best?.held ? `Your best ${who} is ${records.waves(r.best.held)}.` : "";
     $("awards").replaceChildren(...m.awards.map((a) => { const li = el("li", {}, el("span", { textContent: a.title }), el("b", { textContent: a.name }), el("small", { textContent: `${a.value} ${a.unit}` })); li.style.setProperty("--c", ROLES[a.role].color); return li; }));
     const head = el("tr", {}, ...["Name", "Kills", "Built", "Repaired", "Dug", "Food", "Revives"].map((t) => el("th", { textContent: t })));
     $("rows").replaceChildren(head, ...m.rows.sort((a, b) => b.kills + b.built * 3 + b.dug / 5 - (a.kills + a.built * 3 + a.dug / 5)).map((r) => el("tr", { className: r.id === room?.you ? "me" : "" }, ...[r.name, r.kills, r.built, r.fixed, r.dug, r.food, r.revived].map((t) => el("td", { textContent: t })))));
@@ -857,7 +887,7 @@ function control(dt, now) {
   }
   if (isTouch) [dx, dy] = sticks.move;
   const d = Math.hypot(dx, dy);
-  if (d > 0.12 && V.phase !== "over") {
+  if (d > 0.12 && V.phase !== "over" && V.phase !== "won") {
     const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : 1) * dt * Math.min(1, d);
     slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R, false, !m.down && (body.air > 0 || onTop(V, body)));
   }
@@ -891,7 +921,7 @@ function control(dt, now) {
   if (building === "x" && mouse.left && job?.i !== undefined && job.i === Math.floor(ay / T) * W + Math.floor(ax / T)) work = true;
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
   const club = dry(m), gun = club ? "fists" : m.gun, w = WEAPONS[gun];
-  if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * 1000 && V.phase !== "over") {
+  if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * 1000 && V.phase !== "over" && V.phase !== "won") {
     shotAt = now; if (gun !== "rocket") play(GUNSHOT[GUNS.indexOf(gun)], 0.8); shoot(m, ax, ay, gun);
     if (w.mag) m.mag--; // the server's count replaces this in a moment
     if (club && now - dryAt > 5000) { dryAt = now; play("empty"); flashTip("Out of ammo! Speed up the ammo press underground"); }
@@ -928,7 +958,7 @@ function hint(m, job, work) {
   if (job && !(job.up && V.phase === "wave" && Math.hypot(m.inp.ax - job.s.x, m.inp.ay - job.s.y) > T)) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const buried = job.i !== undefined && V.strays.some((o) => o.l === m.l && o.i === job.i);
-    const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : V.terr[m.l][job.i] === 7 ? "break up the rock" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
+    const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : V.terr[m.l][job.i] === 7 ? "break up the rock" : V.terr[m.l][job.i] === 11 ? "knock down the wall" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
       : job.up ? `upgrade to steel for ${BUILD.steel.cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(BUILD[s.k].cost / 2)} scrap` : s.done < 1 ? "build" : s.up ? "finish the steel wall" : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.k === "press" ? "speed up the ammo press" : s.grow >= 1 ? "harvest" : "tend the plants";
     const x = job.g ? job.g.x : job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.g ? job.g.y : job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
@@ -967,7 +997,7 @@ function loop(now) {
   if (screen === "lobby" && stage && room) drawLineup(now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
-window.__hatch = () => ({ me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, cast: stage?.cast, V, R }); // read by the browser tests
+window.__hatch = () => ({ card: (m) => drawCard(m, "games.peptech.dev/hold-the-hatch").toDataURL(), me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, cast: stage?.cast, V, R }); // read by the browser tests
 startDemo();
 go("home");
 document.fonts?.load('40px "Saira Stencil One"').then(() => (V.redraw = "all"));
