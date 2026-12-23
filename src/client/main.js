@@ -385,25 +385,28 @@ const listFor = (l) => Object.keys(BUILD).filter((k) => BUILD[k].cost && !BUILD[
 function drawBar(l) {
   barLayer = l;
   const items = [...listFor(l), "x"];
-  const done = isTouch ? [el("button", { type: "button", className: "shut", textContent: "Done", onclick: () => { toggleBuild(false); play("ui"); } })] : [];
-  bar.replaceChildren(...done, ...items.map((k, i) => {
+  // The menu takes the place of your gear, so it needs a way back you can see. On a phone the row scrolls, so it goes first there.
+  const done = el("button", { type: "button", className: "shut", onclick: () => { toggleBuild(false); play("ui"); } }, el("u", { textContent: "B" }), el("span", { textContent: "Done" }));
+  const things = items.map((k, i) => {
     const cv = el("canvas", { width: 72, height: 72 }), c = cv.getContext("2d");
     if (R.pics[k]) c.drawImage(R.pics[k], 0, 0, 72, 72); else { c.translate(36, 36); icon(c, k, 0, 0, 1.9); }
     const d = BUILD[k];
     const b = el("button", { type: "button" }, el("u", { textContent: k === "x" ? "X" : i < 10 ? (i + 1) % 10 : "" }), cv, el("span", { textContent: d?.name || "Dismantle" }), el("em", { textContent: d ? d.cost : "" }));
     b.dataset.k = k;
     b.onclick = () => { pick(building === k ? null : k); play("ui"); };
-    if (!isTouch) { b.onmouseenter = b.onfocus = () => itemTip(k); b.onmouseleave = b.onblur = () => itemTip(building); }
+    if (!isTouch) { b.onmouseenter = b.onfocus = () => { pointed = k; itemTip(k); }; b.onmouseleave = b.onblur = () => { pointed = null; itemTip(building); }; }
     b.setAttribute("aria-describedby", "tip");
     return b;
-  }));
+  });
+  bar.replaceChildren(...(isTouch ? [done, ...things] : [...things, done]));
   if (building && !items.includes(building)) pick(null);
   markBar();
 }
 function markBar() { for (const b of bar.children) { b.setAttribute("aria-pressed", b.dataset.k === building); b.classList.toggle("poor", !!BUILD[b.dataset.k] && V.scrap < BUILD[b.dataset.k].cost); } }
-let buildOpen = false, everBuilt = false;
+let buildOpen = false, everBuilt = false, pointed = null; // pointed: the menu button under your cursor
+const placed = new Set(); // what you have put down before, which no longer needs explaining
 function toggleBuild(on = !buildOpen) {
-  buildOpen = on; everBuilt ||= on;
+  buildOpen = on; everBuilt ||= on; pointed = null;
   if (on) { show("craft", false); show("shout", false); } else { if (building) pick(null); itemTip(null); }
   show("build", on && !!me()); $("hud").classList.toggle("building", on);
   $("buildBtn").setAttribute("aria-expanded", on); $("buildBtn").setAttribute("aria-pressed", on);
@@ -412,22 +415,24 @@ function pick(k) { if (k !== building) turned = null; building = k; if (k && !bu
 let tipHold = 0;
 function tip(s, card) {
   if (performance.now() < tipHold) return;
-  show("tip", !!s); if (!s) return;
+  show("tip", !!(s || card)); if (!s && !card) return;
   setText($("tipName"), card?.name || ""); setText($("tipText"), s); setText($("tipWarn"), card?.warn || "");
-  $("tipFacts").replaceChildren(...(card?.facts || []).map((t) => el("span", { textContent: t }))); $("tip").classList.toggle("card", !!card);
+  $("tipFacts").replaceChildren(...(card?.facts || []).map((t) => el("span", { textContent: t }))); $("tip").classList.toggle("card", !!card); $("tip").classList.toggle("brief", !!card && !s);
   // Sit right above the build menu, however many rows it takes.
-  $("tip").style.bottom = card && !isTouch && buildOpen ? `${innerHeight - bar.getBoundingClientRect().top + 10}px` : "";
+  $("tip").style.bottom = !isTouch && buildOpen ? `${innerHeight - bar.getBoundingClientRect().top + 10}px` : "";
 }
-// What a thing in the build menu is for. It shows while you point at it and the whole time you are placing it.
+// What a thing in the build menu is for. You get all of it while you point at its button and until you have placed your first,
+// and after that one short line, which leaves the ground clear.
 let tipOf = null;
 function itemTip(k) {
   tipOf = k;
   if (!k) return tip(null);
-  if (k === "x") return tip(isTouch ? "Tap a structure to take it down for half its scrap back." : "Click a structure to take it down for half its scrap back, or hold on a rock to break it up.", { name: "Dismantle" });
+  const full = pointed === k || (k === building && !placed.has(k));
+  if (k === "x") return tip(!full ? "" : isTouch ? "Tap a structure to take it down for half its scrap back." : "Click a structure to take it down for half its scrap back, or hold on a rock to break it up.", { name: "Dismantle", facts: full ? [] : ["Half the scrap back"] });
   const d = BUILD[k], short = d.cost - V.scrap, words = (s) => (isTouch ? s.replace("Hold E", "Hold Work").replace("hold E", "hold Work") : s);
-  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : d.power ? [`Uses ${d.power} power`] : []), ...(d.gun ? [`${Math.round(d.gun.dmg / d.gun.every)} damage a second`] : d.zap ? [`${Math.round(d.zap.dmg / d.zap.every)} damage a second to ${d.zap.hits} robots`] : d.post ? [`Reach +${Math.round((d.post.reach - 1) * 100)}%`, `Damage +${Math.round((d.post.dmg - 1) * 100)}%`, `You take ${Math.round((1 - d.post.hurt) * 100)}% less`] : []), `${d.hp} health`, ...(!d.from && NEXT[k] ? [`Upgrades cost ${BUILD[NEXT[k]].cost}, then ${BUILD[NEXT[NEXT[k]]].cost}`] : []), ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]];
+  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : d.power ? [`Uses ${d.power} power`] : []), ...(d.gun ? [`${Math.round(d.gun.dmg / d.gun.every)} damage a second`] : d.zap ? [`${Math.round(d.zap.dmg / d.zap.every)} damage a second to ${d.zap.hits} robots`] : d.post ? [`Reach +${Math.round((d.post.reach - 1) * 100)}%`, `Damage +${Math.round((d.post.dmg - 1) * 100)}%`, `You take ${Math.round((1 - d.post.hurt) * 100)}% less`] : []), ...(full || isWall(k) ? [`${d.hp} health`] : []), ...(!full ? [] : [...(!d.from && NEXT[k] ? [`Upgrades cost ${BUILD[NEXT[k]].cost}, then ${BUILD[NEXT[NEXT[k]]].cost}`] : []), ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]])];
   const warn = short > 0 ? `You need ${short} more scrap.` : d.power && !d.from && V.demand + d.power > V.supply ? "Not enough power. Build a generator underground, or this stays off." : "";
-  tip(words(d.tip) + (k !== building ? "" : isTouch ? " Tap the map to place it." : " Click to place it, R to turn it."), { name: d.name, facts, warn });
+  tip(!full ? "" : words(d.tip) + (k !== building ? "" : isTouch ? " Tap the map to place it." : " Click to place it, R to turn it."), { name: d.name, facts, warn });
 }
 function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; itemTip(building); }, 1450); }
 
@@ -539,6 +544,7 @@ function skillButton(m) {
 function gear(m) {
   skillButton(m);
   for (const [id, n] of [["gNade", m.nade], ["gBand", m.band], ["gMeat", m.meat]]) { setText($(id).querySelector("b"), String(n)); $(id).classList.toggle("none", !n); }
+  show("gMeat", m.meat > 0);
   const held = m.gun + m.own, max = WEAPONS[m.gun].mag;
   if (gunSeen !== held) {
     gunSeen = held;
@@ -894,9 +900,9 @@ function placeAt(sx, sy) {
   const key = stroke + cx + "," + cy;
   if (painted === key) return;
   painted = key;
-  if (building === "x") return send("x", cx, cy);
+  if (building === "x") { placed.add("x"); return send("x", cx, cy); }
   const no = World.prototype.canPlace.call(V, m, stroke, cx, cy);
-  if (!no) { send("b", stroke, cx, cy, facing(stroke, cx, cy)); V.scrap -= BUILD[stroke].cost; }
+  if (!no) { placed.add(building); itemTip(stroke); send("b", stroke, cx, cy, facing(stroke, cx, cy)); V.scrap -= BUILD[stroke].cost; }
   else if (first) { play("no"); flashTip(no); }
 }
 

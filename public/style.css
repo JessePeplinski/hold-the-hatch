@@ -136,14 +136,16 @@ select { font: 700 17px/1.1 "Barlow Semi Condensed", system-ui, sans-serif; colo
 #chat:not(.open) .old { opacity: 0; } #chat.open { z-index: 7; } #chat.open #chatLog { overflow-y: auto; pointer-events: auto; overscroll-behavior: contain; }
 #chatText { pointer-events: auto; font-size: 16px; background: #0d1017; }
 #hud:has(#shout:not([hidden])) #chat { display: none; } /* the shouts open in the same corner */
-#build { left: 50%; bottom: 94px; transform: translateX(-50%); width: max-content; display: flex; gap: 4px; max-width: calc(100vw - 420px); flex-wrap: wrap-reverse; justify-content: center; }
+#build { left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; display: flex; gap: 4px; max-width: calc(100vw - 420px); flex-wrap: wrap-reverse; justify-content: center; }
 #build button { width: 70px; padding: 4px 2px 5px; display: grid; justify-items: center; gap: 1px; font-size: 12px; line-height: 1.05; background: var(--panel); position: relative; border: 2px solid transparent; align-content: start; }
 #build button canvas { width: 36px; height: 36px; } #build button em { font-style: normal; color: var(--sign); font-size: 14px; }
 #build button u { position: absolute; left: 5px; top: 4px; text-decoration: none; color: var(--dim); font-size: 12px; }
 #build button.poor { opacity: .55; } #build button.poor em { color: #ff9a8c; } #build button[aria-pressed=true] { border-color: var(--sign); background: #2a303d; opacity: 1; }
 #tip.card { text-align: left; width: min(430px, calc(100vw - 24px)); max-width: none; padding: 10px 14px 11px; border: 2px solid var(--line); display: grid; gap: 5px; font-weight: 500; line-height: 1.25; } #tipName { font-size: 19px; color: var(--sign); } #tipName:empty, #tipFacts:empty, #tipWarn:empty { display: none; }
 #tipFacts { display: flex; flex-wrap: wrap; gap: 5px; } #tipFacts span { background: #2a303d; border-radius: 4px; padding: 2px 7px; font-size: 13px; font-weight: 700; } #tipWarn { color: #ff9a8c; font-weight: 700; } .touch #tip.card { padding: 6px 10px; gap: 3px; } .touch #tipName { font-size: 15px; } .touch #tipFacts span { font-size: 11px; padding: 1px 5px; }
-.building #guns u { display: none; } .building #tip { bottom: 184px; }
+.building #gear { display: none; } #build .shut { align-content: center; background: var(--sign); color: #1c1708; font-size: 14px; } #build .shut u { color: #1c1708; }
+#tip.brief { width: max-content; max-width: min(640px, calc(100vw - 24px)); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; } .brief #tipName { font-size: 16px; } .brief #tipText { display: none; }
+@media (max-width: 1500px) { #build button { width: 60px; } }
 #tip { left: 50%; bottom: 98px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 7px 14px; font-weight: 700; text-align: center; max-width: 80vw; }
 #vote { left: 50%; top: 180px; transform: translateX(-50%); background: var(--panel); border-radius: 12px; padding: 12px; width: min(560px, 94vw); display: grid; gap: 8px; }
 #vote > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -237,7 +239,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .touch #tJump { right: 40px; bottom: 150px; width: 56px; height: 56px; font-size: 14px; background: #56606f; } .touch #tNade { right: 122px; bottom: 176px; width: 56px; height: 56px; background: #6d3a2c; font-size: 14px; } .touch #tHatch { right: 186px; bottom: 176px; width: 62px; height: 62px; font-size: 14px; } .touch :is(#tTurn, #tLoad) { right: 232px; bottom: 96px; width: 62px; height: 62px; background: #56606f; font-size: 14px; }
 /* On phones the build row takes the gear row's place, with a Done button to come back. */
 .touch #gear { left: 160px; right: 130px; bottom: 6px; width: auto; transform: none; overflow-x: auto; justify-content: safe center; pointer-events: auto; touch-action: pan-x; } .touch.touch #guns > *, .touch.touch #gear > :not(#guns) { flex: none; width: 54px; height: 56px; font-size: 11px; touch-action: pan-x; } .touch #gear canvas { width: 30px; height: 30px; } .touch #gear b { font-size: 13px; right: 4px; top: 2px; } .touch #gNade, .touch #craftBtn { margin-left: 2px; }
-.touch #gear #buildBtn { position: sticky; right: 0; } .touch .building #gear { display: none; } .touch #build .shut { align-content: center; background: var(--sign); color: #1c1708; font-size: 14px; }
+.touch #gear #buildBtn { position: sticky; right: 0; } .touch #gear #craftBtn { position: sticky; right: 58px; z-index: 1; } .touch #gear #buildBtn { z-index: 1; } .touch #gear #craftBtn, .touch #gear #buildBtn:not(.nudge) { background: #171b25; } /* solid, because the rest of the row slides under them */
 .touch #boss { top: 84px; width: 34vw; } .touch #boss b { font-size: 15px; } .touch #boss div { height: 10px; } .touch #craft { transform: none; left: 8px; right: 8px; top: 8px; bottom: auto; width: auto; max-height: calc(100vh - 16px); z-index: 6; } .touch #craft canvas { width: 36px; height: 36px; } .touch #craft :is(#craftList, #rackList) span { display: none; }
 @media (orientation: portrait) {
   .touch #build, .touch #gear { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tWork { bottom: 236px; } .touch #tip { bottom: 392px; }
@@ -261,3 +263,9 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 #perk { font-size: 15px; line-height: 1.2; } #perkSkill { color: var(--sign); font-weight: 700; font-size: 14px; line-height: 1.25; margin-top: -4px; }
 #gear #gSkill.nudge { animation: skill 1.1s ease-in-out infinite alternate; } @keyframes skill { to { background: #3b4254; box-shadow: 0 0 14px 2px var(--c); } }
 @media (prefers-reduced-motion: reduce) { #gear #gSkill.nudge { animation: none; background: #3b4254; } }
+/* Held sideways, a phone's buttons take the right side, so the build card keeps to the left of them. */
+@media (orientation: landscape) { .touch.touch #tip.card { left: 164px; right: 300px; width: auto; max-width: none; transform: none; } .touch.touch #tip.brief { right: auto; max-width: calc(100vw - 464px); padding: 4px 8px; } .touch .brief #tipName { font-size: 14px; } }
+@media (orientation: landscape) and (max-width: 760px) { .touch #tip.card { font-size: 12px; line-height: 1.15; } .touch #tip.card:not(.brief) #tipFacts span:nth-child(n + 4) { display: none; } }
+/* Two guns and the rest of your gear fit a small phone without scrolling. */
+@media (max-width: 760px) { .touch #gear, .touch #guns { gap: 3px; } .touch.touch #guns > *, .touch.touch #gear > :not(#guns) { width: 48px; font-size: 10.5px; } .touch #gear #craftBtn { right: 51px; } }
+.touch #build .shut { font-size: 14px; }
