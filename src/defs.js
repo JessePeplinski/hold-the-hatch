@@ -196,6 +196,17 @@ export const EVENTS = {
 
 export const CHAT_MAX = 120; // longest typed chat message
 export const CALLOUTS = ["Help here!", "Need scrap!", "Need food!", "Fix the power!", "They're underground!", "Nice work!", "Need ammo!"];
+// Marks people put on the map for the crew. `look` is what you get when you point at nothing in particular.
+export const PINGS = {
+  look: { text: "Look here", color: "#f3e7c9" },
+  robots: { text: "Robots here", color: "#ff6a58" },
+  build: { text: "Build here", color: "#f7c12d" },
+  fix: { text: "Fix this", color: "#ffa64a" },
+  scrap: { text: "Scrap here", color: "#dd9a5e" },
+  gun: { text: "Gun here", color: "#8fe8ff" },
+  help: { text: "Help here", color: "#a6e06b" },
+};
+export const PING_LIFE = 8; // seconds. Each person has one mark at a time
 // What the leaderboard counts, in the order the server sends it.
 export const SCORES = [["kills", "Kills"], ["dug", "Scrap mined"], ["built", "Built"], ["fixed", "Repaired"], ["food", "Food"], ["revived", "Revives"]];
 export const DIRS = ["NORTH", "EAST", "SOUTH", "WEST"];

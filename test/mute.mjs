@@ -1,8 +1,8 @@
 // Checks the Sound and Music switches in real Chrome against a running server: node test/mute.mjs [url] [audio|screens]. Screenshots go in shots/.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 await mkdir("shots", { recursive: true });
-const url = process.argv[2] || "http://localhost:8787", b = await chromium.launch({ channel: "chrome" }), errors = [];
+const url = process.argv[2] || "http://localhost:8787", b = await launch(), errors = [];
 const check = (ok, s) => { if (!ok) throw new Error(s); console.log("ok", s); };
 const c = await b.newContext({ viewport: { width: 1280, height: 720 } }), p = await c.newPage();
 p.on("pageerror", (e) => errors.push(e.message));

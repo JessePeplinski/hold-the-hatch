@@ -1,7 +1,7 @@
 // Checks the music in real Chrome against a running server: node test/music.mjs [url]
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 const url = process.argv[2] || "http://localhost:8787";
-const b = await chromium.launch({ channel: "chrome", args: ["--autoplay-policy=user-gesture-required"] });
+const b = await launch({ args: ["--autoplay-policy=user-gesture-required"] });
 const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const errors = [], check = (ok, s) => { if (!ok) throw new Error(s); console.log("ok", s); };
 p.on("pageerror", (e) => errors.push(e.message));

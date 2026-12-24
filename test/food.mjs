@@ -1,9 +1,9 @@
 // Food and healing on screen: node test/food.mjs [url]. Screenshots go in shots/.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 import { KINDS, MID } from "../src/defs.js";
 await mkdir("shots", { recursive: true });
-const url = process.argv[2] || "http://localhost:8787", b = await chromium.launch({ channel: "chrome" }), errors = [];
+const url = process.argv[2] || "http://localhost:8787", b = await launch(), errors = [];
 const check = (ok, s) => { if (!ok) throw new Error(s); console.log("ok", s); };
 await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["landscape", 844, 390, 1], ["portrait", 390, 844, 1], ["small", 360, 640, 1], ["short", 740, 360, 1]].map(async ([name, w, h, touch]) => {
   const p = await (await b.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch })).newPage(); p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(e.message));

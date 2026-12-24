@@ -1,8 +1,8 @@
 // Title screen and customizer check at several sizes: node test/looks.mjs [url]. Screenshots go in shots/.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 await mkdir("shots", { recursive: true });
-const url = process.argv[2] || "http://localhost:8787", b = await chromium.launch({ channel: "chrome" }), errors = [];
+const url = process.argv[2] || "http://localhost:8787", b = await launch(), errors = [];
 const open = async (o) => { const p = await (await b.newContext(o)).newPage(); p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text())); await p.goto(url); await p.waitForTimeout(900); return p; };
 const host = async (p) => { await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.waitForTimeout(700); };
 const box = (p, sel) => p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), of: innerHeight, wide: document.querySelector(".screen:not([hidden])").scrollWidth - innerWidth }; }, sel);

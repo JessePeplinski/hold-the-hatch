@@ -1,8 +1,8 @@
 // The crew lineup in the lobby at several crew sizes: node test/lobby.mjs [url]. Screenshots go in shots/.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 await mkdir("shots", { recursive: true });
-const url = process.argv[2] || "http://localhost:8787", b = await chromium.launch({ channel: "chrome" }), errors = [];
+const url = process.argv[2] || "http://localhost:8787", b = await launch(), errors = [];
 const watch = (p) => { p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text())); return p; };
 const crew = async (p, n) => { for (let k = 0; k < 40; k++) { const at = +(await p.textContent("#target")); if (at === n) return; await p.click(at < n ? "#more" : "#less"); await p.waitForFunction((v) => +document.querySelector("#target").textContent !== v, at); } };
 await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["portrait", 390, 844, 1], ["landscape", 844, 390, 1]].map(async ([name, w, h, touch]) => {

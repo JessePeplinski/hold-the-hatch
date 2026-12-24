@@ -1,8 +1,8 @@
 // Invite links still work with a stray trailing slash: node test/slash.mjs [url ...]
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 const bases = process.argv.slice(2);
 if (!bases.length) bases.push("http://localhost:8787");
-const b = await chromium.launch({ channel: "chrome" });
+const b = await launch();
 let bad = 0;
 await Promise.all(bases.map(async (base) => {
   const { code } = await (await fetch(base + "/api/room", { method: "POST" })).json();

@@ -1,9 +1,10 @@
-import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, ROLE_IDS, BUILD, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, ROLE_IDS, BUILD, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
+import { CARDS, CARD_TIME, NAMES, stepsFor, help } from "./guide.js";
 import * as records from "./records.js";
 import { drawCard, headline } from "./card.js";
 import { play, wake, setMuted, isMuted } from "./audio.js";
@@ -65,6 +66,7 @@ function runDemo(dt) {
 }
 
 // ---------- connection ----------
+let tour = null, steps = null; // the overview in the lobby, and the first steps in the game
 let retry = 0, retryTimer = 0, dead = false, seated = false;
 const busy = (on) => { for (const id of ["enter", "joinCode"]) $(id).disabled = on; };
 async function host() {
@@ -87,7 +89,7 @@ function open() {
   clearTimeout(retryTimer);
   const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}api/room/${code}`);
   ws = sock;
-  sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role, look, seated ? 0 : 1])); };
+  sock.onopen = () => { retry = 0; show("lost", false); sock.send(JSON.stringify(["hi", token, $("name").value, role, look, seated ? 0 : 1])); if (tour) send("tour", 1); };
   sock.onmessage = (e) => { if (ws === sock) receive(JSON.parse(e.data)); };
   sock.onclose = () => {
     if (ws !== sock || dead) return;
@@ -99,7 +101,7 @@ function open() {
 }
 function leave(why) {
   dead = true; ws?.close(); ws = null; room = null;
-  show("lost", false); closeDialogs();
+  show("lost", false); closeDialogs(); endTour(false); steps = null;
   history.replaceState(null, "", BASE);
   invited = null;
   startDemo(); go("home");
@@ -113,9 +115,10 @@ function receive(m) {
     const mine = crew.get(m.you);
     if (mine) { seated = true; role = mine.role; store.set("hatch-role", role); }
     if (mine && !$("name").value) $("name").placeholder = mine.name;
-    if ((m.state === "lobby" || m.setup) && screen !== "lobby") { joining = false; if (!demo) startDemo(); go("lobby"); }
+    if ((m.state === "lobby" || m.setup) && screen !== "lobby") { joining = false; if (!demo) startDemo(); steps = null; go("lobby"); if (!store.get("hatch-toured")) startTour(); }
     drawRoom();
   } else if (m.k === "full") {
+    endTour(false); // the game has started, so the first steps take it from here
     demo = null; seated = true;
     V = new View();
     R.clear();
@@ -123,6 +126,7 @@ function receive(m) {
     warp = -1; pick(null); feedSeen = "";
     $("feed").replaceChildren(); showBoard(false);
     go("play");
+    if (!m.over && !steps && !store.get("hatch-stepped")) startSteps();
     if (m.over) finish(m.over);
     else if (V.won) banner("Endless mode", `You made it to dawn. Now see how far past wave ${WIN_WAVE} you get`);
     else if (!V.wave) banner(MAPS[V.map].name, `${MAPS[V.map].text} Hold through wave ${WIN_WAVE} to win`);
@@ -133,6 +137,7 @@ function receive(m) {
     for (const n of m.N || []) feed(n);
     if (V.phase !== phase) phaseChanged(phase, event);
   } else if (m.k === "chat") heard(m);
+  else if (m.k === "ping") pinged(m);
   else if (m.k === "over") finish(m);
 }
 
@@ -194,7 +199,7 @@ function drawLineup(now, dt) {
   // On a small phone with a big crew there is no room for the helper bots' names.
   const tight = stage.gap < 40, alone = tight && list.filter((p) => !p.bot).length === 1, hosting = !!room.you && room.host === room.you; box.classList.toggle("small", stage.gap < 72);
   spots.forEach((s, i) => {
-    const n = box.children[i], p = list[i], mine = p.id === you, [name, job, tag, kick] = n.children, note = p.id === room.host ? "host" : p.away ? "away" : "";
+    const n = box.children[i], p = list[i], mine = p.id === you, [name, job, tag, kick] = n.children, note = p.away ? "away" : p.tour && !mine ? "learning" : p.id === room.host ? "host" : "";
     setText(name, p.name); setText(job, ROLES[p.role].name); if (n.dataset.role !== p.role) { n.dataset.role = p.role; job.style.color = ROLES[p.role].color; } setText(tag, note); tag.hidden = !note; n.className = mine ? "mine" : p.bot ? "bot" : ""; n.hidden = tight && !!p.bot;
     kick.hidden = !hosting || mine || !!p.bot; if (n.dataset.id !== p.id) n.dataset.id = p.id; if (!kick.hidden && kick.title !== `Kick ${p.name}`) kick.title = kick.ariaLabel = `Kick ${p.name}`;
     n.style.maxWidth = `${alone ? 120 : stage.gap - 4}px`; n.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${s.back ? "-100%" : "0"})`;
@@ -456,6 +461,7 @@ function banner(title, text, bad) {
 }
 function phaseChanged(old) {
   if (V.phase === "wave") {
+    endSteps(false);
     const ev = EVENTS[V.event];
     banner(`Wave ${V.wave}`, ev ? `${ev.name}! ${ev.text}` : `Coming from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(" and ")}`, true);
   } else if (V.phase === "won") banner("Dawn", "The Titan is scrap, and The Hatch still stands");
@@ -492,7 +498,7 @@ function hud() {
   }
   show("self", !!m); show("build", !!m && buildOpen); $("buildBtn").classList.toggle("nudge", !everBuilt && V.wave === 0);
   setText($("where"), R.cam.l ? "Underground" : "Surface");
-  raid(m); drawBoard(); lockJobs();
+  raid(m); drawSteps(m); drawBoard(); lockJobs();
   if (tipOf) itemTip(tipOf); // scrap and power change while it is up
   bossBar();
   markBar();
@@ -793,6 +799,111 @@ $("chatBtn").onclick = openChat;
 
 const callout = (i) => { if (CALLOUTS[i]) send("c", i); show("shout", false); };
 $("shout").append(...CALLOUTS.map((s, i) => el("button", { type: "button", textContent: `${isTouch ? "" : i + 1 + "  "}${s}`, onclick: () => callout(i) })));
+// ---------- pings: point at something to show the crew ----------
+let pingAt = 0, held = null, arming = false, armed = null; // held: V is down. arming: the next tap or click places one, and `armed` is its label
+const WHEEL = [["robots", 0, -1], ["build", 1, 0], ["help", 0, 1], ["look", -1, 0]]; // which way to move the mouse for each
+// What you most likely mean, from what is under the pointer.
+function guess(x, y) {
+  const m = me(), l = m.l, by = (o, r) => Math.hypot((o.rx ?? o.x) - x, (o.ry ?? o.y) - y) < r;
+  for (const p of V.players.values()) if (p !== m && p.l === l && p.down && by(p, T * 1.2)) return "help";
+  for (const e of V.robots.values()) if (e.l === l && by(e, e.r + T)) return "robots";
+  if (V.strays.some((g) => g.l === l && by(g, T))) return "gun";
+  const i = Math.floor(y / T) * W + Math.floor(x / T), s = V.structs.get(V.over[l][i]) || V.structs.get(V.grid[l][i]);
+  if (s) return s.k === "breach" || s.spark || s.ruin || (s.done >= 1 && s.hp < s.max * 0.9) ? "fix" : s.done < 1 ? "build" : "look";
+  return [2, 4, 5, 8, 9].includes(V.terr[l][i]) ? "scrap" : "look";
+}
+function ping(x, y, kind) {
+  const now = performance.now();
+  if (!me() || V.phase === "over" || V.phase === "won" || now - pingAt < 350) return;
+  pingAt = now; x = Math.max(0, Math.min(SIZE, x)); y = Math.max(0, Math.min(SIZE, y));
+  send("ping", kind || guess(x, y), Math.round(x), Math.round(y));
+}
+function pinged(m) {
+  if (!playing() || !PINGS[m.kind]) return;
+  R.ping(m); play("ping", m.id === room?.you ? 0.7 : 1);
+  if (m.id === room?.you) { if (steps) steps.did.pinged = true; } else feed(`${m.name}: ${PINGS[m.kind].text.toLowerCase()}${m.l === me()?.l ? "" : m.l ? ", underground" : ", up top"}`);
+}
+$("wheel").append(...WHEEL.map(([k, x, y]) => { const b = el("b", { textContent: PINGS[k].text }); b.style.setProperty("--c", PINGS[k].color); b.style.left = `${x * 92}px`; b.style.top = `${y * 46}px`; return b; }));
+function pingDown() { if (!me()) return; const [x, y] = R.toWorld(mouse.x, mouse.y); held = { x, y, sx: mouse.x, sy: mouse.y, at: performance.now(), kind: null }; }
+function pingUp() { if (!held) return; const h = held; dropPing(); ping(h.x, h.y, h.kind); }
+function dropPing() { held = null; show("wheel", false); }
+// Held for a moment, V opens the choices around the pointer. Move toward one and let go.
+function pingWheel(now) {
+  if (!held || now - held.at < 220) return;
+  const box = $("wheel"), dx = mouse.x - held.sx, dy = mouse.y - held.sy;
+  if (box.hidden) { box.style.left = `${Math.max(150, Math.min(innerWidth - 150, held.sx))}px`; box.style.top = `${Math.max(80, Math.min(innerHeight - 80, held.sy))}px`; show("wheel", true); }
+  const i = Math.hypot(dx, dy) < 22 ? -1 : WHEEL.reduce((a, [, x, y], n) => (dx * x + dy * y > dx * WHEEL[a][1] + dy * WHEEL[a][2] ? n : a), 0);
+  held.kind = i < 0 ? null : WHEEL[i][0];
+  [...box.children].forEach((b, n) => b.classList.toggle("on", n === i));
+}
+// The Ping button: pick a label if you like, then tap the spot.
+function armPing(on = !arming) { arming = on; armed = null; show("pingBar", on); $("hud").classList.toggle("pinging", on); workHeld = false; $("pingBtn").setAttribute("aria-pressed", on); if (on) { toggleBuild(false); show("shout", false); show("craft", false); } markPings(); }
+const markPings = () => { for (const b of $("pingKinds").children) b.setAttribute("aria-pressed", (b.dataset.kind || null) === armed); };
+$("pingKinds").append(...[["", "Auto"], ...["robots", "build", "help"].map((k) => [k, isTouch ? PINGS[k].text.split(" ")[0] : PINGS[k].text])].map(([k, text]) => { const b = el("button", { type: "button", textContent: text, onclick: () => { armed = k || null; play("ui"); markPings(); } }); b.dataset.kind = k; return b; }));
+$("pingBtn").onclick = (e) => { armPing(); play("ui"); e.currentTarget.blur(); };
+$("pingShut").onclick = () => armPing(false);
+$("map").addEventListener("pointerdown", (e) => { if (!me()) return; e.preventDefault(); const n = $("map"), b = n.getBoundingClientRect(); ping(((e.clientX - b.left - n.clientLeft) / n.clientWidth) * SIZE, ((e.clientY - b.top - n.clientTop) / n.clientHeight) * SIZE, armed); armPing(false); });
+
+// ---------- the one-minute overview, in the lobby ----------
+$("tourDots").append(...CARDS.map(() => el("i", {}, el("b"))));
+function startTour() {
+  if (screen !== "lobby") return;
+  tour = { n: 0, t: 0, auto: !calm, x: R.cam.x, y: R.cam.y }; show("tour", true); $("lobby").inert = true; document.body.classList.add("touring");
+  send("tour", 1); card(0); $("tourNext").focus({ preventScroll: true });
+}
+function card(n) {
+  const c = CARDS[n]; tour.n = n; tour.t = 0; tour.spot = null;
+  setText($("tourTitle"), c.title); setText($("tourText"), c.text(isTouch, role)); setText($("tourCount"), `${n + 1} of ${CARDS.length}`);
+  $("tourPics").replaceChildren(...c.pics.filter((k) => R.pics[k]).map((k) => { const cv = el("canvas", { width: 112, height: 112 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0); return cv; }));
+  $("tourBack").disabled = !n; setText($("tourNext"), n === CARDS.length - 1 ? "Got it" : "Next"); show("tourSkip", n < CARDS.length - 1);
+}
+// Finished or skipped, it won't open by itself again. Cut short by the game starting, it will.
+function endTour(seen) {
+  if (!tour) return;
+  tour = null; show("tour", false); $("lobby").inert = false; document.body.classList.remove("touring"); send("tour", 0);
+  if (seen) store.set("hatch-toured", "1");
+}
+// Turning a card yourself stops them turning on their own.
+function turnCard(d) { if (!tour) return; play("ui"); tour.auto = false; const n = tour.n + d; if (n >= CARDS.length) endTour(true); else if (n >= 0) card(n); }
+function runTour(dt) {
+  if (tour.auto) { tour.t += dt; if (tour.t >= CARD_TIME && tour.n < CARDS.length - 1) card(tour.n + 1); }
+  [...$("tourDots").children].forEach((d, i) => (d.firstChild.style.transform = `scaleX(${i < tour.n || (i === tour.n && !tour.auto) ? 1 : i > tour.n ? 0 : Math.min(1, tour.t / CARD_TIME)})`));
+  const c = (MID + 0.5) * T, at = (tour.spot ||= (({ x, y, l }) => ({ x, y, l: l === 1 ? 1 : 0 }))(CARDS[tour.n].look(V) || { x: c, y: c, l: 0 })), k = R.cam.l !== at.l ? 1 : Math.min(1, dt * 3);
+  R.cam.l = at.l; tour.x += (at.x - tour.x) * k; tour.y += (at.y - tour.y) * k;
+  R.cam.x = tour.x; R.cam.y = tour.y + (R.h / R.zoom) * 0.2; // the card covers the bottom, so the subject sits above it
+}
+$("tourNext").onclick = () => turnCard(1); $("tourBack").onclick = () => turnCard(-1); $("tourSkip").onclick = () => { play("ui"); endTour(true); };
+$("tourBtn").onclick = () => { wake(); play("ui"); startTour(); };
+addEventListener("keydown", (e) => { if (!tour) return; if (e.code === "Escape") endTour(true); else if (e.code === "ArrowRight") turnCard(1); else if (e.code === "ArrowLeft") turnCard(-1); });
+
+// ---------- first steps, in the game ----------
+const STEPS_TIME = 150; // seconds, for people who join halfway
+function startSteps() { steps = { did: {}, at: 0, sig: "" }; }
+function endSteps(seen) { if (!steps) return; steps = null; ui.mark = null; show("steps", false); document.body.classList.remove("stepping"); if (seen) store.set("hatch-stepped", "1"); }
+function drawSteps(m) {
+  if (!steps) { show("steps", false); document.body.classList.remove("stepping"); return; }
+  if (!m) return;
+  steps.at ||= performance.now();
+  if (performance.now() - steps.at > STEPS_TIME * 1000) return endSteps(false);
+  const d = steps.did, score = V.scores.find(([id]) => id === m.id);
+  steps.from ||= { x: body.x, y: body.y };
+  if (m.l || Math.hypot(body.x - steps.from.x, body.y - steps.from.y) > T * 2.5) d.move = true;
+  if (!unarmed(m)) d.gun = true; if (m.l) d.down = true; if (score?.[2] > 0) d.dig = true; if (score?.[3] > 0) d.build = true; if (d.pinged) d.ping = true;
+  const list = stepsFor(m.role), now = list.find((k) => !d[k]), count = list.filter((k) => d[k]).length;
+  if (count > (steps.count ?? count)) play("done"); steps.count = count;
+  if (!now) { endSteps(true); return banner("You're all set", "Your own tasks are at the top left from here on"); }
+  const h = help(now, V, { x: body.x, y: body.y, l: m.l, role: m.role }, isTouch, (o) => V.canLoot(doing(m), o));
+  ui.mark = m.down || !h.at ? null : h.at;
+  show("steps", true); document.body.classList.add("stepping");
+  const sig = [now, h.text, count].join("|");
+  if (sig === steps.sig) return;
+  steps.sig = sig;
+  setText($("stepCount"), `${count + 1} of ${list.length}`);
+  $("stepList").replaceChildren(...list.map((k) => el("li", { className: k === now ? "now" : d[k] ? "done" : "" }, el("b", { textContent: NAMES[k] }), ...(k === now ? [el("span", { textContent: h.text })] : d[k] ? [el("small", { textContent: "done" })] : []))));
+}
+$("stepsShut").onclick = () => { play("ui"); endSteps(true); };
+$("stepsAgain").onclick = () => { $("helpBox").close(); endSteps(false); if (me()) startSteps(); };
+
 addEventListener("keydown", (e) => {
   if (!playing() || typing() || e.ctrlKey || e.metaKey || e.altKey) return;
   const enter = e.code === "Enter" || e.code === "NumpadEnter";
@@ -803,9 +914,9 @@ addEventListener("keydown", (e) => {
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
-  if (e.code === "Space") jump(); else if (e.code === "KeyQ") skill(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
+  if (e.code === "Space") jump(); else if (e.code === "KeyQ") skill(); else if (e.code === "KeyV") pingDown(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
-  else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { toggleBuild(false); show("shout", false); show("craft", false); showBoard(false); } else if (e.code === "Tab") { showBoard($("board").hidden); play("ui"); } else if (e.code === "KeyM") toggleMute();
+  else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { dropPing(); armPing(false); toggleBuild(false); show("shout", false); show("craft", false); showBoard(false); } else if (e.code === "Tab") { showBoard($("board").hidden); play("ui"); } else if (e.code === "KeyM") toggleMute();
 });
 // E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
 function rackFirst(m, job) {
@@ -838,8 +949,8 @@ function jump() {
   body.air = JUMP; body.next = now + JUMP * 1000 + 160; m.jumpAt = now;
   send("j"); play("jump", 0.7); R.puff(m.l, body.x, body.y, 5, "#c9b790", 26, 0.4, 9, 2, 6);
 }
-addEventListener("keyup", (e) => keys.delete(e.code));
-addEventListener("blur", () => { keys.clear(); mouse.left = mouse.right = false; });
+addEventListener("keyup", (e) => { keys.delete(e.code); if (e.code === "KeyV") pingUp(); });
+addEventListener("blur", () => { dropPing(); keys.clear(); mouse.left = mouse.right = false; });
 canvasEl.addEventListener("contextmenu", (e) => e.preventDefault());
 $("build").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!isTouch) { toggleBuild(false); play("ui"); } });
 canvasEl.addEventListener("pointerdown", (e) => {
@@ -847,6 +958,7 @@ canvasEl.addEventListener("pointerdown", (e) => {
   if (!playing()) return;
   document.activeElement?.blur?.();
   mouse.x = e.clientX; mouse.y = e.clientY;
+  if (arming || e.button === 1) { e.preventDefault(); const [x, y] = R.toWorld(e.clientX, e.clientY); ping(x, y, armed); return armPing(false); }
   if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
   if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (V.rackUp() && Math.hypot(x - V.rackUp().x, y - V.rackUp().y) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
@@ -1023,11 +1135,13 @@ function loop(now) {
   } else {
     ui.ghost = ui.hint = null;
     const c = (MID + 0.5) * T, a = now / 9000;
-    R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > innerHeight ? (R.w / R.zoom) * 0.17 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60;
+    if (tour) runTour(dt);
+    else { R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > innerHeight ? (R.w / R.zoom) * 0.17 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60; }
   }
   R.guns = V.rack; if (!m) R.beckon = false;
   R.frame(V, m, ui, now, dt);
-  if (screen === "lobby" && stage && room) drawLineup(now, dt);
+  pingWheel(now);
+  if (screen === "lobby" && stage && room && !tour) drawLineup(now, dt);
   if (playing() && now - hudAt > 120) { hudAt = now; hud(); }
 }
 window.__hatch = () => ({ card: (m) => drawCard(m, "games.peptech.dev/hold-the-hatch").toDataURL(), me: me(), x: body.x, y: body.y, l: body.l, demo, crew: room?.crew, cast: stage?.cast, V, R }); // read by the browser tests

@@ -49,6 +49,10 @@ If a job is missing from the crew, the next best one gets its tasks. These are o
 
 You pick your name, job and look (hat, face, pack, color, skin and hair) in the lobby while you wait. If you join a game that has already started, you get the same screen first, with a Jump in button. Your look is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
 
+The first time you reach the lobby, a one-minute overview plays: six cards with the live shelter behind them. They turn by themselves, or you can page through or skip them, and How to play brings them back. The lobby marks anyone still reading as "learning". If the host starts first, the overview closes and is offered again next time.
+
+In your first game, a First steps list takes the place of your tasks: move, get a gun, build, go underground, dig and ping, in the order that suits your job, with an arrow to where you need to go. It leaves when you finish or hide it, when a wave starts, or after two and a half minutes. Help can bring it back.
+
 | Control | Keys |
 | --- | --- |
 | Move | WASD or arrows |
@@ -68,6 +72,7 @@ You pick your name, job and look (hat, face, pack, color, skin and hair) in the 
 | Build menu | B to open or close, right click to close, then number keys to pick, X to dismantle |
 | Chat | Enter, type, Enter to send, Esc to cancel |
 | Shout a preset line | T, then a number |
+| Ping a spot for the crew | V or middle click. Hold V to pick a label. Clicking the small map works too |
 | Ready up | Click the button at the top |
 | Leaderboard, and changing jobs between waves | Tab. On a phone, Crew then Leaderboard |
 | Mute or unmute everything | M. Sound and music also have their own switches |
@@ -146,7 +151,7 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/hud.mjs` checks the gear row and build menu on desktop and three phone shapes, and needs no server. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/hud.mjs` checks the gear row and build menu on desktop and three phone shapes, and needs no server. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. `node test/guide.mjs` plays as a newcomer through the overview, first steps and pings on desktop and three phone shapes, also with no server. Every other check starts as somebody who has seen them, through `test/chrome.mjs`. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 
@@ -155,6 +160,8 @@ With the server running, `node test/browser.mjs` plays through a room in two rea
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
 - Abilities are `SKILLS` (names, waits, text) and `SKILL` (numbers) in `src/defs.js`, and one `skill_<job>` method each in `src/sim.js`. `useSkill` in `src/bots.js` decides when a helper bot presses Q.
 - The maps are `MAPS` in `src/defs.js`, built by `addRiver`, `addRuins` and `addOutpost` in `src/sim.js`. They never touch the ground within 7 tiles of The Hatch.
+- `src/client/guide.js` has the words and targets for the overview and first steps. `src/client/main.js` runs them.
+- Pings are `PINGS` in `src/defs.js`. The room passes them on without touching the rules, and helper bots ignore them.
 - `src/client/records.js` keeps the records and `src/client/card.js` draws the share picture.
 - `src/bosses.js` holds the flying and burrowing bosses.
 - `src/room.js` handles seats, hosting, kicking and helper bots. `src/worker.js` wraps it in one Durable Object per room.

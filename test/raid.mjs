@@ -1,10 +1,10 @@
 // The alert for robots inside the bunker: node test/raid.mjs [url] [real|screens]. Screenshots go in shots/.
 // "real" plays two people through to the wave 2 breach. "screens" adds underground robots to the server's messages.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 import { KINDS, BOT_KINDS, BOTS, MID, T } from "../src/defs.js";
 await mkdir("shots", { recursive: true });
-const url = process.argv[2] || "http://localhost:8787", only = process.argv[3], b = await chromium.launch({ channel: "chrome" }), errors = [];
+const url = process.argv[2] || "http://localhost:8787", only = process.argv[3], b = await launch(), errors = [];
 const check = (ok, s) => { if (!ok) throw new Error(s); console.log("ok", s); };
 const open = async (w, h, touch, path = "") => { const p = await (await b.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch })).newPage(); p.on("pageerror", (e) => errors.push(e.message)); p.setDefaultTimeout(15000); p.at = url.replace(/\/$/, "") + (path && "/" + path); return p; };
 const enter = async (p) => { await p.goto(p.at); await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); };

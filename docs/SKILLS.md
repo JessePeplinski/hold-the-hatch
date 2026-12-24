@@ -12,6 +12,7 @@
 | Robots and bosses | `opengame-enemies` | `npm test`, `node test/titan.mjs`, `node test/raid.mjs` |
 | Rooms and joining | `opengame-multiplayer`, `durable-objects` | `node test/browser.mjs`, `node test/lobby.mjs`, `node test/load.mjs` |
 | Menus and HUD | `opengame-front-end`, `opengame-mobile` | Screenshots at desktop and phone sizes |
+| Overview, first steps and pings | `opengame-front-end`, `opengame-mobile`, `opengame-multiplayer` | The ping and first steps tests in `test/game.test.js`, `node test/guide.mjs` |
 | Sound | `opengame-audio` | `node test/music.mjs`, `node test/mute.mjs`, and a person listening |
 | Proving a change | `opengame-verification` | The changed player path in a real browser |
 | Finished game | `opengame-quality-bar` | Whole-game review, with gaps listed |

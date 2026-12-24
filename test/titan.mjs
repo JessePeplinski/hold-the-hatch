@@ -1,9 +1,9 @@
 // The four Titans next to their mini versions: node test/titan.mjs [url]. Screenshots go in shots/.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 import { BOT_KINDS, BOTS, MID, T } from "../src/defs.js";
 await mkdir("shots", { recursive: true });
-const url = process.argv[2] || "http://localhost:8787", b = await chromium.launch({ channel: "chrome" }), errors = [], c = (MID + 0.5) * T;
+const url = process.argv[2] || "http://localhost:8787", b = await launch(), errors = [], c = (MID + 0.5) * T;
 const check = (ok, s) => { if (!ok) throw new Error(s); console.log("ok", s); };
 async function look([name, w, h, touch, kinds]) {
   const p = await (await b.newContext({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch })).newPage(); p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(e.message));

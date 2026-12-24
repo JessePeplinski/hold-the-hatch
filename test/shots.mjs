@@ -1,8 +1,8 @@
 // Close-up art check: fast-forwards the title-screen game to busy moments. node test/shots.mjs [url]
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 await mkdir("shots", { recursive: true });
-const b = await chromium.launch({ channel: "chrome" });
+const b = await launch();
 const shot = async (name, wave, robots, layer = 0, size = [1440, 810]) => {
   const p = await b.newPage({ viewport: { width: size[0], height: size[1] } });
   await p.goto(process.argv[2] || "http://localhost:8787");

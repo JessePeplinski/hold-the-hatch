@@ -1,11 +1,11 @@
 // Every job's ability, in real Chrome: npm run build, then node test/skills.mjs
 // The real room code runs in here behind a stand-in connection, so no server is needed.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir, readFile } from "node:fs/promises";
 import { Room } from "../src/room.js";
 import { ROLE_IDS, SKILLS, MID, T, W } from "../src/defs.js";
 await mkdir("shots", { recursive: true });
-const b = await chromium.launch({ channel: "chrome" }), errors = [], rooms = [], types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", woff2: "font/woff2", mp3: "audio/mpeg", jpg: "image/jpeg" };
+const b = await launch(), errors = [], rooms = [], types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", woff2: "font/woff2", mp3: "audio/mpeg", jpg: "image/jpeg" };
 const check = (ok, what) => { if (!ok) throw new Error(what); console.log("ok", what); };
 async function open(room, o) {
   const p = await (await b.newContext(o)).newPage(); p.setDefaultTimeout(15000);

@@ -1,7 +1,7 @@
 // F works the moment you step into range of The Hatch: node test/hatch.mjs [url]
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { MID, T } from "../src/defs.js";
-const b = await chromium.launch({ channel: "chrome" });
+const b = await launch();
 const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
 p.setDefaultTimeout(8000);
 await p.goto(process.argv[2] || "http://localhost:8787");

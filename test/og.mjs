@@ -1,6 +1,6 @@
 // Regenerates public/og.jpg, the picture shown when an invite link is pasted in chat.
-import { chromium } from "playwright";
-const b = await chromium.launch({ channel: "chrome" });
+import { launch } from "./chrome.mjs";
+const b = await launch();
 const p = await b.newPage({ viewport: { width: 1200, height: 630 } });
 await p.goto(process.argv[2] || "http://localhost:8787");
 await p.addStyleTag({ content: "#join{display:none!important}#home{grid-template-columns:1fr!important;grid-template-rows:1fr auto!important;margin:0;padding:0 0 40px 54px;max-width:none}#home::before{background:linear-gradient(0deg,rgba(20,23,31,.92),transparent 62%)!important}#home h1{font-size:104px;align-self:end!important}#home{grid-template-areas:'t' 'p'!important}.pitch{max-width:none!important;font-size:30px!important}" });

@@ -269,3 +269,31 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 /* Two guns and the rest of your gear fit a small phone without scrolling. */
 @media (max-width: 760px) { .touch #gear, .touch #guns { gap: 3px; } .touch.touch #guns > *, .touch.touch #gear > :not(#guns) { width: 48px; font-size: 10.5px; } .touch #gear #craftBtn { right: 51px; } }
 .touch #build .shut { font-size: 14px; }
+
+/* The overview: the lobby steps aside and the shelter shows behind one card. */
+#tour { position: fixed; inset: 0; z-index: 6; display: grid; align-items: end; justify-items: center; padding: 16px 16px max(28px, env(safe-area-inset-bottom)); background: linear-gradient(transparent 45%, rgba(20,23,31,.75)); } .touring #lobby { visibility: hidden; }
+.tourCard { width: min(720px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border-radius: 12px; padding: 16px 20px; display: grid; gap: 14px; }
+#tourDots { display: flex; gap: 5px; } #tourDots i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; } #tourDots b { display: block; height: 100%; background: var(--sign); transform: scaleX(0); transform-origin: left; }
+.tourBody { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; min-height: 132px; } #tourPics { display: flex; } #tourPics canvas { width: 72px; height: 72px; }
+#tourTitle { font: 400 30px/1.05 "Saira Stencil One", Impact, sans-serif; color: var(--sign); margin-bottom: 6px; text-wrap: balance; } #tourText { font-size: 18px; line-height: 1.35; }
+.tourGo { display: flex; align-items: center; gap: 10px; } .tourGo button { min-height: 44px; } #tourCount { margin-left: auto; white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; } #tourNext { min-width: 96px; }
+@media (max-width: 760px) and (min-height: 481px) { .tourBody { grid-template-columns: 1fr; gap: 6px; min-height: 268px; align-content: start; } #tourTitle { font-size: 26px; } #tourText { font-size: 17px; } }
+@media (max-height: 480px) { #tour { padding: 8px 12px; } .tourCard { padding: 10px 14px; gap: 8px; } .tourBody { min-height: 104px; } #tourPics canvas:nth-child(n + 2) { display: none; } #tourTitle { font-size: 22px; margin-bottom: 3px; } #tourText { font-size: 15px; line-height: 1.25; } }
+@media (max-width: 480px) { #lobby .launch { gap: 8px; } .launch button { padding: 11px 10px; font-size: 15px; } .launch :is(#start, #jump) { padding: 13px 12px; font-size: 17px; } }
+/* First steps stand in for the task list until they are done. */
+#steps { left: 12px; top: 74px; width: 270px; background: var(--panel); border-radius: 8px; padding: 8px 10px 10px; border-left: 4px solid var(--sign); } .stepping #jobs { display: none; }
+#steps .top { display: flex; align-items: center; gap: 8px; } #steps h2 { color: var(--sign); font-size: 17px; } #stepCount { color: var(--dim); font-size: 14px; } #stepsShut { margin-left: auto; padding: 6px 10px; font-size: 13px; }
+#stepList { list-style: none; padding: 0; display: grid; gap: 4px; margin-top: 6px; } #stepList li { color: var(--dim); font-size: 15px; line-height: 1.25; } #stepList li b { font-weight: 500; } #stepList small { color: var(--teal); font-size: 13px; margin-left: 6px; }
+#stepList .now { color: var(--paper); background: #2a303d; border-radius: 6px; padding: 6px 8px; } #stepList .now b { font-weight: 700; display: block; }
+.touch #steps { top: 152px; width: 150px; padding: 5px 7px 7px; } .touch #steps h2 { display: none; } .touch #stepsShut { padding: 7px 10px; font-size: 12px; } .touch #stepList li:not(.now) { display: none; } .touch #stepList .now { font-size: 13px; line-height: 1.2; padding: 0; background: none; } .touch #stepList { margin-top: 3px; }
+@media (orientation: portrait) { .touch #steps { top: 304px; } .touch.raided #steps { top: 342px; } }
+@media (orientation: landscape) { .touch #steps { width: 230px; } .touch #steps .top { float: right; margin-left: 8px; } .touch #stepList, .touch #stepList .now { display: block; margin-top: 0; } .touch #stepList span { display: block; margin-top: 2px; } } @media (orientation: portrait) and (max-height: 640px) { .touch #steps { top: 284px; width: 138px; } }
+/* Pings. */
+#map { pointer-events: auto; cursor: crosshair; touch-action: none; } #pingBtn { grid-column: 1 / -1; } #self #pingBtn[aria-pressed=true] { background: var(--sign); color: #1c1708; }
+.touch #self { grid-template-columns: repeat(3, 1fr); } .touch #pingBtn { grid-column: auto; }
+#wheel { width: 0; height: 0; z-index: 6; } #wheel b { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; background: var(--panel); border: 2px solid var(--line); color: var(--c); border-radius: 6px; padding: 7px 12px; font-size: 16px; line-height: 1.1; } #wheel .on { background: var(--c); border-color: var(--c); color: #14171f; }
+#pingBar { left: 50%; bottom: 98px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; background: var(--panel); border-radius: 8px; padding: 8px 10px; z-index: 6; font-weight: 700; } #pingKinds { display: flex; gap: 4px; } #pingKinds button { border: 2px solid transparent; } #pingKinds button[aria-pressed=true] { border-color: var(--sign); }
+#pingBar p { flex-basis: 100%; text-align: center; } #pingShut { background: none; color: var(--dim); }
+/* On phones it takes the gear row's place and the buttons step aside, so the ground is clear to tap. */
+.touch .pinging #gear, .touch .pinging #tip { display: none; } .touch .pinging #touch button { visibility: hidden; }
+.touch #pingBar { bottom: 6px; padding: 5px 6px; gap: 4px; flex-wrap: nowrap; } .touch #pingBar p { position: absolute; bottom: 100%; left: 0; right: 0; padding-bottom: 4px; font-size: 15px; text-shadow: 0 1px 3px #000, 0 0 5px #000; } .touch #pingBar button { min-height: 46px; padding: 8px 9px; font-size: 14px; }

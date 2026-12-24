@@ -1,7 +1,7 @@
 // One shelter: seats, lobby, host controls and the game loop. No Cloudflare code in here,
 // so tests can drive a full 16-player room in plain Node.
 import { World } from "./sim.js";
-import { MAX_PLAYERS, MAPS, MAP_IDS, ROLES, ROLE_IDS, CALLOUTS, CHAT_MAX, AMMO, cleanLook, lookFor } from "./defs.js";
+import { MAX_PLAYERS, MAPS, MAP_IDS, ROLES, ROLE_IDS, CALLOUTS, PINGS, SIZE, CHAT_MAX, AMMO, cleanLook, lookFor } from "./defs.js";
 
 const HELPERS = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Sprocket", "Biscuit", "Mabel", "Fuse", "Clementine", "Duke", "Penny", "Moss", "Walt", "Beans"];
 const SEAT_HOLD = 45000; // how long a dropped player keeps their seat
@@ -72,6 +72,7 @@ export class Room {
     const who = seat || conn.setup || this.watchers.find((w) => w.conn === conn);
     if (!who) return;
     if (m[0] === "look") { const look = cleanLook(m[1]); if (look) { who.look = look; this.syncRoom(); } return; }
+    if (m[0] === "tour") { who.tour = m[1] === 1; return seat && this.syncRoom(); } // reading the overview, so the host can wait for them
     if (m[0] === "name") {
       who.name = cleanName(m[1]) || (seat ? defaultName(seat.id) : "");
       const p = seat && this.world?.players.get(seat.id);
@@ -106,6 +107,16 @@ export class Room {
       seat.chat--;
       return this.broadcast(JSON.stringify({ k: "chat", id: seat.id, name: seat.name, role: seat.role, text }));
     }
+    if (m[0] === "ping") {
+      const [, kind, x, y] = m;
+      if (typeof kind !== "string" || !Object.hasOwn(PINGS, kind) || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > SIZE || y > SIZE) return;
+      // Three quick ones, then one a second.
+      seat.pings = Math.min(3, (seat.pings ?? 3) + (t - (seat.pingAt ?? t)) / 1000);
+      seat.pingAt = t;
+      if (seat.pings < 1) return;
+      seat.pings--;
+      return this.broadcast(JSON.stringify({ k: "ping", id: seat.id, name: seat.name, kind, l: p.l, x: Math.round(x), y: Math.round(y) }));
+    }
     if (m[0] === "c") {
       if (CALLOUTS[m[1]] && t - (seat.called || 0) > 1500) { seat.called = t; this.world.fx.push(["say", p.id, m[1]]); }
       return;
@@ -132,6 +143,7 @@ export class Room {
       const stale = old.conn;
       old.conn = conn;
       old.leftAt = 0;
+      old.tour = false;
       if (who.look) old.look = who.look;
       conn.seat = old;
       if (stale) { stale.seat = null; stale.send(JSON.stringify({ k: "err", text: "You joined from another tab.", fatal: true })); stale.close("replaced"); this.conns.delete(stale); }
@@ -146,7 +158,7 @@ export class Room {
   }
   seat(who) {
     const id = "p" + this.next++;
-    const seat = { id, token: who.token, name: who.name || defaultName(id), role: who.role, look: who.look || lookFor(id), conn: who.conn, leftAt: 0 };
+    const seat = { id, token: who.token, name: who.name || defaultName(id), role: who.role, look: who.look || lookFor(id), tour: who.tour, conn: who.conn, leftAt: 0 };
     who.conn.seat = seat;
     who.conn.watching = false;
     this.seats.set(id, seat);
@@ -264,7 +276,7 @@ export class Room {
   }
 
   crewList() {
-    const list = [...this.seats.values()].map((s) => ({ id: s.id, name: s.name, role: s.role, look: s.look, away: !s.conn }));
+    const list = [...this.seats.values()].map((s) => ({ id: s.id, name: s.name, role: s.role, look: s.look, away: !s.conn, tour: s.tour || undefined }));
     if (this.world) for (const p of this.world.players.values()) if (p.bot) list.push({ id: p.id, name: p.name, role: p.role, bot: true });
     return list;
   }

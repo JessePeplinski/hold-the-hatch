@@ -1,12 +1,12 @@
 // Drives real Chrome against a running server: node test/browser.mjs [url]
 // Two browsers share a room, build, fight and take screenshots into shots/.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir } from "node:fs/promises";
 import { MID, T } from "../src/defs.js";
 const MID_PX = (MID + 0.5) * T;
 const url = process.argv[2] || "http://localhost:8787";
 await mkdir("shots", { recursive: true });
-const b = await chromium.launch({ channel: "chrome" });
+const b = await launch();
 const errors = [];
 const open = async (o, path = "") => { const c = await b.newContext(o); const p = await c.newPage(); p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text())); p.setDefaultTimeout(8000); await p.goto(url + path); return p; };
 const step = (s) => console.log("ok", s);

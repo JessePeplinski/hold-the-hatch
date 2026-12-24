@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, NEXT, rootOf, isWall, BOTS, BOT_KINDS, TITAN, CALLOUTS, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
+import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, NEXT, rootOf, isWall, BOTS, BOT_KINDS, TITAN, CALLOUTS, PINGS, PING_LIFE, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -121,7 +121,7 @@ export class Renderer {
     this.resize();
     this.thumbs();
   }
-  clear() { this.bits = []; this.chunks = []; this.lines = []; this.text = []; this.rings = []; this.marks = []; this.flying = []; }
+  clear() { this.pings = new Map(); this.bits = []; this.chunks = []; this.lines = []; this.text = []; this.rings = []; this.marks = []; this.flying = []; }
   radial(stops) {
     const c = canvas(128, 128), g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     for (const [a, b] of stops) r.addColorStop(a, b);
@@ -383,6 +383,8 @@ export class Renderer {
     if (lines.length > 3) { lines.length = 3; lines[2] += "..."; }
     this.says.set(id, { lines, t: performance.now() + 3200 + text.length * 40 });
   }
+  // A mark somebody put on the map. Their next one replaces it.
+  ping(m) { this.pings.delete(m.id); this.pings.set(m.id, { ...m, ...PINGS[m.kind], born: performance.now() }); }
   effect(f, v, meId) {
     const [k, l, x, y] = f, now = performance.now();
     if (k === "s") {
@@ -513,6 +515,11 @@ export class Renderer {
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) this.struct(s, v, L, dt);
     for (const o of v.strays) if (o.l === L && vis(o.x, o.y)) this.stray(o, v);
     for (const z of v.zones) if (z.l === L && vis(z.x, z.y)) this.zone(z, now, dt);
+    for (const [id, p] of this.pings) {
+      const age = (now - p.born) / 1000;
+      if (age > PING_LIFE) this.pings.delete(id);
+      else if (p.l === L && vis(p.x, p.y)) { const beat = ui.calm ? 0.6 : (age * 0.8) % 1, k = Math.min(1, PING_LIFE - age); this.flat("ring", p.x, p.y, 2.5, 14 + 34 * beat, p.color, (1 - beat) * k); this.flat("ring", p.x, p.y, 2.5, 14, p.color, 0.8 * k); this.light(p.x, p.y, 30, 90, p.color, 0.6 * k); }
+    }
     for (const p of v.players.values()) if (p.l === L && vis(p.rx, p.ry)) this.player(p, p === me, v, dt);
     for (const e of v.robots.values()) if (e.l === L && (vis(e.rx, e.ry) || (e.big && Math.abs(e.rx - this.cam.x) < far + 260 && Math.abs(e.ry - this.cam.y) < far + 360))) { this.swell = e.big ? e : null; this.robot(e, dt, v); if (e.big) e.lift *= TITAN.size; this.swell = null; }
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
@@ -887,6 +894,24 @@ export class Renderer {
     this.text = this.text.filter((t) => { t.t -= dt; t.h += dt * 30; if (t.l === L && t.t > 0) { const [x, y] = this.screen(t.x, t.y, t.h); c.globalAlpha = Math.min(1, t.t * 2); label(t.s, x, y, t.color, 16); c.globalAlpha = 1; } return t.t > 0; });
     if (ui.hint) { const [x, y] = this.screen(ui.hint.x, ui.hint.y); label(ui.hint.s, x, y + 8, "#fff3d0", 15); }
     if (me && !L && v.phase !== "over") this.arrows(v, now);
+    if (!me) return;
+    if (ui.mark) this.pointer(ui.mark.x, ui.mark.y, ui.mark.s, "#f7c12d", now, 1, 0, ui.calm);
+    let n = 0; // marks on the other level all sit over The Hatch, one above the other
+    for (const p of this.pings.values()) {
+      const here = p.l === L, at = here ? p : v.main;
+      if (at) this.pointer(at.x, at.y, `${p.name}: ${p.text.toLowerCase()}${here ? "" : p.l ? ", underground" : ", up top"}`, p.color, now, Math.min(1, PING_LIFE - (now - p.born) / 1000), here ? 0 : 1 + n++, ui.calm);
+    }
+  }
+  // An arrow over a spot, or at the edge of the screen on the way to it.
+  pointer(x, y, s, color, now, k, row, calm) {
+    const c = this.c, z = Math.max(0.85, Math.min(1.5, this.zoom)), [px, py] = this.screen(x, y, 34 + row * 30), w = this.w, h = this.h;
+    c.font = `700 ${14 * z}px "Barlow Semi Condensed"`;
+    const half = c.measureText(s).width / 2, side = Math.min(70, w * 0.12), top = Math.min(150, h * 0.3), low = h - Math.min(150, h * 0.3), out = px < 20 || px > w - 20 || py < 50 || py > h - 110; // the gear row is down there
+    const ax = out ? Math.max(side, Math.min(w - side, px)) : px, ay = out ? Math.max(top, Math.min(low, py)) : py - (calm ? 0 : 4 * Math.sin(now / 200));
+    c.save(); c.globalAlpha = Math.max(0, k); c.translate(ax, ay); c.rotate(out ? Math.atan2(py - ay, px - ax) - Math.PI / 2 : 0);
+    c.beginPath(); c.moveTo(0, 12); c.lineTo(-11, -6); c.lineTo(0, -1); c.lineTo(11, -6); c.closePath(); c.lineWidth = 4; c.strokeStyle = "rgba(16,14,20,.85)"; c.stroke(); c.fillStyle = color; c.fill(); c.restore();
+    const tx = Math.max(half + 6, Math.min(w - half - 6, ax)), ty = ay - 14 * z;
+    c.save(); c.globalAlpha = Math.max(0, k); c.textAlign = "center"; c.lineWidth = 3.5; c.strokeStyle = "rgba(16,14,20,.85)"; c.strokeText(s, tx, ty); c.fillStyle = color; c.fillText(s, tx, ty); c.restore();
   }
   reachOf(g, v, L) {
     const c = this.c, x = (g.cx + 0.5) * T, y = (g.cy + 0.5) * T, i = g.cy * W + g.cx, gun = BUILD[g.k].gun, high = v.mountable("turret", L, i) || v.over[L][i] ? 1.5 : 0, front = (g.rot * Math.PI) / 2;
@@ -912,6 +937,7 @@ export class Renderer {
     for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : isWall(q.k) ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }
     c.fillStyle = "#ff4a3a"; for (const e of v.robots.values()) if (e.l === L) { const b = e.big && e.k !== "seg" ? 20 : e.big ? 9 : BOTS[e.k].boss ? 9 : 3.4; c.fillRect((e.rx / T) * s - b / 2, (e.ry / T) * s - b / 2, b, b); }
+    for (const p of this.pings.values()) if (p.l === L) { const r = 4 + 5 * (((performance.now() - p.born) / 900) % 1); c.strokeStyle = p.color; c.lineWidth = 2; c.beginPath(); c.arc((p.x / T) * s, (p.y / T) * s, r, 0, TAU); c.stroke(); c.fillStyle = p.color; c.beginPath(); c.arc((p.x / T) * s, (p.y / T) * s, 2.5, 0, TAU); c.fill(); }
     for (const p of v.players.values()) if (p.l === L) { c.fillStyle = ROLES[p.role].color; c.beginPath(); c.arc((p.rx / T) * s, (p.ry / T) * s, p === me ? 4 : 2.8, 0, TAU); c.fill(); if (p === me) { c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke(); } }
   }
 }

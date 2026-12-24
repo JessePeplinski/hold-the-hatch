@@ -1,13 +1,13 @@
 // The bottom of the screen, playing and building, on desktop and phones: npm run build, then node test/hud.mjs [name] [folder to serve]
 // Given a folder it only takes pictures, to compare another build. Screenshots go in shots/hud-<name>-*.png.
 // The real room code runs in here behind a stand-in connection, so no server is needed.
-import { chromium } from "playwright";
+import { launch } from "./chrome.mjs";
 import { mkdir, readFile } from "node:fs/promises";
 import { Room } from "../src/room.js";
 import { MID, T, W } from "../src/defs.js";
 const label = process.argv[2] || "now", dist = process.argv[3] || "dist", only = !!process.argv[3];
 await mkdir("shots", { recursive: true });
-const b = await chromium.launch({ channel: "chrome" }), errors = [], rooms = [], types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", woff2: "font/woff2", mp3: "audio/mpeg", jpg: "image/jpeg" };
+const b = await launch(), errors = [], rooms = [], types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", woff2: "font/woff2", mp3: "audio/mpeg", jpg: "image/jpeg" };
 const check = (ok, what) => { if (only) return; if (!ok) throw new Error(what); console.log("ok", what); };
 async function open(room, o) {
   const p = await (await b.newContext(o)).newPage(); p.setDefaultTimeout(15000);

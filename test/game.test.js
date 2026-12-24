@@ -465,6 +465,33 @@ test("typed chat reaches everyone, cleaned up and rate limited", () => {
   assert.equal([...cleanChat("\u{1F600}".repeat(500))].length, 120);
 });
 
+test("pings reach the whole crew on the sender's level, and only sane ones get through", () => {
+  let now = 0; const r = new Room("TEST", 1, () => now), a = join(r, 1), b = join(r, 2);
+  const ping = (...m) => r.message(a, JSON.stringify(["ping", ...m]));
+  ping("look", 10, 10); assert.ok(!b.last("ping"), "nothing before the game starts");
+  r.message(a, '["start"]'); const p = r.world.players.get(a.last("room").you); p.l = 1;
+  let heard = 0; const send = b.send; b.send = (s) => { if (JSON.parse(s).k === "ping") heard++; send.call(b, s); };
+  for (const bad of [["nope", 1, 1], ["constructor", 1, 1], [null, 1, 1], [["look"], 1, 1], ["look", -1, 1], ["look", 1, 1e9], ["look", "1", 1], ["look", null, 1], ["look"]]) ping(...bad);
+  assert.equal(heard, 0);
+  ping("robots", 100.4, 200.6); const m = b.last("ping"); assert.deepEqual([m.kind, m.l, m.x, m.y, m.id], ["robots", 1, 100, 201, p.id]);
+  for (let n = 0; n < 20; n++) ping("look", 5, 5); assert.equal(heard, 3, "three quick ones");
+  now += 1000; ping("look", 5, 5); assert.equal(heard, 4);
+});
+
+test("the lobby shows who is still reading the overview", () => {
+  const r = new Room("TEST", 1), a = join(r, 1), b = join(r, 2), id = b.last("room").you, reading = () => !!a.last("room").crew.find((c) => c.id === id).tour;
+  assert.ok(!reading()); r.message(b, '["tour",1]'); assert.ok(reading()); r.message(b, '["tour",0]'); assert.ok(!reading());
+});
+
+test("first steps cover every job, and always say something", async () => {
+  const { stepsFor, NAMES, help, CARDS } = await import("../src/client/guide.js"), g = new World(4, "field"), me = g.addPlayer("a", "Ann", "builder"); g.begin();
+  for (const role of ROLE_IDS) for (const touch of [false, true]) {
+    assert.deepEqual([...stepsFor(role)].sort(), Object.keys(NAMES).sort());
+    for (const c of CARDS) assert.ok(c.text(touch, role).length > 40 && !/undefined|NaN/.test(c.text(touch, role)), c.title);
+    for (const l of [0, 1]) for (const k of stepsFor(role)) { const V = { main: g.main, strays: g.strays || [], structs: g.structs, terr: g.terr, rackUp: () => null }, h = help(k, V, { x: me.x, y: me.y, l, role }, touch, () => true); assert.ok(h.text && !/undefined|NaN/.test(h.text), `${role} ${k}`); if (h.at) assert.ok(Number.isFinite(h.at.x + h.at.y)); if (touch) assert.ok(!/Press|WASD/.test(h.text), h.text); }
+  }
+});
+
 test("guns reload from the shared pool, the pistol is free, and an empty gun is a club", async () => {
   const { WEAPONS: G, AMMO } = await import("../src/defs.js");
   const [g, p] = solo(); g.begin();
