@@ -9,6 +9,8 @@ import { CARDS, CARD_TIME, NAMES, stepsFor, help } from "./guide.js";
 import * as records from "./records.js";
 import { drawCard, headline } from "./card.js";
 import { play, wake, setMuted, isMuted } from "./audio.js";
+import { expect } from "./reload.js";
+import { sight, leash, SLOW } from "./sight.js";
 
 // Where the game is served from: "/" on its own domain, "/hold-the-hatch/" on games.peptech.dev.
 const BASE = new URL("./", import.meta.url).pathname;
@@ -522,8 +524,10 @@ $("craftBtn").querySelector("canvas").getContext("2d").drawImage(R.pics.shop, 0,
   const c = $("buildBtn").querySelector("canvas").getContext("2d");
   c.translate(36, 36); c.rotate(0.7); c.fillStyle = "#c98a4b"; c.fillRect(-5, -12, 10, 42); c.fillStyle = "#a3b3bd"; c.fillRect(-21, -27, 42, 17); c.fillStyle = "#d5dee3"; c.fillRect(-21, -27, 42, 5);
 }
-let gunSeen = "", craftSig = "", loading = "";
-const reload = () => send("l");
+let gunSeen = "", craftSig = "";
+const reload = () => { const m = me(); if (m && !m.down) expect(m, V.ammo); send("l"); };
+// Reload sounds come from the animation, so each one lands with the hand that makes it.
+R.onBeat = (p, sound) => { if (!demo) play(sound, p === me() ? 1 : 0.45 * Math.max(0, 1 - Math.hypot(p.rx - R.cam.x, p.ry - R.cam.y) / 480)); };
 // Empty, with nothing in the pool to load: it is only good for hitting things with.
 const dry = (m) => { const w = WEAPONS[m.gun]; return !!w.mag && m.mag < 1 && V.ammo < w.use; };
 const atRack = (m) => !m.down && World.prototype.nearRack.call(V, { x: body.x, y: body.y, l: m.l });
@@ -572,8 +576,6 @@ function gear(m) {
   const left = $("guns").querySelector("b");
   if (left) { setText(left, m.load ? "..." : String(m.mag)); left.classList.toggle("low", m.mag <= max * 0.25); }
   if (isTouch) show("tLoad", !!max && m.mag < max && !m.load && !m.down && !building && (V.ammo >= WEAPONS[m.gun].use));
-  if (m.load && !loading) play("reload"); else if (!m.load && loading === m.gun && m.mag) play("loaded");
-  loading = m.load ? m.gun : "";
   if ($("craft").hidden) return;
   const ok = canCraft(m), close = atRack(m), up = V.rackUp();
   if (craftAt === "rack" && !close) return show("craft", false); // you walked away from it
@@ -962,7 +964,7 @@ addEventListener("keyup", (e) => { keys.delete(e.code); if (e.code === "KeyV") p
 addEventListener("blur", () => { dropPing(); keys.clear(); mouse.left = mouse.right = false; });
 canvasEl.addEventListener("contextmenu", (e) => e.preventDefault());
 $("build").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!isTouch) { toggleBuild(false); play("ui"); } });
-canvasEl.addEventListener("pointerdown", (e) => {
+const press = (e) => {
   wake();
   if (!playing()) return;
   document.activeElement?.blur?.();
@@ -972,9 +974,16 @@ canvasEl.addEventListener("pointerdown", (e) => {
   if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (V.rackUp() && Math.hypot(x - V.rackUp().x, y - V.rackUp().y) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
   if (e.button === 0) { mouse.left = true; painted = ""; if (building) placeAt(e.clientX, e.clientY); } else if (e.button === 2) { if (buildOpen) { toggleBuild(false); play("ui"); } else mouse.right = true; } // the click that puts the build menu away does nothing else
+};
+const release = (e) => { if (e.pointerType === "touch") return; if (e.button === 0) mouse.left = false; else if (e.button === 2) mouse.right = false; };
+canvasEl.addEventListener("pointerdown", press);
+addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch") return;
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  // With one button already down, a browser reports the others as moves. Without this you couldn't shoot while looking ahead.
+  if (e.button >= 0) { if (!(e.buttons & [1, 4, 2][e.button])) release(e); else if (e.target === canvasEl) press(e); }
 });
-addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { mouse.x = e.clientX; mouse.y = e.clientY; } });
-addEventListener("pointerup", (e) => { if (e.pointerType === "touch") return; if (e.button === 0) mouse.left = false; else if (e.button === 2) mouse.right = false; });
+addEventListener("pointerup", release);
 addEventListener("pointercancel", () => (mouse.left = mouse.right = false));
 // Browsers keep a page silent until it is used, so the music starts at the first click or key anywhere.
 for (const type of ["click", "keydown"]) addEventListener(type, wake, true);
@@ -1030,6 +1039,31 @@ function placeAt(sx, sy) {
 // ---------- own movement: predicted here, checked by the server ----------
 let dryAt = -9999, warp = -1, sentAt = 0, shotAt = 0, hammerAt = 0;
 const body = { x: 0, y: 0, l: 0, air: 0, next: 0 };
+// Right click works on what you point at, or else looks ahead. It is settled when you press and stays that way until you let go.
+let rightJob = "";
+const inHand = (m) => WEAPONS[dry(m) ? "fists" : m.gun];
+const looking = (m) => rightJob === "look" && !building && !m.down && !!inHand(m).look && V.phase !== "over" && V.phase !== "won";
+function rightFor(m, job) {
+  if (building || m.down || !inHand(m).look) return "work";
+  if (!job || R.target(V, m.l, mouse.x, mouse.y) || (job.up && V.phase === "wave")) return "look"; // a click over your own wall mid-fight shouldn't spend scrap
+  for (const h of [0, 20]) { // its foot, or the top of it
+    const [x, y] = R.toWorld(mouse.x, mouse.y, h), i = Math.floor(y / T) * W + Math.floor(x / T), o = job.g || job.q || job.a;
+    if (o ? Math.hypot(x - (o.rx ?? o.x), y - (o.ry ?? o.y)) < T : job.s ? V.grid[m.l][i] === job.s.id || V.over[m.l][i] === job.s.id : i === job.i) return "work";
+  }
+  return "look";
+}
+// The view's slide off its usual spot: where it is heading, and how much of it the last frame really used.
+const slid = { x: 0, y: 0, usedX: 0, usedY: 0 };
+function lookAhead(m, dt) {
+  const gun = inHand(m), on = looking(m), tower = World.prototype.towerOf.call(V, { x: body.x, y: body.y, l: m.l });
+  const { slide, zoom } = on ? sight(gun, tower ? BUILD[tower.k].post.reach : 1, innerHeight, R.near / R.back) : { slide: 0, zoom: 1 };
+  const px = mouse.x - innerWidth / 2, py = mouse.y - innerHeight / 2, far = Math.hypot(px, py) || 1, pull = (slide * Math.min(1, far / (Math.min(innerWidth, innerHeight) * 0.42))) / far;
+  const k = 1 - Math.exp(-dt * (on && gun.look[0] > 6 ? 13 : 20));
+  slid.x += (px * pull - slid.x) * k; slid.y += (py * pull - slid.y) * k;
+  const want = calm ? Math.min(1, zoom) : zoom; // reduced motion never zooms in, only out when the range needs it
+  let z = R.scope + (want - R.scope) * k; if (Math.abs(z - want) < 0.002) z = want;
+  if (z !== R.scope) { R.scope = z; R.lens(); }
+}
 function control(dt, now) {
   const m = me();
   if (!m) return;
@@ -1043,11 +1077,11 @@ function control(dt, now) {
   if (isTouch) [dx, dy] = sticks.move;
   const d = Math.hypot(dx, dy);
   if (d > 0.12 && V.phase !== "over" && V.phase !== "won") {
-    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : 1) * dt * Math.min(1, d);
+    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
     slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R, false, !m.down && (body.air > 0 || onTop(V, body)));
   }
   m.rx = body.x; m.ry = body.y; m.walk += (d > 0.12 ? 1 : 0) * dt * 14; m.moving = d > 0.12 ? 150 : 0;
-  let ax, ay, fire = false, work = keys.has("KeyE") || (now < tapped && !typing()) || mouse.right || workHeld;
+  let ax, ay, fire = false, work = keys.has("KeyE") || (now < tapped && !typing()) || workHeld;
   if (isTouch) {
     const [px, py] = sticks.aim, pull = Math.hypot(px, py);
     let a = pull > 0.2 ? Math.atan2(py, px) : d > 0.12 ? Math.atan2(dy, dx) : m.aim;
@@ -1066,7 +1100,9 @@ function control(dt, now) {
   m.inp = { ax, ay };
   // Left click also works on whatever you point at, as long as no robot is close.
   const job = World.prototype.findWork.call(V, doing(m));
-  if (fire && !work && job && !job.up && !job.swap) {
+  if (!mouse.right) rightJob = ""; else if (!rightJob) rightJob = rightFor(m, job);
+  if (rightJob === "work") work = true;
+  if (fire && !work && rightJob !== "look" && job && !job.up && !job.swap) {
     let close = false;
     for (const e of V.robots.values()) if (e.l === m.l && Math.hypot(e.rx - body.x, e.ry - body.y) < T * 9) { close = true; break; }
     const o = job.g || job.q || job.a || job.s || { x: ((job.i % W) + 0.5) * T, y: (Math.floor(job.i / W) + 0.5) * T };
@@ -1076,7 +1112,7 @@ function control(dt, now) {
   if (building === "x" && mouse.left && job?.i !== undefined && job.i === Math.floor(ay / T) * W + Math.floor(ax / T)) work = true;
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
   const club = dry(m), gun = club ? "fists" : m.gun, w = WEAPONS[gun];
-  if (fire && !work && !m.down && !m.load && (!w.mag || m.mag > 0) && now - shotAt > w.cd * (m.buff.rapid ? SKILL.rapid.cd : 1) * 1000 && V.phase !== "over" && V.phase !== "won") {
+  if (fire && !work && !m.down && !m.load && !(m.asked && m.rl) && (!w.mag || m.mag > 0) && now - shotAt > w.cd * (m.buff.rapid ? SKILL.rapid.cd : 1) * 1000 && V.phase !== "over" && V.phase !== "won") {
     shotAt = now; if (gun !== "rocket") play(GUNSHOT[GUNS.indexOf(gun)], 0.8); shoot(m, ax, ay, gun);
     if (w.mag && !m.buff.rapid) m.mag--; // the server's count replaces this in a moment
     if (club && now - dryAt > 5000) { dryAt = now; play("empty"); flashTip("Out of ammo! Speed up the ammo press underground"); }
@@ -1092,14 +1128,13 @@ function shoot(m, ax, ay, gun) {
   if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6, 1.4, 1.4][kind]);
   if (w.blast) return;
   if (w.melee) { m.swungAt = performance.now(); return R.swing(m.l, body.x, body.y, 16 + (m.lift || 0), a); }
-  if (w.cone) return R.spew(m.l, body.x, body.y, 14 + (m.lift || 0), a);
-  if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? BUILD[s.k].post.reach : 1) * (0.8 + Math.random() * 0.2); R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, kind); } R.muzzle(m.l, body.x + ux * 22, body.y + uy * 22, 15 + (m.lift || 0), a, kind); return; }
+  if (w.cone) return void R.gunfire(m, gun, a, body.x, body.y);
+  if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? BUILD[s.k].post.reach : 1) * (0.8 + Math.random() * 0.2); R.shot(m, gun, a, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, body.x, body.y); } return; }
   let reach = w.range * T * (up ? BUILD[s.k].post.reach : 1);
   if (m.l) for (let d = 12; d < reach; d += 12) if (V.terr[1][Math.floor((body.y + uy * d) / T) * W + Math.floor((body.x + ux * d) / T)]) { reach = d; break; }
   if (!w.pierce) for (const e of V.robots.values()) if (e.l === m.l) { const rx = e.rx - body.x, ry = e.ry - body.y, t = rx * ux + ry * uy; if (t > 0 && t < reach && Math.abs(rx * uy - ry * ux) < e.r + 7) reach = t; }
   const b = w.spread ? a + (Math.random() - 0.5) * w.spread : a;
-  const s0 = R.shot(V, m.l, body.x, body.y, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, kind);
-  R.muzzle(m.l, ...s0, kind);
+  R.shot(m, gun, a, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, body.x, body.y);
 }
 const ui = { calm, hint: null, ghost: null };
 function hint(m, job, work) {
@@ -1134,16 +1169,21 @@ function loop(now) {
   if (m) {
     control(dt, now);
     const lead = isTouch ? [0, 0] : [(mouse.x - innerWidth / 2) * 0.13, (mouse.y - innerHeight / 2) * 0.13], k = R.cam.l !== m.l ? 1 : Math.min(1, dt * 9);
-    R.cam.l = m.l;
+    R.cam.l = m.l; R.cam.x -= slid.usedX; R.cam.y -= slid.usedY;
     R.cam.x += (body.x + lead[0] - R.cam.x) * k; R.cam.y += (body.y + lead[1] - R.cam.y) * k;
+    lookAhead(m, dt);
+    const eye = [R.cam.x, R.cam.y];
+    if (Math.hypot(slid.x, slid.y) > 0.05) { const [ox, oy] = leash(eye[0] + slid.x - body.x, eye[1] + slid.y - body.y, innerWidth, innerHeight, R.zoom); R.cam.x = body.x + ox; R.cam.y = body.y + oy; }
     const PAST = 280; // how far past the map the view may go, so you are never stuck behind the panels out there
     const edge = (v, half) => (SIZE + PAST * 2 < half * 2 ? SIZE / 2 : Math.max(half - PAST, Math.min(SIZE + PAST - half, v)));
     R.cam.x = edge(R.cam.x, R.w / R.zoom / 2); R.cam.y = edge(R.cam.y, R.h / R.zoom / 2);
+    const [sx, sy] = R.screen(body.x, body.y); $("clock").classList.toggle("veil", looking(m) && sy < 190 && Math.abs(sx - innerWidth / 2) < 200);
+    slid.usedX = R.cam.x - edge(eye[0], R.w / R.zoom / 2); slid.usedY = R.cam.y - edge(eye[1], R.h / R.zoom / 2);
     ui.ghost = null;
     if (!building) toolTip = null;
     if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (NEXT[building] && k !== toolTip) itemTip(k); toolTip = k; }
   } else {
-    ui.ghost = ui.hint = null;
+    ui.ghost = ui.hint = null; slid.x = slid.y = slid.usedX = slid.usedY = 0; if (R.scope !== 1) { R.scope = 1; R.lens(); }
     const c = (MID + 0.5) * T, a = now / 9000;
     if (tour) runTour(dt);
     else { R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > innerHeight ? (R.w / R.zoom) * 0.17 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60; }

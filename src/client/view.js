@@ -1,6 +1,7 @@
 // The browser's copy of the world, rebuilt from server messages.
 import { W, T, KINDS, BOT_KINDS, TITAN, BOTS, ANIMAL_KINDS, GUNS, SLOTS, ZONES, BUFFS, lookFor } from "../defs.js";
 import { World } from "../sim.js";
+import { follow } from "./reload.js";
 
 export class View {
   constructor() { this.reset(); }
@@ -112,7 +113,7 @@ export class View {
       o.moving = v / Math.max(0.001, dt);
       o.walk += v * 0.09;
     };
-    for (const p of this.players.values()) go(p);
+    for (const p of this.players.values()) { go(p); follow(p, now, dt, p.load > 0 && this.quick(p), this.ammo); }
     for (const e of [...this.robots.values(), ...this.animals.values()]) {
       go(e);
       if (e.want !== undefined) { let d = e.want - e.dir; d = Math.atan2(Math.sin(d), Math.cos(d)); e.dir += d * Math.min(1, dt * 9); }

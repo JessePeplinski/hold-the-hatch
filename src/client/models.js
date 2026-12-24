@@ -45,6 +45,12 @@ const patch = (r, wide, from, to, c) => fin(new THREE.SphereGeometry(r, 16, 7, P
 const steel = "#8d9da7", dark = "#3a444c", black = "#22272c", wood = "#b07a45", wood2 = "#7b5330", yellow = "#f2b91f", cream = "#efe6cf", red = "#e5483a", copper = "#d0823f";
 const stripes = (w, y, z, d, h) => Array.from({ length: Math.round(w / 6) }, (_, k) => box(5.8, h, d, -w / 2 + 3 + k * 6, y, z, k % 2 ? "#2a2722" : yellow));
 
+// A gun put together from its body and the pieces that come off it: [piece, along, up].
+function whole(body, ...pieces) {
+  const out = MODELS[body]();
+  for (const [name, x, y] of pieces) for (const [k, list] of Object.entries(MODELS[name]())) (out[k] ||= []).push(...list.map((g) => g.translate(x, y, 0)));
+  return out;
+}
 export const MODELS = {
   // ---------- buildings ----------
   wall: () => ({ m: [box(31.5, 19, 31.5, 0, 9.5, 0, wood2), ...[-12, -4, 4, 12].map((x, k) => box(7.3, 4, 32, x, 20.5 + (k % 2) * 0.8, 0, k % 2 ? "#a56f3c" : "#bd8650")), ...pm.map((s) => box(32.4, 3.5, 2.5, 0, 13, s * 15.6, "#8d6038")), ...pm.map((s) => box(2.5, 3.5, 32.4, s * 15.6, 6, 0, "#8d6038"))], s: four.map(([a, b]) => ball(1.5, a * 12, 23, b * 12, "#cfd6da")) }),
@@ -150,13 +156,33 @@ export const MODELS = {
   // An arm reaches from the shoulder to a wrist 9.6 along. The hand is a closed glove around whatever runs along x through its middle.
   arm: () => ({ m: [box(9.5, 4, 4, 4, 0, 0, "#ffffff")] }),
   hand: () => ({ m: [box(4.8, 4.8, 4.8, 0, 0, 0, "#59412f"), ...[-1.65, -0.55, 0.55, 1.65].map((x) => box(0.95, 4, 5.3, x, -0.1, 0, "#6d5139")), box(3.4, 1.3, 2, 0.6, 2.5, 0, "#6d5139")] }),
-  rifle: () => ({ s: [box(16, 2.6, 2.4, 9, 0, 0, dark), cyl(0.9, 0.9, 9, 20, 0.4, 0, black, 7, 0, 0, H)], m: [box(8, 3.4, 2.4, -1, -0.8, 0, wood), box(2.4, 5, 2.2, 2.4, -2.8, 0, wood, 0, 0, -0.25)] }),
-  shotgun: () => ({ s: [...pm.map((z) => cyl(1.35, 1.35, 17, 13, 0.6, z * 1.4, "#4b555c", 8, 0, 0, H))], m: [box(8, 3.8, 3, 0, -0.8, 0, "#93542b"), box(2.4, 5, 2.2, 3.4, -2.8, 0, "#93542b", 0, 0, -0.25), box(6, 3, 4, 12, -1.6, 0, "#93542b")] }),
-  smg: () => ({ s: [box(13, 4, 3.4, 7, 0, 0, "#54616a"), cyl(1.1, 1.1, 6, 16, 0.4, 0, black, 7, 0, 0, H), cyl(3.8, 3.8, 2.6, 8, -3.4, 0, "#c79a34", 12, H), box(2.4, 5, 2.2, 1.8, -2.8, 0, black, 0, 0, -0.25)] }),
-  sniper: () => ({ s: [box(15, 2.6, 2.4, 8, 0, 0, "#4e5b45"), cyl(0.9, 1.1, 19, 24, 0.4, 0, black, 7, 0, 0, H), cyl(1.6, 1.6, 8, 8, 3.2, 0, black, 9, 0, 0, H), box(3, 2.6, 2.6, 33, 0.4, 0, dark)], m: [box(9, 3.6, 2.4, -2, -0.8, 0, "#66734f"), box(2.4, 5, 2.2, 2.2, -2.8, 0, "#66734f", 0, 0, -0.25)], g: [ball(1.1, 12.3, 3.2, 0, "#7fd4ff")] }),
-  flamer: () => ({ s: [cyl(2.2, 2.2, 13, 8, 0, 0, "#c14a2f", 10, 0, 0, H), cyl(1.4, 2.6, 6, 17, 0, 0, dark, 10, 0, 0, H), cyl(3, 3, 9, 3, -4, 0, "#d9a53a", 10, 0, 0, H), box(5, 2.4, 2.4, 0, 0, 0, dark), box(2.4, 5, 2.2, -1.8, -2.8, 0, black, 0, 0, -0.25)], g: [ball(1.3, 20.5, 0, 0, "#ffa23a")] }),
-  rocket: () => ({ s: [cyl(3.4, 3.4, 26, 6, 2.4, 0, "#5e7350", 12, 0, 0, H), cyl(4.6, 3.4, 4, -8, 2.4, 0, dark, 12, 0, 0, H), cyl(3.8, 3.8, 2, 19, 2.4, 0, yellow, 12, 0, 0, H), box(2.6, 5, 2.4, 5, -2, 0, black)] }),
-  pistol: () => ({ s: [box(11, 3, 2.6, 7, 0.6, 0, "#5b6870"), cyl(0.8, 0.8, 3, 13.5, 0.8, 0, black, 7, 0, 0, H)], m: [box(3, 6, 2.4, 2.4, -2.8, 0, wood, 0, 0, -0.2)] }),
+  // Each gun comes in the pieces a reload moves (see reload.js). The whole gun is its body with those pieces in place.
+  riflebody: () => ({ s: [box(16, 2.6, 2.4, 9, 0, 0, dark), cyl(0.9, 0.9, 9, 20, 0.4, 0, black, 7, 0, 0, H)], m: [box(8, 3.4, 2.4, -1, -0.8, 0, wood), box(2.4, 5, 2.2, 2.4, -2.8, 0, wood, 0, 0, -0.25)] }),
+  riflemag: () => ({ s: [box(3, 6, 2, 0, -0.6, 0, "#8d9da7", 0, 0, 0.15), box(3.4, 1.2, 2.4, 0.4, -3.6, 0, yellow)] }),
+  riflebolt: () => ({ s: [box(2.6, 1, 1.4, 0, 0, 0, "#69757d"), box(1.2, 1.2, 3, 0, 0, -1.6, "#7f8b93")] }),
+  rifle: () => whole("riflebody", ["riflemag", 6, -3.4], ["riflebolt", 4.5, 1.5]),
+  shotgunbody: () => ({ s: [...pm.map((z) => cyl(1.35, 1.35, 17, 13, 0.6, z * 1.4, "#4b555c", 8, 0, 0, H))], m: [box(8, 3.8, 3, 0, -0.8, 0, "#93542b"), box(2.4, 5, 2.2, 3.4, -2.8, 0, "#93542b", 0, 0, -0.25)] }),
+  shotgunpump: () => ({ m: [box(6, 3, 4, 0, 0, 0, "#93542b")] }),
+  cartridge: () => ({ m: [cyl(1.8, 1.8, 4.6, 1.1, 0, 0, red, 9, 0, 0, H)], s: [cyl(2, 2, 2, -2, 0, 0, yellow, 9, 0, 0, H)] }),
+  shotgun: () => whole("shotgunbody", ["shotgunpump", 12, -1.6]),
+  smgbody: () => ({ s: [box(13, 4, 3.4, 7, 0, 0, "#54616a"), cyl(1.1, 1.1, 6, 16, 0.4, 0, black, 7, 0, 0, H), box(2.4, 5, 2.2, 1.8, -2.8, 0, black, 0, 0, -0.25), box(2.2, 4.4, 2.2, 12.2, -3.6, 0, black)] }),
+  smgmag: () => ({ s: [cyl(3.8, 3.8, 2.6, 0, 0, 0, "#c79a34", 12, H), cyl(1.4, 1.4, 3, 0, 0, 0, dark, 8, H)] }),
+  smg: () => whole("smgbody", ["smgmag", 6.5, -3.4], ["riflebolt", 5, 2]),
+  sniperbody: () => ({ s: [ball(1.1, 12.3, 3.2, 0, "#5d7a86"), box(15, 2.6, 2.4, 8, 0, 0, "#4e5b45"), cyl(0.9, 1.1, 19, 24, 0.4, 0, black, 7, 0, 0, H), cyl(1.6, 1.6, 8, 8, 3.2, 0, black, 9, 0, 0, H), box(3, 2.6, 2.6, 33, 0.4, 0, dark)], m: [box(9, 3.6, 2.4, -2, -0.8, 0, "#66734f"), box(2.4, 5, 2.2, 2.2, -2.8, 0, "#66734f", 0, 0, -0.25)] }),
+  sniperbolt: () => ({ s: [cyl(0.8, 0.8, 5, 0, 0, 0, "#69757d", 8, 0, 0, H), box(0.9, 0.9, 2.6, 0, 0, 1.6, "#69757d"), ball(1.1, 0, 0, 3, "#7f8b93")] }),
+  rounds: () => ({ s: [-2, 0, 2].map((x) => cyl(0.2, 0.8, 5.4, x, -1.4, 0, "#e0a63c", 8)) }),
+  clip: () => ({ s: [box(6, 1.3, 2, 0, 1.2, 0, steel)] }),
+  sniper: () => whole("sniperbody", ["sniperbolt", 1.5, 1.6]),
+  flamerbody: () => ({ s: [cyl(2.2, 2.2, 13, 8, 0, 0, "#c14a2f", 10, 0, 0, H), cyl(1.4, 2.6, 6, 17, 0, 0, dark, 10, 0, 0, H), box(5, 2.4, 2.4, 0, 0, 0, dark), box(2.4, 5, 2.2, -1.8, -2.8, 0, black, 0, 0, -0.25), box(2.2, 4, 2.2, 11.5, -3.4, 0, black)], g: [ball(1.3, 20.5, 0, 0, "#ffa23a")] }),
+  flamermag: () => ({ s: [cyl(3, 3, 9, 0, 0, 0, "#d9a53a", 10, 0, 0, H), cyl(1.2, 1.2, 2, 5.2, 0, 0, dark, 8, 0, 0, H), box(1.6, 1.2, 3, -3, 3, 0, red)] }),
+  flamer: () => whole("flamerbody", ["flamermag", 3, -4]),
+  rocketbody: () => ({ s: [cyl(3.4, 3.4, 26, 6, 2.4, 0, "#5e7350", 12, 0, 0, H), cyl(4.6, 3.4, 4, -8, 2.4, 0, dark, 12, 0, 0, H), cyl(3.8, 3.8, 2, 19, 2.4, 0, yellow, 12, 0, 0, H), box(2.6, 5, 2.4, 5, -2, 0, black)] }),
+  rocketmag: () => ({ s: [cyl(2.4, 2.4, 11, -5, 0, 0, "#cfd6da", 10, 0, 0, H), fin(new THREE.ConeGeometry(2.9, 5.5, 10), 3, 0, 0, red, 0, 0, -H)] }),
+  rocket: () => whole("rocketbody", ["rocketmag", 20, 2.4]),
+  pistolbody: () => ({ s: [box(9, 1.2, 2.2, 6.4, -0.7, 0, dark)], m: [box(3, 6, 2.4, 2.4, -2.8, 0, wood, 0, 0, -0.2)] }),
+  pistolmag: () => ({ s: [box(2, 5.6, 1.7, 0, 0, 0, "#8d9da7", 0, 0, -0.2), box(3.2, 1.2, 2.5, -0.6, -3.2, 0, yellow, 0, 0, -0.2)] }),
+  pistolslide: () => ({ s: [box(11, 3, 2.6, 0, 0, 0, "#5b6870"), cyl(0.8, 0.8, 3, 6.5, 0.2, 0, black, 7, 0, 0, H)] }),
+  pistol: () => whole("pistolbody", ["pistolmag", 2.2, -3.2], ["pistolslide", 7, 0.6]),
   // Only drawn as an icon. In the world your own two arms do the punching.
   fists: () => ({ m: [box(9, 5.4, 5.4, 1, 0, 0, "#c98a4b"), box(7, 7, 7, 9, 0, 0, "#e8b88a"), ...[-2.4, 0, 2.4].map((y) => box(2.4, 2, 6.6, 12.6, y, 0, "#f2c89d")), box(5, 2.4, 2.4, 9.4, 1.4, 4, "#f2c89d")] }),
   // Unturned, its guns face south, toward the camera.

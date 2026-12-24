@@ -111,6 +111,7 @@ select { font: 700 17px/1.1 "Barlow Semi Condensed", system-ui, sans-serif; colo
 #jobs li { background: var(--panel); border-radius: 6px; padding: 6px 10px; font-weight: 700; font-size: 15px; line-height: 1.2; }
 #jobs li.hot { background: #7c231b; }
 #clock { left: 50%; top: 12px; transform: translateX(-50%); width: min(330px, 40vw); text-align: center; background: var(--panel); border-radius: 10px; padding: 8px 14px 10px; display: grid; gap: 6px; justify-items: stretch; }
+#clock { transition: opacity 0.15s; } #clock.veil { opacity: 0.18; } /* looking ahead can put you behind it */
 #clock .row { display: flex; justify-content: space-between; align-items: baseline; }
 #phase { font: 400 22px/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); }
 #time { font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }

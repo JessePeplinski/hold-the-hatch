@@ -241,16 +241,17 @@ export const bossName = (k, titan) => (titan ? BOTS[k].name.replace("The ", "Tit
 // start: per person when the game begins. scrap buys make rounds, in auto seconds alone or time seconds with a hand.
 // Alone it stops at idle rounds a person and never takes the last floor scrap. A person can fill it to cap each.
 export const AMMO = { start: 25, scrap: 4, make: 30, auto: 8, time: 2, idle: 50, floor: 40, cap: 100, late: 25 };
+// look: how many tiles right click slides the view, and how much it zooms in.
 // mag: shots before a reload. use: pool ammo each shot costs (pistols are free). load: seconds to reload.
 export const WEAPONS = {
-  rifle: { name: "Rifle", cost: 30, dmg: 16, cd: 0.22, mag: 24, use: 1, load: 1.5, range: 9, tip: "Reliable at any range." },
-  shotgun: { name: "Shotgun", cost: 35, dmg: 11, cd: 0.75, mag: 6, use: 2, load: 1.8, range: 5.5, pellets: 7, spread: 0.4, tip: "Brutal up close." },
-  smg: { name: "Buzzgun", cost: 50, dmg: 9.5, cd: 0.1, mag: 40, use: 1, load: 1.7, range: 7.5, spread: 0.12, tip: "Sprays fast. Good for crowds." },
-  sniper: { name: "Long rifle", cost: 75, dmg: 92, cd: 1, mag: 5, use: 3, load: 2.2, range: 15, pierce: 4, tip: "Punches through a line of robots." },
-  flamer: { name: "Flamethrower", cost: 120, dmg: 7, cd: 0.1, mag: 60, use: 1, load: 2.4, range: 4.2, cone: 0.38, tip: "Burns everything in front of you." },
-  rocket: { name: "Rocket tube", cost: 180, dmg: 120, cd: 1.6, mag: 1, use: 10, load: 2, range: 11, blast: 64, tip: "Slow, loud, solves problems." },
+  rifle: { name: "Rifle", cost: 30, dmg: 16, cd: 0.22, mag: 24, use: 1, load: 1.5, range: 9, look: [4, 1.15], tip: "Reliable at any range." },
+  shotgun: { name: "Shotgun", cost: 35, dmg: 11, cd: 0.75, mag: 6, use: 2, load: 1.8, range: 5.5, look: [1, 1.1], pellets: 7, spread: 0.4, tip: "Brutal up close." },
+  smg: { name: "Buzzgun", cost: 50, dmg: 9.5, cd: 0.1, mag: 40, use: 1, load: 1.7, range: 7.5, look: [2.5, 1.1], spread: 0.12, tip: "Sprays fast. Good for crowds." },
+  sniper: { name: "Long rifle", cost: 75, dmg: 92, cd: 1, mag: 5, use: 3, load: 2.2, range: 15, look: [9, 1.25], pierce: 4, tip: "Punches through a line of robots." },
+  flamer: { name: "Flamethrower", cost: 120, dmg: 7, cd: 0.1, mag: 60, use: 1, load: 2.4, range: 4.2, look: [1, 1.1], cone: 0.38, tip: "Burns everything in front of you." },
+  rocket: { name: "Rocket tube", cost: 180, dmg: 120, cd: 1.6, mag: 1, use: 10, load: 2, range: 11, look: [5, 1], blast: 64, tip: "Slow, loud, solves problems." },
   // No cost means it can't be crafted. Everyone starts with bare fists, until they find their first gun.
-  pistol: { name: "Pistol", dmg: 13, cd: 0.32, mag: 12, use: 0, load: 1.1, range: 7.5, tip: "Better than your fists. There's one for everybody." },
+  pistol: { name: "Pistol", dmg: 13, cd: 0.32, mag: 12, use: 0, load: 1.1, range: 7.5, look: [2.5, 1.1], tip: "Better than your fists. There's one for everybody." },
   fists: { name: "Fists", dmg: 9, cd: 0.4, range: 1.5, cone: 0.8, melee: true, tip: "All you have until you find a gun." },
 };
 export const GUNS = Object.keys(WEAPONS);

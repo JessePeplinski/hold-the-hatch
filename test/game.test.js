@@ -903,3 +903,59 @@ test("each tower tier shoots further, hits harder and covers you better, and kee
   const [g, p, s] = stand("tower"), gun = g.addStruct("turret", 0, MID, MID - 6, true, null, 0, true); g.phase = "build"; g.timer = 99; g.scrap = 500;
   g.command(p, ["b", "tower2", MID, MID - 6]); assert.ok(s.up && g.towerOf(p) === s, "still a post while it goes up"); g.command(p, ["i", p.x, p.y, s.x, s.y, 2]); run(g, 6); assert.equal(s.k, "tower2"); assert.equal(g.structs.get(g.over[0][(MID - 6) * W + MID]), gun); assert.ok(g.towerOf(p));
 });
+
+test("every gun has its own reload, with no jumps, and ends as it began", async () => {
+  const { WEAPONS: G } = await import("../src/defs.js"), { drill } = await import("../src/client/reload.js"), { MODELS } = await import("../src/client/models.js");
+  for (const [k, w] of Object.entries(G)) if (w.mag) for (const n of new Set([1, w.mag])) {
+    const d = drill(k, n), where = ([a, b, m]) => (a[0] === b[0] ? a[1].map((v, i) => v + (b[1][i] - v) * m) : null); let was;
+    assert.ok(d.beats.length >= 2 && d.beats.every(([t]) => t > 0 && t < 1), k); assert.ok(MODELS[k + "body"], k);
+    for (let i = 0; i <= 400; i++) {
+      const q = d.at(i / 400), hands = [q.left, q.right].map((h) => h && where(h));
+      assert.ok([...q.gun, q.left[2], ...q.left[0][1], ...q.left[1][1]].every(Number.isFinite), `${k} ${i}`);
+      for (const [name] of q.parts) assert.ok(MODELS[name], name);
+      if (was) { q.gun.forEach((v, j) => assert.ok(Math.abs(v - was.gun[j]) < 0.4, `${k} gun jumps at ${i / 400}`)); hands.forEach((h, s) => { if (h && was.hands[s]) assert.ok(Math.hypot(...h.map((v, j) => v - was.hands[s][j])) < 1.2, `${k} hand jumps at ${i / 400}`); }); }
+      was = { gun: q.gun, hands };
+    }
+    assert.ok(d.at(0).gun.every((v) => !v) && d.at(1).gun.every((v) => Math.abs(v) < 1e-9), `${k} ends level`);
+  }
+  assert.equal(drill("shotgun", 4).beats.filter((b) => b[1] === "shellin").length, 4, "one shell for each one missing");
+});
+
+test("the reload on screen keeps time with the server, for you and for everybody watching", async () => {
+  const { WEAPONS: G, ARMORER } = await import("../src/defs.js"), { follow, expect } = await import("../src/client/reload.js");
+  for (const quick of [false, true]) {
+    const p = { gun: "rifle", mag: 0, load: 0, at: 0 }, rate = (quick ? ARMORER.load : 1) / G.rifle.load; let last = 0, worst = 0;
+    for (let t = 0; t < 1 / rate; t += 1 / 60) { if (t * 1000 - p.at >= 100) { p.at = t * 1000; p.load = Math.max(0.01, Math.round(t * rate * 100) / 100); } follow(p, t * 1000, 1 / 60, quick, 99); if (p.rl) { assert.ok(p.rl.at >= last, "never backwards"); last = p.rl.at; worst = Math.max(worst, Math.abs(last - t * rate)); } }
+    assert.ok(worst < 0.12 && last > 0.9, `${worst} ${last}`); p.load = 0; for (let i = 0; i < 20; i++) follow(p, 2000 + i * 16, 1 / 60, quick, 99); assert.equal(p.rl, null);
+  }
+  // Yours starts at once, and stops again if the server never agrees.
+  const p = { gun: "pistol", mag: 3, load: 0, at: 0 }; expect(p, 0); const t = p.asked; assert.ok(t); follow(p, t + 16, 0.016, false, 0); assert.ok(p.rl); follow(p, t + 600, 0.016, false, 0); assert.equal(p.rl, null);
+  const full = { gun: "rifle", mag: 24, load: 0 }; expect(full, 99); assert.ok(!full.asked); const none = { gun: "rifle", mag: 2, load: 0 }; expect(none, 0); assert.ok(!none.asked);
+  // Changing guns or going down ends it.
+  const c = { gun: "rifle", mag: 0, load: 0.4, at: 0 }; follow(c, 0, 0.016, false, 99); assert.ok(c.rl.at >= 0.4); c.gun = "smg"; c.load = 0; follow(c, 16, 0.016, false, 99); assert.equal(c.rl, null);
+});
+
+test("each gun's muzzle is the open end of its barrel, and every hand is on the gun", async () => {
+  const { GRIP, TIP, POSE, muzzleOf } = await import("../src/client/grips.js"), { model } = await import("../src/client/models.js"), { WEAPONS: G } = await import("../src/defs.js");
+  for (const k of Object.keys(G)) if (G[k].mag) {
+    const pts = Object.values(model(k === "pistol" ? k : k + "body")).flatMap((g) => { const p = g.attributes.position; return Array.from({ length: p.count }, (_, i) => [p.getX(i), p.getY(i), p.getZ(i)]); });
+    const end = Math.max(...pts.map((q) => q[0])), rim = pts.filter((q) => q[0] > end - 0.6).map((q) => q[1]), mid = (Math.max(...rim) + Math.min(...rim)) / 2;
+    assert.ok(Math.abs(end - TIP[k][0]) < 1.5 && Math.abs(mid - TIP[k][1]) < 0.4, `${k}: barrel ends at ${end}, ${mid}`);
+    const all = Object.values(model(k)).flatMap((g) => { g.computeBoundingBox(); return [g.boundingBox]; });
+    for (const h of GRIP[k].slice(1)) assert.ok(all.some((b) => h.every((v, i) => v > b.min.getComponent(i) - 2.4 && v < b.max.getComponent(i) + 2.4)), `${k}: a hand is off the gun`);
+    // Facing along x it is straight ahead and to the right. Turned a quarter, it turns with you. Jumping lifts it.
+    const [x, y, h] = muzzleOf({}, k, 0, 0, 0), t = muzzleOf({ lift: 9 }, k, 0, 0, Math.PI / 2); assert.ok(Math.abs(x - (GRIP[k][0][0] + TIP[k][0]) * POSE.size) < 0.01 && y > 0); assert.ok(Math.abs(t[0] + y) < 0.01 && Math.abs(t[1] - x) < 0.01 && Math.abs(t[2] - h - 9) < 0.01);
+  }
+});
+
+test("looking ahead always shows a gun's whole range and never loses the player", async () => {
+  const { sight, leash } = await import("../src/client/sight.js"), { WEAPONS: G, BUILD: B, T: tile } = await import("../src/defs.js");
+  const posts = [1, ...Object.values(B).filter((b) => b.post).map((b) => b.post.reach)];
+  for (const [w, h] of [[1280, 720], [1920, 1080], [1024, 768], [2560, 1080]]) for (const [k, g] of Object.entries(G)) for (const reach of posts) {
+    const near = Math.max(w / (30 * tile), h / (17.5 * tile)), { slide, zoom } = sight(g, reach, h, near);
+    if (!g.look) { assert.deepEqual([slide, zoom], [0, 1], k); continue; }
+    assert.ok(zoom <= g.look[1] && zoom >= 0.65, `${k} zoom ${zoom}`);
+    const [, up] = leash(0, -slide, w, h, near * zoom), [, down] = leash(0, slide, w, h, near * zoom), H = h / near / zoom / 2;
+    if (zoom > 0.65) assert.ok(-up + H * 1.36 >= g.range * reach * tile * 0.99 && down + H * 1.02 >= g.range * reach * tile * 0.99, `${k} at ${w}x${h} x${reach}: sees ${(-up + H * 1.36) / tile} up, ${(down + H * 1.02) / tile} down of ${g.range * reach}`);
+  }
+});

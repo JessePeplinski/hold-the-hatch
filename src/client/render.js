@@ -10,23 +10,18 @@ import { STREET } from "../town.js";
 import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, NEXT, rootOf, isWall, BOTS, BOT_KINDS, TITAN, CALLOUTS, PINGS, PING_LIFE, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
 import { Town } from "./town.js";
-const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
+import { drill } from "./reload.js";
+import { TILT, FOV } from "./sight.js";
+import { GRIP, POSE, muzzleOf, onGun } from "./grips.js";
+const TAU = Math.PI * 2, C = (MID + 0.5) * T;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const GUN = { turret: "gun", turret2: "gun2", turret3: "gun3" }; // the part of each turret that turns
 const TOP = { wall: 22, steel: 26, blast: 31, tower: 46, tower2: 46, tower3: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
 const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
-// Where each gun sits against the body, and the spots on it that the right and left hands hold.
-const GRIP = {
-  pistol: [[8, 2, 1.5], [2.2, -3, 0], [2.6, -4, -1.8]],
-  rifle: [[5.5, 1.6, 3], [2.2, -3, 0], [8.5, -1.2, 0]],
-  shotgun: [[4, 1.6, 3], [3, -3, 0], [10.5, -1.6, 0]],
-  smg: [[6, 1.6, 3], [1.6, -3, 0], [8, -3.6, -1.6]],
-  sniper: [[5.5, 1.6, 3], [2, -3, 0], [9, -1.2, 0]],
-  flamer: [[7, 1.6, 3], [-2, -3, 0], [8.5, -1.2, 0]],
-  rocket: [[6, 0.6, 2.4], [5, -3, 0], [10, -0.6, 0]],
-};
+// Each gun's muzzle: how big the flash is, how many puffs of smoke, and how thick they are.
+const BLAST = { pistol: [0.8, 2, 0.75], rifle: [0.9, 2, 0.85], shotgun: [1.5, 7, 1.2], smg: [0.7, 1, 0.8], sniper: [1.4, 5, 1.1], rocket: [1.6, 5, 1.3] };
 const HAFT = { hammer: 3, pick: 5, wrench: 2, pan: 3 }; // how far up the handle a tool is held
 const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y / T) * W + Math.floor(x / T)]); return !s || s.done < 1 ? 0 : TOP[s.k] || (BUILD[s.k].solid === 2 && s.k !== "main" ? 22 : 0); };
 
@@ -34,12 +29,13 @@ const OUT = 800, FADE = 64, DEEP = 9, WOODS = "#5d5238"; // how far the land goe
 
 // Matrices are reused every frame, so nothing is thrown away while playing.
 const pool = []; let used = 0;
-const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, "YZX"), _c = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
+const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(0, 0, 0, "YZX"), _c = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1), IDENT = new THREE.Matrix4();
 function M(parent, x, y, z, ry = 0, rx = 0, rz = 0, s = 1, sy = s, sz = s) {
   const m = (pool[used++] ||= new THREE.Matrix4());
   m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(s, sy, sz));
   return parent ? m.premultiply(parent) : m;
 }
+const joined = (a, b) => (pool[used++] ||= new THREE.Matrix4()).multiplyMatrices(a, b);
 const colors = {};
 const C3 = (c) => (typeof c === "string" ? (colors[c] ||= new THREE.Color(c)) : c);
 
@@ -121,7 +117,7 @@ export class Renderer {
     this.clear();
     this.says = new Map(); this.shake = 0; this.night = 0.2; this.flicker = 0;
     this.sunC = new THREE.Color("#ffe0ae"); this.skyC = new THREE.Color("#dfe6ff"); this.mix = { sun: 3, sky: 1, env: 0.4 };
-    this.back = 1; this.level = this.phone ? 1 : 3; this.slow = 0; this.frames = 0;
+    this.back = 1; this.scope = 1; this.level = this.phone ? 1 : 3; this.slow = 0; this.frames = 0;
     this.resize();
     this.thumbs();
   }
@@ -159,9 +155,9 @@ export class Renderer {
     this.smoke.mat.uniforms.px.value = this.fire.mat.uniforms.px.value = px;
     this.aim(0, 0);
   }
-  // How much of the map fits on screen. `back` pulls the camera away, to make room for a Titan.
+  // How much of the map fits on screen. `back` pulls the camera away, to make room for a Titan. `scope` is right click looking ahead.
   lens() {
-    this.zoom = this.near / this.back;
+    this.zoom = (this.near / this.back) * this.scope;
     this.dist = this.h / this.zoom / 2 / Math.tan((FOV * Math.PI) / 360);
     this.reach = Math.max(this.w, this.h * 1.25) / this.zoom / 2 + 90;
     const cam = this.sun.shadow.camera; cam.left = cam.bottom = -this.reach; cam.right = cam.top = this.reach; cam.updateProjectionMatrix();
@@ -417,20 +413,35 @@ export class Renderer {
     this.lines.push({ l, flash: true, x, y, r: r * 4.4, t: 0.24, life: 0.24 });
     if (l === this.cam.l) this.shake = Math.min(18, this.shake + (r / 9) * Math.max(0, 1 - Math.hypot(x - this.cam.x, y - this.cam.y) / 700));
   }
-  muzzle(l, x, y, h, a, kind = 0) {
-    const big = [1, 1.7, 0.8, 1.6, 1, 2][kind] || 1;
-    this.lines.push({ l, flash: true, x, y, r: 105 * big, t: 0.06, life: 0.06 });
-    for (let k = 0; k < 4 * big; k++) this.bit({ l, x, y, h, vx: Math.cos(a) * (60 + Math.random() * 130) + rnd(24), vy: Math.sin(a) * (60 + Math.random() * 130) + rnd(24), vh: rnd(16), t: 0.05 + Math.random() * 0.08, c: C3("#ffc65a"), size: 10 * big, grow: -30, drag: 2, add: true, k: 2 });
+  // Somebody fires: a flash and smoke from the end of the barrel, wherever their gun is right now. Returns where that is.
+  gunfire(p, k, a, x = p.rx, y = p.ry) {
+    const [mx, my, h] = muzzleOf(p, k, x, y, a), now = performance.now(), again = now - (p.firedAt || 0) < 25;
+    if (again) return [mx, my, h]; // the rest of a shotgun's pellets
+    p.firedAt = now; const l = p.l;
+    if (k === "flamer") { this.spew(l, mx, my, h, a); return [mx, my, h]; }
+    const [big, puffs, wide] = BLAST[k];
+    this.lines.push({ l, flash: true, x: mx, y: my, r: 105 * big, t: 0.06, life: 0.06 });
+    // A tongue of flame, widest just off the barrel.
+    for (let i = 0; i < 5; i++) { const out = (1 + i * 4.2) * big, v = 40 + i * 14; this.bit({ l, x: mx + Math.cos(a) * out, y: my + Math.sin(a) * out, h, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0, t: 0.05 + Math.random() * 0.03, c: C3(i < 2 ? "#ffe2a0" : "#ffb04a"), size: [7, 9.5, 8, 6, 4][i] * big, grow: -30, add: true, k: 2 }); }
+    for (let i = 0; i < puffs; i++) { const v = (12 + (i / puffs) * 80 + Math.random() * 20) * wide, b = a + rnd(0.22); this.gunsmoke(l, mx + Math.cos(a) * 2, my + Math.sin(a) * 2, h, Math.cos(b) * v, Math.sin(b) * v, 0.45 + Math.random() * 0.35, 5 * wide, 15 * wide, 0.42); }
+    if (k === "rocket") { const [bx, by, bh] = onGun(p, k, x, y, a, -10, 2.4); for (let i = 0; i < 8; i++) { const b = a + Math.PI + rnd(0.4), v = 60 + Math.random() * 130; this.gunsmoke(l, bx, by, bh, Math.cos(b) * v, Math.sin(b) * v, 0.6 + Math.random() * 0.4, 8, 24, 0.45); } }
+    return [mx, my, h];
   }
+  gunsmoke(l, x, y, h, vx, vy, t, size, grow, a) { this.bit({ l, x, y, h, vx, vy, vh: 9 + Math.random() * 12, t, c: C3("#d8d3c8"), size, grow, drag: 3.2, a }); }
   tracer(l, x, y, h, x1, y1, h1, kind = 0) {
-    const w = [1.3, 1, 1, 2.6][kind] || 1.3, life = kind === 3 ? 0.2 : 0.075;
-    this.lines.push({ l, a: [x, h, y], b: [x1, h1, y1], fast: kind !== 3, t: life, life, c: kind === 3 ? "#9fe4ff" : "#ffe2a0", w });
+    const far = kind === 3, life = far ? 0.11 : 0.075; // the long rifle: one short, quick round, and the thin trail it leaves in the air
+    this.lines.push({ l, a: [x, h, y], b: [x1, h1, y1], fast: true, len: far ? 0.16 : 0.42, t: life, life, c: "#ffe2a0", w: kind === 1 || kind === 2 ? 1 : 1.3 });
+    if (!far) return;
+    const d = Math.hypot(x1 - x, y1 - y);
+    for (let s = 6; s < d; s += 9) { const q = s / d; this.bit({ l, x: x + (x1 - x) * q, y: y + (y1 - y) * q, h: h + (h1 - h) * q, vx: rnd(5), vy: rnd(5), vh: 3 + Math.random() * 3, t: 0.3 + Math.random() * 0.25, c: C3("#d8d3c8"), size: 3, grow: 8, drag: 1, a: 0.34 }); }
   }
-  // A shot leaves the barrel, not the middle of the player.
-  shot(v, l, x, y, x1, y1, kind) { const a = Math.atan2(y1 - y, x1 - x), h = 15 + ground(v, l, x, y), bx = x + Math.cos(a) * 20, by = y + Math.sin(a) * 20; this.tracer(l, bx, by, h, x1, y1, 12, kind); return [bx, by, h, a]; }
+  // A shot's streak, from the end of the barrel. Something right up against the shooter has no room for one.
+  shot(p, k, a, x1, y1, x = p.rx, y = p.ry) { const [mx, my, h] = this.gunfire(p, k, a, x, y); const b = Math.atan2(y1 - y, x1 - x); if ((x1 - mx) * Math.cos(b) + (y1 - my) * Math.sin(b) > 6) this.tracer(p.l, mx, my, h, x1, y1, 12, GUNS.indexOf(k)); }
   spew(l, x, y, h, a) {
-    for (let k = 0; k < 7; k++) { const b = a + rnd(0.3), v = 210 + Math.random() * 130; this.bit({ l, x: x + Math.cos(a) * 24, y: y + Math.sin(a) * 24, h, vx: Math.cos(b) * v, vy: Math.sin(b) * v, vh: rnd(14) - 4, t: 0.3 + Math.random() * 0.22, c: C3(["#ff8a1f", "#ffb83a", "#ff7414"][k % 3]), size: 9, grow: 44, drag: 1.4, add: true, k: 1.1 }); }
-    this.lines.push({ l, flash: true, x: x + Math.cos(a) * 60, y: y + Math.sin(a) * 60, r: 170, t: 0.1, life: 0.1 });
+    // Spread along the first stretch, so bursts join into one jet that starts at the nozzle.
+    for (let k = 0; k < 8; k++) { const b = a + rnd(0.26), v = 210 + Math.random() * 130, on = (k / 8) * 0.1, q = on * v; this.bit({ l, x: x + Math.cos(b) * q, y: y + Math.sin(b) * q, h, vx: Math.cos(b) * v, vy: Math.sin(b) * v, vh: rnd(14) - 4, t: 0.3 + Math.random() * 0.22 - on, c: C3(["#ff8a1f", "#ffb83a", "#ff7414"][k % 3]), size: 6 + on * 40, grow: 44, drag: 1.4, add: true, k: 1.1 }); }
+    if (Math.random() < 0.5) { const b = a + rnd(0.2); this.bit({ l, x: x + Math.cos(b) * 62, y: y + Math.sin(b) * 62, h: h + 5, vx: Math.cos(b) * 70, vy: Math.sin(b) * 70, vh: 34, t: 0.8, c: C3("#5f5850"), size: 9, grow: 22, drag: 1.6, a: 0.3 }); }
+    this.lines.push({ l, flash: true, x: x + Math.cos(a) * 36, y: y + Math.sin(a) * 36, r: 170, t: 0.1, life: 0.1 });
   }
   // A speech bubble over someone's head, wrapped to three short lines at most.
   say(id, text) {
@@ -449,11 +460,11 @@ export class Renderer {
   effect(f, v, meId) {
     const [k, l, x, y] = f, now = performance.now();
     if (k === "s") {
-      if (f[6] !== meId) { const m = this.shot(v, l, x, y, f[4], f[5], f[8]); this.muzzle(l, m[0], m[1], m[2], m[3], f[8]); }
+      const p = v.players.get(f[6]); if (p && f[6] !== meId) this.shot(p, GUNS[f[8]], p.aim, f[4], f[5]); // the gun's own aim: each pellet flies at its own angle
       if (f[7]) this.spray(l, f[4], f[5], 5, "#ffc86a", 130, 0.25, 4, 12, 60);
-    } else if (k === "fl") { if (f[5] !== meId) this.spew(l, x, y, 14 + ground(v, l, x, y), f[4]); }
+    } else if (k === "fl") { const p = v.players.get(f[5]); if (p && f[5] !== meId) this.gunfire(p, "flamer", p.aim); }
     else if (k === "sw") { const p = v.players.get(f[5]); if (p && f[5] !== meId) { p.swungAt = now; this.swing(l, x, y, 16 + ground(v, l, x, y), f[4]); } }
-    else if (k === "rk") { const a = Math.atan2(f[5] - y, f[4] - x), h = 17 + ground(v, l, x, y); this.flying.push({ k: "missile", l, x, y, x1: f[4], y1: f[5], h, h1: 6, arc: 0, t: 0, life: Math.max(0.05, f[6]), a }); this.muzzle(l, x + Math.cos(a) * 20, y + Math.sin(a) * 20, h, a, 5); this.puff(l, x - Math.cos(a) * 14, y - Math.sin(a) * 14, 5, "#b8b0a4", 30, 0.7, 12, h); }
+    else if (k === "rk") { const p = v.players.get(f[7]), [mx, my, h] = p ? this.gunfire(p, "rocket", p.aim) : [x, y, 17], a = Math.hypot(f[4] - mx, f[5] - my) > 12 ? Math.atan2(f[5] - my, f[4] - mx) : Math.atan2(f[5] - y, f[4] - x); this.flying.push({ k: "missile", l, x: mx, y: my, x1: f[4], y1: f[5], h, h1: 6, arc: 0, t: 0, life: Math.max(0.05, f[6]), a }); }
     else if (k === "nade") this.flying.push({ k: "nade", l, x, y, x1: f[4], y1: f[5], h: 16 + ground(v, l, x, y), h1: 3, arc: 62, t: 0, life: f[6] });
     else if (k === "lob") { this.flying.push({ k: "shell", l, x, y, x1: f[4], y1: f[5], h: 34, h1: 4, arc: 150, t: 0, life: f[6] }); this.rings.push({ l, x: f[4], y: f[5], r: f[7], t: f[6], life: f[6], color: "#ff3a28", warn: true }); this.puff(l, x, y, 4, "#8f877c", 20, 0.6, 12, 34); }
     else if (k === "bul") this.flying.push({ k: "bullet", id: f[7], l, x, y, vx: f[4], vy: f[5], t: 0, life: f[6] + 0.1 });
@@ -514,9 +525,10 @@ export class Renderer {
     this.chunks = this.chunks.filter((b) => {
       if ((b.t -= dt) <= 0) return false;
       b.vh -= 420 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h += b.vh * dt;
-      if (b.h < b.s / 2) { b.h = b.s / 2; b.vh *= -0.38; b.vx *= 0.55; b.vy *= 0.55; b.spin *= 0.5; }
+      const low = (b.floor || 0) + b.s / 2;
+      if (b.h < low) { b.h = low; b.vh *= -0.38; b.vx *= 0.55; b.vy *= 0.55; b.spin *= 0.5; }
       b.rx += b.spin * dt; b.rz += b.spin * 0.7 * dt;
-      if (seen(b)) this.put("chunk", M(null, b.x, b.h, b.y, b.rx, b.rx, b.rz, b.s * Math.min(1, b.t * 3)), b.c);
+      if (seen(b)) this.put(b.k || "chunk", M(null, b.x, b.h, b.y, b.rx, b.rx, b.rz, (b.k ? 1.2 : b.s) * Math.min(1, b.t * 3)), b.c);
       return true;
     });
     this.flying = this.flying.filter((o) => {
@@ -550,7 +562,7 @@ export class Renderer {
           this.light(b[0], b[2], 20, 110, "#7fdcff", q * 1.6);
         } else if (s.fast) { // a streak racing along the path, not a laser
           const at = (k) => s.a.map((n, i) => n + (s.b[i] - n) * Math.min(1, k)), p = 1 - q;
-          this.beam(at(p * 0.75), at(p * 0.75 + 0.42), s.w, s.c, 2);
+          const from = p * (s.len ? 1.17 - s.len : 0.75); this.beam(at(from), at(from + (s.len || 0.42)), s.w, s.c, 2);
         } else this.beam(s.a, s.b, s.w, s.c, 0.5 + 2.2 * q);
       }
       return s.t > 0;
@@ -564,8 +576,8 @@ export class Renderer {
     this.pace(dt);
     this.paint(v); this.seenView = v;
     const L = this.cam.l;
-    let back = 1;
-    for (const e of v.robots.values()) if (e.big && e.l === L && Math.hypot(e.rx - this.cam.x, e.ry - this.cam.y) < 26 * T) back = 1.35;
+    let back = 1; const from = me ? { x: me.rx, y: me.ry } : this.cam; // not the view, or looking around would pull the camera in and out
+    for (const e of v.robots.values()) if (e.big && e.l === L && Math.hypot(e.rx - from.x, e.ry - from.y) < 26 * T) back = 1.35;
     if (Math.abs(back - this.back) > 0.002) { this.back += (back - this.back) * Math.min(1, dt * 1.6); this.lens(); }
     this.shake = ui.calm ? 0 : Math.max(0, this.shake - dt * 34);
     this.aim(rnd(this.shake / 2), rnd(this.shake / 2));
@@ -757,11 +769,31 @@ export class Renderer {
     this.put("hand", grip || M(b, x, y, z));
   }
   // A gun with a hand on each of its grips. The left one can be busy waving.
-  hold(b, k, tint, left = true) {
+  hold(b, k, tint, left = true, shown = k) {
     const [[x, y, z], r, l] = GRIP[k];
-    this.put(k, M(b, x, y, z));
+    this.put(shown, M(b, x, y, z));
     this.grasp(b, 1, x + r[0], y + r[1], z + r[2], tint, M(b, x + r[0], y + r[1], z + r[2], 0, 0, 1.3));
     if (left) this.grasp(b, -1, x + l[0], y + l[1], z + l[2], tint);
+  }
+  // Partway through a reload: the gun comes up and round, and the hands work its moving parts. The steps are in reload.js.
+  reloading(b, p, tint) {
+    const { gun, at, was, n } = p.rl, [[x, y, z], r] = GRIP[gun], d = drill(gun, n), q = d.at(at), G = q.gun;
+    // The gun jumps a little each time something clicks home.
+    let jolt = 0; for (const [t, s] of d.beats) { const since = (at - t) * WEAPONS[gun].load; if (s && since >= 0 && since < 0.13) jolt = Math.max(jolt, 1 - since / 0.13); }
+    const local = M(null, x + G[0], y + G[1] + jolt * 1.3, z + G[2], G[3], G[4], G[5] + jolt * 0.09), m = joined(b, local);
+    const spot = ([on, pt]) => { _p.set(...pt); return on === "g" ? _p.applyMatrix4(local).toArray() : pt; };
+    const hand = ([from, to, k]) => { const s = spot(from), e = spot(to); return s.map((v, i) => v + (e[i] - v) * k); };
+    const left = hand(q.left), carried = (hold) => { const c = joined(IDENT, local); _p.set(-hold[0], -hold[1], -hold[2]).transformDirection(local).multiplyScalar(Math.hypot(...hold)); return joined(b, c.setPosition(left[0] + _p.x, left[1] + _p.y, left[2] + _p.z)); };
+    this.put(gun + "body", m, WHITE, WHITE, q.cold ? 0.12 : 1);
+    for (const [name, on, turn] of q.parts) this.put(name, on === "hand" ? carried(turn) : joined(m, M(null, on[0], on[1], on[2], 0, turn)));
+    this.grasp(b, -1, ...left, tint);
+    if (q.right) this.grasp(b, 1, ...hand(q.right), tint);
+    else { const h = spot(["g", r]); this.grasp(b, 1, ...h, tint, joined(m, M(null, r[0], r[1], r[2], 0, 0, 1.3))); }
+    for (const [t, sound, drop] of d.beats) if (was < t && at >= t) {
+      if (sound) this.onBeat?.(p, sound);
+      if (drop) { _p.set(...left).applyMatrix4(b); const a = p.aim - Math.PI / 2 + rnd(0.5); this.chunks.push({ k: drop, l: p.l, x: _p.x, y: _p.z, h: _p.y, floor: p.floor || 0, vx: Math.cos(a) * 34, vy: Math.sin(a) * 34, vh: 30, rx: -p.aim, rz: 0, spin: rnd(7), s: 5, c: WHITE, t: 2.2 }); }
+      if (sound === "light") { const e = _p.set(21, 0, 0).applyMatrix4(m); this.flame(p.l, e.x, e.z, e.y, 9, 8, 3, Math.cos(p.aim) * 50, Math.sin(p.aim) * 50, 0.3); }
+    }
   }
   // Swinging a tool: a hammer in one hand, a pick in both.
   work(b, k, tint, sw, step) {
@@ -798,7 +830,7 @@ export class Renderer {
       this.flat("ring", x, y, 1.5, 22 + Math.sin(now / 160) * 3, "#ff4a36", 1); this.light(x, y, 30, 95, "#ff5a4a", 0.9); this.hot = 1; return;
     }
     const run = Math.min(1, p.moving / 60), step = Math.sin(p.walk * 1.7) * run, air = h - p.floor > 2, bob = air ? 0 : Math.abs(Math.cos(p.walk * 1.7)) * run * 1.8, a = p.aim;
-    const b = M(null, x, h + 18.5 + bob, y, -a, 0, -0.08 * run, 1.2);
+    const b = M(null, x, h + POSE.up + bob, y, -a, 0, -POSE.lean * run, POSE.size);
     if (p.away) { this.ghosting = true; this.wash = "#cfd3d8"; }
     this.dress(b, p);
     for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.7 * s : step * s * 0.75));
@@ -813,10 +845,14 @@ export class Renderer {
         if (p.swungAt !== p.jabbed) { p.jabbed = p.swungAt; p.lead = -(p.lead || -1); }
         const t = (now - (p.swungAt || -9e9)) / 220, jab = t < 1 ? Math.sin(t * Math.PI) : 0;
         for (const s of [-1, 1]) { const j = s === p.lead ? jab : 0; this.limb(M(b, 1 + j * 8, 2.6 + j, s * (7 - j * 3), s * 0.3 * (1 - j), 0, 0.35 * (1 - j)), tint); }
-      } else {
-        this.hold(b, p.gun, tint);
+      } else if (p.rl) this.reloading(b, p, tint);
+      else {
+        this.hold(b, p.gun, tint, true, p.gun === "rocket" && p.mag < 1 ? "rocketbody" : p.gun);
       }
     }
+    // The barrel goes on smoking for a moment after the last shot.
+    const cool = (now - (p.firedAt || -9e9)) / 700;
+    if (cool > 0.12 && cool < 1 && !p.busy && !p.rl && GRIP[p.gun] && Math.random() < dt * 22 * (1 - cool)) this.gunsmoke(p.l, ...muzzleOf(p, p.gun, x, y, a), 0, 0, 0.7, 3, 9, 0.3);
     this.ghosting = false; this.wash = null; this.hot = 1;
     if (mine) this.flat("ring", x, y, p.floor + 1.8, 15, "#ffffff", 0.75);
     // Job abilities at work: orange for rapid fire, pink for hot loads, blue for the dinner bell.
@@ -951,9 +987,11 @@ export class Renderer {
       // Everybody's health sits under their feet, yours too.
       { const [hx, hy] = this.screen(p.rx, p.ry, p.floor || 0), f = p.hp / p.max, w = 36 * z, h = 10 * z, top = hy + 13 * z;
         this.bar(hx, top, w, f, f > 0.6 ? "#5f9a3a" : f > 0.35 ? "#c98a1e" : "#d23c2e", h); label(String(Math.max(0, Math.ceil(p.hp))), hx, top + h * 0.86, "#fff", 10.5); }
-      if (p.load) {
-        this.bar(x, y + 5, (p === me ? 40 : 26) * z, p.load, v.quick(p) ? ROLES.armorer.color : "#f7c12d", p === me ? 6 : 4);
-        if (p === me) label("Reloading", x, y - 6, "#fff3d0", 13);
+      const load = p.rl?.at || p.load;
+      if (load) {
+        // Over the head and name, clear of the hands doing the work.
+        this.bar(x, y - (p === me ? 11 : 27), (p === me ? 40 : 26) * z, load, v.quick(p) ? ROLES.armorer.color : "#f7c12d", p === me ? 6 : 4);
+        if (p === me) label("Reloading", x, y - 20, "#fff3d0", 13);
       }
       if (p.act) {
         const [ax, ay] = this.screen(p.act[0], p.act[1], 12), [px, py] = this.screen(p.rx, p.ry, (p.lift || 0) + 16);
