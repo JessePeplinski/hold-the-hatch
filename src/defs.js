@@ -109,6 +109,10 @@ export function lookFor(name) {
   return looks.get(name);
 }
 
+// Solar panels: power each makes, seconds of daylight that fill its battery, and seconds a full one lasts at night with
+// everything it makes in use. Day is any time there is no wave on.
+export const SOLAR = { make: 4, fill: 35, last: 60 };
+
 // solid: 2 blocks everyone, 1 blocks robots only, 0 blocks nobody
 // on: 0 surface, 1 underground, 2 either, 3 occupies both layers at once
 export const BUILD = {
@@ -132,6 +136,7 @@ export const BUILD = {
   mine: { name: "Mine", cost: 9, hp: 20, time: 0.7, solid: 0, on: 2, tip: "Blows up once when a robot steps on it." },
   garden: { name: "Garden bed", cost: 18, hp: 90, time: 3, solid: 0, on: 1, tip: "Grows food. The crew eats when each wave starts. Save up extra and everyone gets +25 health for the wave. Run short and everyone is slower and stops healing by themselves. Hold E at it to speed it up and pick it." },
   gen: { name: "Generator", cost: 40, hp: 160, time: 5, solid: 2, on: 1, tip: "Powers turrets, tesla coils, med bays and workshops. If it sparks, hold E at it to fix it." },
+  solar: { name: "Solar panel", cost: 25, hp: 90, time: 3, solid: 2, on: 0, tip: "Makes power by day and charges its own battery. At night the battery covers what your generators can't, until it runs flat. It never sparks, but robots can reach it." },
   stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks the raw meat hunters bring to The Hatch. Cook enough and the whole crew is stronger for a wave." },
   press: { name: "Ammo press", cost: 30, hp: 150, time: 4, solid: 2, on: 1, tip: "Turns scrap into ammo for the whole crew, so your guns don't run dry. It works slowly by itself. Hold E at it to go five times faster." },
   medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone who stands close to it." },

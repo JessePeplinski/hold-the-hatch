@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, SIZE, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor, LOOT, GEAR } from "../src/defs.js";
+import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor, LOOT, GEAR } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
@@ -114,6 +114,27 @@ test("turrets, coils, med bays and workshops only work with power from a generat
   assert.equal(h.shops, 0); const cold = q.hp; wall(h, 1, MID + 4, MID + 4, "gen"); run(h, 0.5); assert.equal(h.shops, 1); assert.ok(q.hp - cold > 5);
 });
 
+test("solar panels make power by day, and their batteries cover what generators can't at night", () => {
+  const night = (g) => { g.phase = "wave"; g.timer = 0; g.event = null; g.queue = [{ k: "scuttler", at: 1e9 }]; }, near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.02, `${what}: ${a}, not ${b}`);
+  const [g] = solo(); g.timer = 1e4; const s = wall(g, 0, MID + 5, MID, "solar"), a = wall(g, 0, MID + 6, MID + 3, "turret"), b = wall(g, 0, MID + 6, MID + 4, "turret");
+  g.step(0.05); assert.deepEqual([g.supply, g.firm, !!a.off, !!b.off], [SOLAR.make, 0, false, false], "a new one works at once by day");
+  run(g, SOLAR.fill / 2); near(s.grow, 0.5, "half a charge"); run(g, SOLAR.fill); assert.equal(s.grow, 1);
+  night(g); run(g, SOLAR.last / 2); near(s.grow, 0.5, "half used"); assert.ok(!a.off && !b.off);
+  g.delta(); run(g, SOLAR.last / 2 + 0.2); assert.deepEqual([s.grow, g.supply, !!a.off, !!b.off], [0, 0, true, true], "flat, so everything on it is dark");
+  assert.equal(g.news.filter((n) => /run flat/.test(n)).length, 1, "and it says so once");
+  g.phase = "rest"; g.timer = 1e4; run(g, 1); assert.ok(s.grow > 0 && !a.off, "morning brings it back");
+  // Beside a generator with power to spare, nothing drains. Short by half a panel, it drains at half speed.
+  const [h] = solo(); wall(h, 1, MID - 3, MID - 3, "gen"); const p = wall(h, 0, MID + 5, MID, "solar"); p.grow = 1; for (let k = 0; k < 4; k++) wall(h, 0, MID + 6, MID + 1 + k, "turret");
+  night(h); run(h, 10); assert.equal(p.grow, 1); wall(h, 0, MID + 6, MID + 5, "turret"); run(h, SOLAR.last / 4); near(p.grow, 0.875, "half speed");
+  h.event = "storm"; h.step(0.05); assert.deepEqual([h.supply, h.firm], [6, 4], "a static storm halves it all");
+  assert.deepEqual(h.delta().pw, [6, 10, 4]);
+});
+
+test("solar panels need open sky", () => {
+  const g = new World(4), p = g.addPlayer("a", "Ann", "sparky"); g.scrap = 500; const [, x, y, w, h] = g.places[0], cx = x + (w >> 1), cy = y + (h >> 1);
+  g.setTerr(0, cy * W + cx, 0); put(g, p, 0, cx, cy + 1); assert.equal(g.canPlace(p, "solar", cx, cy), "Needs open sky"); assert.equal(g.canPlace(p, "mine", cx, cy), null);
+});
+
 test("robots tear through an undefended shelter and end the game", () => {
   const [g] = solo(); for (const p of g.players.values()) p.away = true;
   for (let a = -5; a <= 5; a++) for (const [x, y] of [[a, -5], [a, 5], [5, a], [-5, a]]) if (!g.grid[0][(MID + y) * W + MID + x]) wall(g, 0, MID + x, MID + y);
@@ -190,7 +211,7 @@ test("hunting: shoot a deer, butcher it, hand the meat over, cook it below", () 
 
 test("each layer has its own builds", () => {
   const [g, p] = solo(), no = (k, l) => { put(g, p, l, MID, MID - 3); g.terr[l][(MID - 4) * W + MID] = 0; return g.canPlace(p, k, MID, MID - 4); };
-  for (const k of ["gate", "tower", "tesla"]) { assert.equal(no(k, 0), null); assert.equal(no(k, 1), "Surface only"); }
+  for (const k of ["gate", "tower", "tesla", "solar"]) { assert.equal(no(k, 0), null); assert.equal(no(k, 1), "Surface only"); }
   for (const k of ["garden", "gen", "stove", "medbay", "shop"]) { assert.equal(no(k, 1), null); assert.equal(no(k, 0), "Underground only"); }
   for (const k of ["wall", "turret", "mine"]) for (const l of [0, 1]) assert.equal(no(k, l), null);
 });

@@ -14,7 +14,7 @@ export const CARDS = [
   { title: "Loot better guns", pics: ["pistol", "rifle", "sniper"], look: (V) => kind(V, "press") || V.main,
     text: (touch) => `You start with a pistol. Better guns are lying around the shelter, inside the town and in supply drops. ${touch ? "Hold Work" : "Hold E"} by a glowing one to take it. They all reload from the crew's shared ammo, and an ammo press makes more.` },
   { title: "Power and food", pics: ["gen", "tesla", "garden"], look: (V) => kind(V, "garden") || kind(V, "gen"),
-    text: () => `Turrets and tesla coils need generators, and those go underground. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing and search the town for more.` },
+    text: () => `Turrets and tesla coils need power, from generators underground or solar panels up top. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing and search the town for more.` },
   { title: "Stick together", pics: ["band", "nade", "medbay"], look: (V) => V.main,
     text: (touch, role) => `You're the ${ROLES[role].name}. Your ability is ${SKILLS[role].name}${touch ? "" : ", on Q"}. Your tasks are at the top left. ${touch ? "Tap Ping, then the ground," : "Point and press V"} to show the crew something, and ${touch ? "hold Work" : "hold E"} to help up anyone who is down.` },
 ];

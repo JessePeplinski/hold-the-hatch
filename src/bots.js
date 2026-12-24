@@ -225,7 +225,7 @@ function choose(g, p) {
     if (!(who === "cook" && cook) && !(who === "press" && press) && who !== r && !(who === "builder" && (r === "gunner" || r === "medic" || r === "armorer") && !fight)) continue;
     const s = g.structs.get(g.grid[l][cy * W + cx]), tier = BUILD[k].from, spot = tier && g.tierSpot(k, l, cy * W + cx);
     if (up ? g.over[l][cy * W + cx] || !g.mountable(k, l, cy * W + cx) : tier ? !spot || spot.up : s) continue;
-    if (!tier && BUILD[k].power && planned + BUILD[k].power > g.supply) continue;
+    if (!tier && BUILD[k].power && planned + BUILD[k].power > g.firm) continue; // a flat battery would leave it dark
     if (spare < BUILD[k].cost + (tier ? 120 : 0)) break;
     if (g.terr[l][cy * W + cx]) return digJob(g, p, l, cy * W + cx);
     return { ok: () => up || tier || !g.grid[l][cy * W + cx], run: (dt) => {

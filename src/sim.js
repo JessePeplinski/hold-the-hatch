@@ -1,6 +1,6 @@
 import { addTown, SUPPLIES } from "./town.js";
 import {
-  W, T, MID, SIZE, ROLES, SKILLS, KIT_REACH, KIT_AREA, SKILL, ZONES, BUFFS, BUILD, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
+  W, T, MID, SIZE, ROLES, SKILLS, KIT_REACH, KIT_AREA, SKILL, ZONES, BUFFS, BUILD, SOLAR, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
   SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, BETTER, HANDS, LOOT, GUN_POOLS, heavyOdds, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
   BUILD_TIME, REST_TIME, VOTE_TIME, WIN_WAVE, MAPS, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
@@ -63,7 +63,8 @@ export class World {
     this.feast = false; // the crew ate one for this wave
     this.wellFed = false; // plenty of food when this wave started
     this.meat = 0; // raw meat the hunters have handed over, waiting to be cooked
-    this.supply = 0; // only generators make power
+    this.supply = 0; // what generators and solar panels make right now
+    this.firm = 0; // the part of it that comes from generators, so it lasts all night
     this.demand = 0;
     this.phase = "build";
     this.timer = BUILD_TIME;
@@ -293,6 +294,7 @@ export class World {
     const i = cy * W + cx;
     for (const l of def.on === 3 ? [0, 1] : [p.l]) {
       if (this.terr[l][i] === 10) return "Can't build on water";
+      if (k === "solar" && this.places.some(([, x, y, w, h]) => cx >= x && cx < x + w && cy >= y && cy < y + h)) return "Needs open sky";
       if (this.terr[l][i]) return def.on === 3 ? (l ? "Dig out the spot below first" : "Something is in the way up top") : "Clear the spot first";
       const s = this.structs.get(this.grid[l][i]);
       if (def.from) {
@@ -851,7 +853,7 @@ export class World {
       this.dirtyS.add(s);
       return;
     }
-    const electric = s.k === "gen" || !!def.gun || !!def.zap;
+    const electric = s.k === "gen" || s.k === "solar" || !!def.gun || !!def.zap;
     const skill = role === "builder" ? 2 : role === "sparky" && electric ? 2.5 : (role === "farmer" && s.k === "garden") || (role === "cook" && s.k === "stove") ? 2 : 1;
     if (s.done < 1) {
       if (s.ruin) {
@@ -1080,23 +1082,33 @@ export class World {
     for (let k = 16; k < d; k += 16) if (this.terr[1][at(x0 + ((x1 - x0) * k) / d, y0 + ((y1 - y0) * k) / d)]) return false;
     return true;
   }
+  // A panel's battery lives in grow, from 0 to 1. It is only sent when it has changed enough to see.
+  charge(s, by) {
+    const was = Math.ceil(s.grow * 20);
+    s.grow = clamp(s.grow + by, 0, 1);
+    if (Math.ceil(s.grow * 20) !== was) this.dirtyS.add(s);
+  }
   updateStructs(dt) {
-    let supply = 0, demand = 0, shops = 0;
-    const fighting = this.phase === "wave", jam = [...this.robots.values()].filter((e) => e.k === "jammer");
+    let firm = 0, sun = 0, demand = 0, shops = 0;
+    const panels = [], fighting = this.phase === "wave", jam = [...this.robots.values()].filter((e) => e.k === "jammer");
     const jammed = (s) => { for (const e of jam) if (e.l === s.l && dist(e.x, e.y, s.x, s.y) < 4.5 * T) return true; return false; };
     for (const s of this.structs.values()) {
       if (s.done < 1) continue;
       if (s.k === "gen") {
-        if (!s.spark) supply += 8 + this.mods.gen;
+        if (!s.spark) firm += 8 + this.mods.gen;
         if (!s.spark && this.wave > 0 && this.rand() < dt * (fighting ? 0.013 : 0.004) / (1 + this.mods.gen / 3)) {
           s.spark = 1;
           this.dirtyS.add(s);
           this.news.push("A generator is sparking! Hold E to fix it");
         }
+      } else if (s.k === "solar") {
+        if (!fighting) this.charge(s, dt / SOLAR.fill);
+        if (!fighting || s.grow > 0) { sun += SOLAR.make; panels.push(s); }
       }
     }
-    if (this.event === "storm" && fighting) supply = Math.floor(supply / 2);
-        // Power goes to whatever was built first. Anything it cannot reach is dark until there is more.
+    if (this.event === "storm" && fighting) { firm = Math.floor(firm / 2); sun /= 2; }
+    const supply = firm + sun;
+    // Power goes to whatever was built first. Anything it cannot reach is dark until there is more.
     for (const s of this.structs.values()) {
       if (s.hot && s.hot <= this.t) { s.hot = 0; this.dirtyS.add(s); }
       const need = s.done < 1 || s.hot ? 0 : BUILD[s.k].power || 0, off = need > 0 && demand + need > supply;
@@ -1104,7 +1116,13 @@ export class World {
       if (!!s.off !== off) { s.off = off; this.dirtyS.add(s); }
       if (s.k === "shop" && need && !off) shops++;
     }
-    this.supply = supply; this.demand = demand; this.shops = Math.min(3, shops);
+    // At night the batteries only give what the generators can't.
+    if (fighting && sun && demand > firm) {
+      const share = Math.min(1, (demand - firm) / sun);
+      for (const s of panels) this.charge(s, (-dt / SOLAR.last) * share);
+      if (panels.every((s) => !s.grow)) this.news.push("The solar panels have run flat until morning");
+    }
+    this.supply = supply; this.firm = firm; this.demand = demand; this.shops = Math.min(3, shops);
     for (const s of [...this.structs.values()]) {
       if (s.done < 1) continue;
       if (s.k === "garden" && s.grow < 1) {
@@ -1688,7 +1706,7 @@ export class World {
   delta() {
     const d = {
       t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave, wn: this.won ? 1 : 0,
-      sc: this.scrap, fo: this.food, am: [this.ammo, this.ammoMax], mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0, this.wellFed ? 1 : 0], pw: [this.supply, this.demand], di: this.dirs, ev: this.event, lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
+      sc: this.scrap, fo: this.food, am: [this.ammo, this.ammoMax], mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0, this.wellFed ? 1 : 0], pw: [this.supply, this.demand, this.firm], di: this.dirs, ev: this.event, lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0) | (p.kit ? 256 : 0), p.warp,
         p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, this.clip(p), p.load > 0 ? Math.max(1, Math.round((1 - p.load / WEAPONS[p.gun].load) * 100)) : 0, Math.ceil(p.rest), BUFFS.reduce((a, k, i) => a | (p.buff[k] > this.t ? 1 << i : 0), 0), ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),

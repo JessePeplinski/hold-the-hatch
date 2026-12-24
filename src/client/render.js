@@ -734,6 +734,11 @@ export class Renderer {
       else if (s.k === "gate") this.light(x, y, 32, 56, "#8dff6a", 0.4);
       else if (s.k === "garden") this.light(x, y, 40, s.grow >= 1 ? 96 : 74, s.grow >= 1 ? "#ff9ad0" : "#c46bff", 0.75);
       else if (s.k === "gen") { this.put("lamp", M(m, 9, 18, 7, 0, 0, 0, 0.9), WHITE, s.spark ? "#ff4a36" : "#8dff6a", 1.2); this.light(x, y, 38, 94, s.spark ? "#ff5a4a" : "#ffcf6b", 0.7); if (s.spark) { if (Math.random() < dt * 18) this.spray(l, x + rnd(10), y + rnd(8), 5, "#8fe8ff", 130, 0.3, 4, 20, 110); if (Math.random() < dt * 5) this.puff(l, x, y, 1, "#39332e", 5, 1, 13, 20, 30); } else if (Math.random() < dt * 4) this.puff(l, x + 10, y - 6, 1, "#7c746a", 3, 0.9, 7, 29, 22); }
+      else if (s.k === "solar") {
+        // One light for each quarter of its battery. The last one turns red.
+        const lit = Math.ceil(s.grow * 4 - 0.01); for (let q = 0; q < 4; q++) this.put("lamp", M(m, q * 5 - 7.5, 3.4, 11, 0, 0, 0, 0.75), WHITE, q >= lit ? "#20282c" : lit === 1 ? "#ff5a4a" : "#8dff6a", q >= lit ? 0.3 : 1.2);
+        if (s.grow > 0) this.light(x, y + 12, 8, 46, lit === 1 ? "#ff5a4a" : "#8dff6a", 0.4);
+      }
       else if (s.k === "stove") { this.light(x, y, 30, 130 + Math.sin(now / 80 + s.id) * 10, "#ff9a4a", 1); if (Math.random() < dt * 30) this.flame(l, x, y, 5, 1, 11, 6); if (Math.random() < dt * 3) this.puff(l, x, y, 1, "#8f877c", 3, 1.6, 8, 22, 30); if (Math.random() < dt * 3) this.bit({ l, x, y, h: 10, vx: rnd(14), vy: rnd(14), vh: 60, t: 1, c: C3("#ffb04a"), size: 3, add: true, k: 2 }); }
       else if (s.k === "press") { this.light(x, y + 6, 34, 95, "#ffcf6b", 0.8); if (s.grow > 0.02 && s.grow !== s.pressed) { s.pressed = s.grow; this.spray(l, x - 6, y, 14, "#ffcf6b", 90, 0.3, 4, 24); } }
       else if (s.k === "medbay") { this.flat("ring", x, y, 1.2, T * 2.6, "#4fe08a", 0.35); this.light(x, y, 44, 125, "#c8ffd8", 0.85); }

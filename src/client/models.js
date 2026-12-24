@@ -94,6 +94,8 @@ export const MODELS = {
   plant: () => ({ m: [cyl(0.7, 1, 13, 0, 6.5, 0, "#5b9a3a", 6), ...spin(5, (a, k) => fin(new THREE.SphereGeometry(4, 8, 6), Math.cos(a) * 4, 4 + k * 2, Math.sin(a) * 4, k % 2 ? "#7ecb4c" : "#94dd5e", 0, -a, 0.5, 1.1, 0.3, 0.65))] }),
   tomato: () => ({ m: [...spin(3, (a, k) => ball(2.6, Math.cos(a) * 3.4, 8 + k * 2, Math.sin(a) * 3.4, "#ff4b2e"))] }),
   gen: () => ({ m: [box(28, 15, 22, 0, 9, 0, "#e0a326"), box(30, 3, 24, 0, 2, 0, black), ...[-3, 0, 3].map((y) => box(1.4, 1.5, 15, 14.3, 10 + y, 0, "#5c3f0e"))], s: [cyl(8.5, 8.5, 5, -4, 18, 0, dark), cyl(2, 2, 13, 10, 20, -6, steel, 10), cyl(2.8, 2.8, 3, 10, 27, -6, black, 10)] }),
+  // Tipped towards the camera, with four battery lights along the front of the base.
+  solar: () => ({ m: [box(24, 5, 15, 0, 2.5, 3, "#3c464c"), box(26, 1.6, 17, 0, 0.8, 3, black)], s: [cyl(2, 2.6, 14, 0, 10, -1, steel, 10), box(31, 1.8, 25, 0, 17, -1, "#d3dbde", 0.5), ...[-1, 0, 1].flatMap((a) => pm.map((b) => box(9, 1, 10.6, a * 9.8, 18 - b * 2.8, -0.5 + b * 5, "#1d4f9c", 0.5)))] }),
   fan: () => ({ s: [...spin(4, (a) => box(8, 1, 2.6, Math.cos(a) * 3.8, 0, Math.sin(a) * 3.8, "#dfe5e8", 0.5, -a)), cyl(1.8, 1.8, 2, 0, 0, 0, black, 8)] }),
   lamp: () => ({ g: [ball(2.2, 0, 0, 0, "#ffffff")] }),
   stove: () => ({ m: [...spin(9, (a, k) => gem(4.3, Math.cos(a) * 11.5, 2.6, Math.sin(a) * 11.5, k % 2 ? "#8c867c" : "#736d64", 0.85, a)), ...spin(3, (a) => cyl(1.8, 1.8, 16, 0, 3.4, 0, "#5a3c25", 7, 0, a, H)), ...pm.map((s) => box(2, 20, 2, s * 12, 10, 0, wood2)), cyl(0.9, 0.9, 28, 0, 20, 0, "#5a3c25", 6, 0, 0, H)], s: [fin(new THREE.SphereGeometry(6.4, 14, 8, 0, PI * 2, PI * 0.3, PI * 0.7), 0, 13.5, 0, black), ring(6, 0.9, 0, 16, 0, steel)], g: [ball(5, 0, 2.6, 0, "#ff7a2a", 1, 0.45, 1)] }),

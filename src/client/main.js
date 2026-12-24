@@ -1,4 +1,4 @@
-import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, SOLAR, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -439,8 +439,8 @@ function itemTip(k) {
   const full = pointed === k || (k === building && !placed.has(k));
   if (k === "x") return tip(!full ? "" : isTouch ? "Tap a structure to take it down for half its scrap back." : "Click a structure to take it down for half its scrap back, or hold on a rock to break it up.", { name: "Dismantle", facts: full ? [] : ["Half the scrap back"] });
   const d = BUILD[k], short = d.cost - V.scrap, words = (s) => (isTouch ? s.replace("Hold E", "Hold Work").replace("hold E", "hold Work") : s);
-  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : d.power ? [`Uses ${d.power} power`] : []), ...(d.gun ? [`${Math.round(d.gun.dmg / d.gun.every)} damage a second`] : d.zap ? [`${Math.round(d.zap.dmg / d.zap.every)} damage a second to ${d.zap.hits} robots`] : d.post ? [`Reach +${Math.round((d.post.reach - 1) * 100)}%`, `Damage +${Math.round((d.post.dmg - 1) * 100)}%`, `You take ${Math.round((1 - d.post.hurt) * 100)}% less`] : []), ...(full || isWall(k) ? [`${d.hp} health`] : []), ...(!full ? [] : [...(!d.from && NEXT[k] ? [`Upgrades cost ${BUILD[NEXT[k]].cost}, then ${BUILD[NEXT[NEXT[k]]].cost}`] : []), ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]])];
-  const warn = short > 0 ? `You need ${short} more scrap.` : d.power && !d.from && V.demand + d.power > V.supply ? "Not enough power. Build a generator underground, or this stays off." : "";
+  const facts = [`${d.cost} scrap`, ...(k === "gen" ? ["Makes 8 power"] : k === "solar" ? [`Makes ${SOLAR.make} power`, `A full battery lasts ${SOLAR.last}s`] : d.power ? [`Uses ${d.power} power`] : []), ...(d.gun ? [`${Math.round(d.gun.dmg / d.gun.every)} damage a second`] : d.zap ? [`${Math.round(d.zap.dmg / d.zap.every)} damage a second to ${d.zap.hits} robots`] : d.post ? [`Reach +${Math.round((d.post.reach - 1) * 100)}%`, `Damage +${Math.round((d.post.dmg - 1) * 100)}%`, `You take ${Math.round((1 - d.post.hurt) * 100)}% less`] : []), ...(full || isWall(k) ? [`${d.hp} health`] : []), ...(!full ? [] : [...(!d.from && NEXT[k] ? [`Upgrades cost ${BUILD[NEXT[k]].cost}, then ${BUILD[NEXT[NEXT[k]]].cost}`] : []), ["Surface only", "Underground only", "Surface or underground", "Joins both levels"][d.on]])];
+  const warn = short > 0 ? `You need ${short} more scrap.` : d.power && !d.from && V.demand + d.power > V.supply ? "Not enough power. Build a generator underground or a solar panel up here, or this stays off." : "";
   tip(!full ? "" : words(d.tip) + (k !== building ? "" : isTouch ? " Tap the map to place it." : " Click to place it, R to turn it."), { name: d.name, facts, warn });
 }
 function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; itemTip(building); }, 1450); }
@@ -692,7 +692,7 @@ function bossBar() {
 }
 // Your own tasks, on both layers at once. Whoever suits a task best gets it, and every job always has something.
 // It is only a suggestion: anyone can do anything.
-const TRADE = { gen: "e", turret: "e", tesla: "e", garden: "g", stove: "k" }, TRADES = [["", ""], ["e", "electrical "], ["g", "garden "], ["k", "cookfire "]];
+const TRADE = { gen: "e", solar: "e", turret: "e", tesla: "e", garden: "g", stove: "k" }, TRADES = [["", ""], ["e", "electrical "], ["g", "garden "], ["k", "cookfire "]];
 function jobs(eaters, goal) {
   const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
   const add = (key, l, text, hot) => out.push({ key, l, text, hot }); // no key: only you have to do it
@@ -743,7 +743,7 @@ function jobs(eaters, goal) {
   const crewNow = [...V.players.values()].filter((p) => !p.down && !p.away);
   const picks = suggest([...out.filter((o) => o.key && o.hot), ...out.filter((o) => o.key && !o.hot)].map((o) => o.key), crewNow);
   // Standing duties, only for jobs with nothing better to do.
-  const wave = V.phase === "wave", spare = V.supply - V.demand, sore = crewNow.filter((p) => p.hp < p.max * 0.7), low1 = (list) => (list.filter((p) => p.l).length > list.length / 2 ? 1 : 0);
+  const wave = V.phase === "wave", spare = V.firm - V.demand, sore = crewNow.filter((p) => p.hp < p.max * 0.7), low1 = (list) => (list.filter((p) => p.l).length > list.length / 2 ? 1 : 0);
   const duties = {
     fort: () => [0, wave ? "Keep the walls standing" : V.wave > 2 && walls ? "Upgrade barricades to steel" : V.wave > 4 && steels ? "Upgrade steel to blast walls" : "Build more walls around The Hatch"],
     guard: () => [0, wave ? "Shoot robots before they reach The Hatch" : V.animals.size ? "Hunt for extra food" : towers ? (V.wave > 2 && lowTowers ? "Upgrade a guard tower" : "Man a guard tower") : "Build a guard tower"],
