@@ -15,10 +15,14 @@ import { TILT, FOV } from "./sight.js";
 import { GRIP, POSE, muzzleOf, onGun } from "./grips.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const GUN = { turret: "gun", turret2: "gun2", turret3: "gun3" }; // the part of each turret that turns
 const TOP = { wall: 22, steel: 26, blast: 31, tower: 46, tower2: 46, tower3: 46 }; // how high you stand on each thing
-const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], teddy: ["teddy", "scarf"] }; // [as it is, in your colour]
+const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], charm: ["bag", "scarf", "charm"] }; // [as it is, in your colour, anything small as it is]
+const BONES = { arm: [6.6, 6.2], leg: [6.3, 6.2] }, HIP = -5.8, STRIDE = 6.4, PLANT = 0.35; // bone lengths, hip height, how far a foot lands ahead, and the share of a step it stays down
+const TWIST = { pistol: -0.2, rocket: -0.6, fists: -0.25 }; // how far the chest turns to bring the left hand forward. Long guns: -0.6
+const CLOTH = { builder: "#8b7a5c", gunner: "#5b6147", digger: "#6f665f", farmer: "#77694c", sparky: "#4e5b68", medic: "#6c7672", armorer: "#5d5350", cook: "#847a6c" }, DENIM = "#46505c";
 const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 // Each gun's muzzle: how big the flash is, how many puffs of smoke, and how thick they are.
 const BLAST = { pistol: [0.8, 2, 0.75], rifle: [0.9, 2, 0.85], shotgun: [1.5, 7, 1.2], smg: [0.7, 1, 0.8], sniper: [1.4, 5, 1.1], rocket: [1.6, 5, 1.3] };
@@ -37,6 +41,8 @@ function M(parent, x, y, z, ry = 0, rx = 0, rz = 0, s = 1, sy = s, sz = s) {
 }
 const joined = (a, b) => (pool[used++] ||= new THREE.Matrix4()).multiplyMatrices(a, b);
 const colors = {};
+// Dyed cloth that has seen some weather: the same hue, duller and darker.
+const faded = {}, worn = (c) => (faded[c] ||= (() => { const h = {}, k = new THREE.Color(c); k.getHSL(h, THREE.SRGBColorSpace); return k.setHSL(h.h, h.s * 0.52, h.l * 0.78, THREE.SRGBColorSpace); })());
 const C3 = (c) => (typeof c === "string" ? (colors[c] ||= new THREE.Color(c)) : c);
 
 class Batch {
@@ -748,24 +754,50 @@ export class Renderer {
     p.floor = p.floor === undefined ? floor : p.floor + (floor - p.floor) * 0.28;
     return (p.lift = p.floor + hop);
   }
-  // Everything but the limbs: job shirt, then whatever this survivor picked to wear.
-  dress(b, p, lamp = 1) {
+  // Everything but the limbs: work clothes in the job's colour, then whatever this survivor picked to wear. `twist` turns the chest and `breath` fills it.
+  dress(b, p, lamp = 1, twist = 0, breath = 0) {
     const w = {}; LOOK_KEYS.forEach((k, i) => (w[k] = LOOK[k][p.look[i]][0]));
-    const head = M(b, 0.8, 11.2, 0), [plain, dyed] = PACKS[w.pack];
-    this.put("torso", b, ROLES[p.role].color); this.put("belt", b);
-    if (plain) this.put(plain, b);
-    this.put(dyed, b, w.color);
+    const chest = (this.chest = M(b, 0, 0, 0, twist, 0, 0, 1 + breath * 0.02, 1 + breath * 0.012, 1 + breath * 0.012)), head = M(b, 0.5, 11.4 + breath * 0.12, 0, twist * 0.15), [plain, dyed, extra] = PACKS[w.pack], color = worn(w.color);
+    this.twist = twist; this.cloth = CLOTH[p.role]; this.band = worn(ROLES[p.role].color);
+    this.put("jacket", chest, this.cloth); this.put("vest", chest, worn(ROLES[p.role].color)); this.put("belt", chest);
+    this.put("straps", chest); if (plain) this.put(plain, chest); if (extra) this.put(extra, chest);
+    this.put(dyed, chest, color);
     this.put("head", head, w.skin);
     if (w.hat === "hair") this.put("hair", head, w.hair);
-    else { this.put(w.hat, M(b, 0.8, 12.2, 0), w.color, WHITE, lamp); this.put("fringe", head, w.hair); }
-    if (w.face !== "plain") this.put(w.face, head, w.face === "beard" ? w.hair : w.face === "bandana" ? w.color : WHITE);
+    else { this.put(w.hat, M(head, 0, 0.6, 0), color, WHITE, lamp); this.put("fringe", head, w.hair); }
+    if (w.face !== "plain") this.put(w.face, head, w.face === "beard" ? w.hair : w.face === "bandana" ? color : WHITE);
   }
-  // An arm at a set angle, with its hand on the end.
-  limb(m, tint) { this.put("arm", m, tint); this.put("hand", M(m, 9.6, 0, 0)); }
+  // One bone between two points. `flat` ones swing front to back only, so they never roll over.
+  bone(k, on, L, a, e, tint, flat) {
+    const dx = e[0] - a[0], dy = e[1] - a[1], dz = e[2] - a[2], f = Math.hypot(dx, dz), m = flat ? M(on, ...a, 0, 0, Math.atan2(dy, dx), Math.hypot(f, dy) / L, 1, 1) : M(on, ...a, -Math.atan2(dz, dx), 0, Math.atan2(dy, f), Math.hypot(f, dy) / L, 1, 1);
+    this.put(k, m, tint); return m;
+  }
+  // Two bones from `a` to `e`, with the joint pushed toward `pole`. They stretch a little if the reach is too long.
+  bend(kind, on, a, e, pole, tint) {
+    const [U, V] = BONES[kind], leg = kind === "leg", d = e.map((n, i) => n - a[i]), far = Math.max(0.5, Math.hypot(...d)), k = Math.max(1, far / (U + V) / 0.985), u = U * k, v = V * k, near = Math.max(far, Math.abs(u - v) + 0.1);
+    const n = d.map((q) => q / far), dot = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2], out = pole.map((q, i) => q - n[i] * dot), len = Math.hypot(...out) || 1, along = (u * u - v * v + near * near) / (2 * near), off = Math.sqrt(Math.max(0, u * u - along * along));
+    const mid = a.map((q, i) => q + n[i] * along + (out[i] / len) * off), top = this.bone(leg ? "thigh" : "upperarm", on, U, a, mid, tint, leg);
+    this.bone(leg ? "shin" : "forearm", on, V, mid, e, tint, leg); return top;
+  }
+  // Both legs. `root` stands straight up at hip level zero, turned the way they are going. Planted feet move back exactly as fast as the body moves on.
+  legs(root, phase = 0, run = 0, air = 0, bob = 0) {
+    for (const s of [-1, 1]) {
+      const u = (((phase / TAU + (s > 0 ? 0.5 : 0)) % 1) + 1) % 1, down = u < PLANT, k = down ? u / PLANT : (u - PLANT) / (1 - PLANT);
+      let x = down ? STRIDE * (1 - 2 * k) : -STRIDE * Math.cos(Math.PI * k), y = down ? 0 : 4.6 * Math.sin(Math.PI * k ** 0.75), tip = down ? (k < 0.3 ? 0.35 * (1 - k / 0.3) : k > 0.6 ? -1.1 * (k - 0.6) : 0) : -0.44 * (1 - k) - 0.7 * Math.sin(Math.PI * k) * (1 - k) + 0.35 * k * k;
+      if (down && k > 0.6) y += (k - 0.6) * 2.6;
+      x = x * run + s * 0.9 * (1 - run); y *= run; tip *= run;
+      if (air) { x += (s * 3.4 + 0.5 - x) * air; y += (3.6 + s * 1.2 - y) * air; tip += (-0.45 - tip) * air; }
+      const z = s * 2.7, foot = [x, -17.4 + y, z];
+      this.bend("leg", root, [0, HIP + bob, z], foot, [1, 0.15, 0], DENIM); this.put("boot", M(root, ...foot, -s * 0.12, 0, tip));
+    }
+  }
+  // A shoulder, on the body's own scale, wherever the chest has turned it.
+  shoulder(side) { const c = Math.cos(this.twist), s = Math.sin(this.twist), z = side * 6.1; return [0.2 * c + z * s, 3.2, z * c - 0.2 * s]; }
+  // An arm at a set angle, a little bent, with its hand on the end.
+  limb(m, bent = 0.4) { const top = M(m, 0, 0, 0), low = M(m, BONES.arm[0], 0, 0, 0, 0, bent); this.put("upperarm", top, this.cloth); this.put("armband", top, this.band); this.put("forearm", low, this.cloth); this.put("hand", M(low, 6.6, 0, 0)); }
   // An arm from the right (1) or left (-1) shoulder that ends exactly at a point on the body's own scale. `grip` turns the hand to match what it holds.
-  grasp(b, side, x, y, z, tint, grip, sx = 1.5) {
-    const sy = 2.2, sz = side * 6.6, dx = x - sx, dy = y - sy, dz = z - sz, f = Math.hypot(dx, dz);
-    this.put("arm", M(b, sx, sy, sz, -Math.atan2(dz, dx), 0, Math.atan2(dy, f), Math.hypot(f, dy) / 9.6, 1, 1), tint);
+  grasp(b, side, x, y, z, tint, grip) {
+    this.put("armband", this.bend("arm", b, this.shoulder(side), [x, y, z], [-0.5, -1, side * 0.55], this.cloth), worn(tint));
     this.put("hand", grip || M(b, x, y, z));
   }
   // A gun with a hand on each of its grips. The left one can be busy waving.
@@ -799,10 +831,10 @@ export class Renderer {
   work(b, k, tint, sw, step) {
     const two = k === "pick", ry = two ? 0.5 : 0.25, rz = two ? 0.25 + sw * 0.8 : 0.45 + sw, tilt = rz + 0.8, len = two ? 12.5 : 9.6, f = Math.cos(rz) * len, X = 1.5 + Math.cos(ry) * f, Y = 2.2 + Math.sin(rz) * len, Z = 6.6 - Math.sin(ry) * f;
     const tool = M(b, X, Y, Z, ry, 0, tilt);
-    this.put(k, M(tool, -HAFT[k], 0, 0));
+    this.put(k, M(tool, -HAFT[k], 0, 0, 0, Math.PI / 2)); // turned so its face or point leads the swing
     this.grasp(b, 1, X, Y, Z, tint, tool);
-    if (two) { const d = 4.6, g = Math.cos(tilt) * d; this.grasp(b, -1, X - Math.cos(ry) * g, Y - Math.sin(tilt) * d, Z + Math.sin(ry) * g, tint, M(tool, -d, 0, 0), 4.5); }
-    else this.limb(M(b, 1.5, 2.2, -6.8, 0.3, 0, -0.5 - step * 0.4), tint);
+    if (two) { const d = 4.6, g = Math.cos(tilt) * d; this.grasp(b, -1, X - Math.cos(ry) * g, Y - Math.sin(tilt) * d, Z + Math.sin(ry) * g, tint, M(tool, -d, 0, 0)); }
+    else this.limb(M(b, 1.5, 2.2, -6.8, 0.3, 0, -0.5 - step * 0.4));
   }
   charged(l, x, y, base, now, dt) {
     this.flat("ring", x, y, base + 2, 22 + Math.sin(now / 60) * 2, "#8fe8ff", 1.2); this.light(x, y, base + 40, 170, "#8fe8ff", 1.3);
@@ -825,26 +857,31 @@ export class Renderer {
     this.hot = now - (p.flash || 0) < 110 ? 2.4 : 1;
     if (p.down) {
       const b = M(null, x, 6, y, -p.aim, 0, 1.45);
-      this.dress(b, p, 0.3);
-      for (const s of [-1, 1]) { this.put("leg", M(b, 0, -6, s * 3.6, 0, 0, s * 0.3)); this.limb(M(b, 0, 3, s * 7, -s * 1.1, 0, 0.6), tint); }
+      this.dress(b, p, 0.3); this.legs(M(b, 0, 0, 0), 0, 0, 0.6);
+      for (const s of [-1, 1]) { this.limb(M(b, 0, 3, s * 7, -s * 1.1, 0, 0.6)); }
       this.flat("ring", x, y, 1.5, 22 + Math.sin(now / 160) * 3, "#ff4a36", 1); this.light(x, y, 30, 95, "#ff5a4a", 0.9); this.hot = 1; return;
     }
-    const run = Math.min(1, p.moving / 60), step = Math.sin(p.walk * 1.7) * run, air = h - p.floor > 2, bob = air ? 0 : Math.abs(Math.cos(p.walk * 1.7)) * run * 1.8, a = p.aim;
+    const run = Math.min(1, p.moving / 60), phase = p.walk * 1.7, step = Math.sin(phase) * run, air = h - p.floor > 2, bob = air ? 0 : Math.abs(Math.sin(phase)) * run * 1.4 - run * 0.9, a = p.aim, ease = 1 - Math.exp(-dt * 11);
+    // The hips and legs face the way they are going, or the opposite way when backing off. The chest turns to suit what they hold.
+    const g = (p.gait ||= { x, y, turn: 0, twist: 0, air: 0, back: false, sigh: rnd(3) }), mx = x - g.x, my = y - g.y; g.x = x; g.y = y;
+    if (run > 0.2 && Math.hypot(mx, my) > 0.05) { let way = wrap(a - Math.atan2(my, mx)); if (Math.abs(way) > (g.back ? 1.4 : 1.9)) { g.back = true; way = wrap(way + Math.PI); } else g.back = false; g.way = way; }
+    g.turn += wrap((run > 0.2 ? g.way || 0 : 0) - g.turn) * ease; g.air += (air - g.air) * ease;
+    g.twist += ((p.busy ? (p.role === "digger" || p.l ? -0.35 : 0.1) : TWIST[p.gun || "fists"] ?? -0.6) - g.twist) * ease;
     const b = M(null, x, h + POSE.up + bob, y, -a, 0, -POSE.lean * run, POSE.size);
     if (p.away) { this.ghosting = true; this.wash = "#cfd3d8"; }
-    this.dress(b, p);
-    for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.7 * s : step * s * 0.75));
+    this.dress(b, p, 1, g.twist + step * 0.1, Math.sin(now / 620 + g.sigh) * (1 - run));
+    this.legs(M(null, x, h + POSE.up, y, -a + g.turn, 0, 0, POSE.size), g.back ? -phase : phase, run, g.air, bob / POSE.size);
     // The other gun hangs across their back, where everybody can see it.
     const spare = p.own?.find((k) => k !== p.gun && k !== "fists");
-    if (spare) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, M(b, -12.4, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
+    if (spare) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
     if (p.busy) {
-      this.work(b, p.role === "digger" || p.l ? "pick" : "hammer", tint, Math.sin(now / 75) * 0.75, step);
+      this.work(b, p.role === "digger" || p.l ? "pick" : "hammer", tint, 0.75 - 1.5 * Math.max(0, Math.sin(now / 75)) ** 2, step);
     } else {
       if (!p.gun || p.gun === "fists") {
         // Guard up, and a jab with the left then the right.
         if (p.swungAt !== p.jabbed) { p.jabbed = p.swungAt; p.lead = -(p.lead || -1); }
         const t = (now - (p.swungAt || -9e9)) / 220, jab = t < 1 ? Math.sin(t * Math.PI) : 0;
-        for (const s of [-1, 1]) { const j = s === p.lead ? jab : 0; this.limb(M(b, 1 + j * 8, 2.6 + j, s * (7 - j * 3), s * 0.3 * (1 - j), 0, 0.35 * (1 - j)), tint); }
+        for (const s of [-1, 1]) { const j = s === p.lead ? jab : 0; this.limb(M(b, 1 + j * 8, 2.6 + j, s * (7 - j * 3), s * 0.3 * (1 - j), 0, -0.15 * (1 - j)), 0.7 * (1 - j)); }
       } else if (p.rl) this.reloading(b, p, tint);
       else {
         this.hold(b, p.gun, tint, true, p.gun === "rocket" && p.mag < 1 ? "rocketbody" : p.gun);
@@ -1114,11 +1151,10 @@ export class Stage {
   figure(base, role, look, now, o, phase = 0) {
     const up = (now - o.hopAt) / 380, wv = (now - o.waveAt) / 1100, tint = ROLES[role].color;
     const air = up > 0 && up < 1 && !this.calm ? 34 * up * (1 - up) : 0, waving = wv > 0 && wv < 1 && !this.calm ? Math.sin(wv * Math.PI) : 0;
-    const b = M(base, 0, 19 + air + (this.calm ? 0 : Math.sin(now / 455 + phase) * 0.25), 0, 0, 0, 0, 1.2);
-    this.dress(b, { role, look });
-    for (const s of [-1, 1]) this.put("leg", M(b, 0, -5.6, s * 3.6, 0, 0, air ? 0.35 * s : 0));
-    const held = HELD[role];
-    if (waving) this.limb(M(b, 0, 2.4, -7.2, -0.25 - waving * 0.9, 0, -1.15 + waving * (2.2 + Math.sin(now / 85) * 0.3)), tint);
+    const b = M(base, 0, POSE.up + air, 0, 0, 0, 0, POSE.size), held = HELD[role];
+    this.dress(b, { role, look }, 1, GRIP[held] ? -0.6 : 0, this.calm ? 0 : Math.sin(now / 620 + phase));
+    this.legs(b, 0, 0, Math.min(1, air / 4));
+    if (waving) this.limb(M(b, 0, 2.4, -7.2, -0.25 - waving * 0.9, 0, -1.15 + waving * (2.2 + Math.sin(now / 85) * 0.3)));
     if (GRIP[held]) this.hold(b, held, tint, !waving);
     else if (role === "farmer" || role === "medic" || role === "armorer") {
       // Carried in front, a hand on each side.
@@ -1126,15 +1162,15 @@ export class Stage {
       this.put(held, farm ? M(b, x, 0.5, 0) : M(b, x, -3.5, 0, 0, 0, 0, 0.8));
       for (const s of waving ? [1] : [1, -1]) this.grasp(b, s, x - 0.5, 0, s * 6.2, tint);
     } else {
-      // Hanging down, clear of the neighbours.
-      const tool = M(b, 10.5, 1, 7.2, 0, 0, -1.15);
-      this.put(held, M(tool, -HAFT[held], 0, 0)); this.grasp(b, 1, 10.5, 1, 7.2, tint, tool);
-      if (!waving) this.limb(M(b, 0, 2.4, -7.2, -0.25, 0, -1.15), tint);
+      // Held up beside them, clear of the neighbours. A pan stays level, so dinner stays in it.
+      const at = held === "pan" ? [8.5, 0, 6.4] : [8, -1.5, 9.2], tool = M(b, ...at, 0, 0, held === "pan" ? 0.12 : 1.35);
+      this.put(held, M(tool, -HAFT[held], 0, 0)); this.grasp(b, 1, ...at, tint, tool);
+      if (!waving) this.limb(M(b, 0, 2.4, -7.2, -0.25, 0, -1.3));
     }
   }
   finish() { for (const q of this.batches.values()) q.end(); this.gl.render(this.scene, this.cam); }
 }
-for (const k of ["put", "dress", "limb", "grasp", "hold"]) Stage.prototype[k] = Renderer.prototype[k];
+for (const k of ["put", "dress", "bone", "bend", "legs", "shoulder", "limb", "grasp", "hold"]) Stage.prototype[k] = Renderer.prototype[k];
 
 // Flat icons for the few things that are not models.
 export function icon(c, k, x, y, s = 1, color = "#f7c12d") {

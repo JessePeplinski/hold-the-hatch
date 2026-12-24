@@ -162,6 +162,7 @@ With the server running, `node test/browser.mjs` plays through a room in two rea
 
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
 - Abilities are `SKILLS` (names, waits, text) and `SKILL` (numbers) in `src/defs.js`, and one `skill_<job>` method each in `src/sim.js`. `useSkill` in `src/bots.js` decides when a helper bot presses Q.
+- People are drawn from parts in `src/client/models.js`, put together by `dress`, `bend` and `legs` in `src/client/render.js`. Elbows and knees are worked out from where the hands and feet need to be, and feet keep pace with the ground. Job and look colors are dulled by `worn`.
 - `src/client/grips.js` says how each gun is held and where its barrel ends. Holding, firing and reloading all read it.
 - `src/client/sight.js` works out how far right click looks ahead with each gun. `look` in `src/defs.js` sets the numbers, and `node test/sight.mjs` checks it.
 - `src/client/reload.js` has each gun's reload, step by step: hands, moving parts, dropped magazines and sounds. The server sends everybody's progress, so the whole crew sees the same one. The pieces that move are separate models in `src/client/models.js`.

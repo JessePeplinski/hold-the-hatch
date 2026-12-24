@@ -77,9 +77,9 @@ export const ARMORER = { load: 1.3, near: 4 * T, press: 2, cost: 0.75 };
 // How a survivor looks. Purely cosmetic: the job owns the shirt colour, so a medic always reads as a medic.
 // A look travels as one index per row, in this order. Only ever add to the end of a list, or saved looks change.
 export const LOOK = {
-  hat: [["helmet", "Miner helmet"], ["beanie", "Beanie"], ["cap", "Ball cap"], ["cowboy", "Cowboy hat"], ["weld", "Welding mask"], ["pot", "Cooking pot"], ["hair", "No hat"]],
+  hat: [["helmet", "Miner helmet"], ["beanie", "Beanie"], ["cap", "Ball cap"], ["cowboy", "Cowboy hat"], ["weld", "Welding mask"], ["army", "Army helmet"], ["hair", "No hat"]],
   face: [["plain", "Plain"], ["beard", "Beard"], ["glasses", "Glasses"], ["bandana", "Bandana"]],
-  pack: [["bedroll", "Bedroll"], ["toolbox", "Toolbox"], ["tank", "Propane tank"], ["teddy", "Teddy bear"]],
+  pack: [["bedroll", "Bedroll"], ["toolbox", "Toolbox"], ["tank", "Propane tank"], ["charm", "Lucky charm"]],
   color: [["#e5483a", "Red"], ["#f2913a", "Orange"], ["#f7c12d", "Yellow"], ["#6fae45", "Green"], ["#3fb2b0", "Teal"], ["#4a7fd6", "Blue"], ["#d86aa8", "Pink"], ["#ece5d3", "White"]],
   skin: [["#f6d3b3", "Lightest"], ["#f0c49a", "Light"], ["#d9a06f", "Medium"], ["#a86f45", "Tan"], ["#7a4c30", "Dark"], ["#54331f", "Darkest"]],
   hair: [["#241b17", "Black"], ["#5b3820", "Brown"], ["#a8502a", "Red"], ["#dfb35c", "Blond"], ["#b9b6b0", "Gray"], ["#5a78d8", "Blue"]],

@@ -1,5 +1,5 @@
 // How every gun is held, and where its barrel ends. Holding, firing and reloading all read these, so they can't drift apart.
-export const POSE = { up: 18.5, size: 1.2, lean: 0.08 }; // how a standing body is drawn: height, scale, and how far it leans when running
+export const POSE = { up: 21.6, size: 1.12, lean: 0.1 }; // how a standing body is drawn: height, scale, and how far it leans when running
 // Where each gun sits against the body, then the spots on it that the right and left hands hold. The left hand cups it from below.
 export const GRIP = {
   pistol: [[8, 2, 1], [2.2, -3, 0.4], [3, -4.2, -1.8]],

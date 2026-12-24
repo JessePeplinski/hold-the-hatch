@@ -9,6 +9,7 @@
 | Wall, tower, turret and coil tiers | `opengame-depth`, `opengame-game-feel` | The tier tests in `test/game.test.js`, `npm run balance`, `node test/tiers.mjs` |
 | Job abilities | `opengame-depth`, `opengame-game-feel` | The ability tests in `test/game.test.js`, `npm run balance`, `node test/skills.mjs` |
 | Guns and reloads | `opengame-weapons`, `opengame-game-feel` | The reload tests in `test/game.test.js`, `node test/reload.mjs`, `node test/muzzle.mjs` |
+| People: bodies, clothes, walking | `opengame-characters`, `opengame-weapons` | `node test/looks.mjs`, `node test/lobby.mjs`, `node test/reload.mjs`, `node test/muzzle.mjs`, then look at them from the game camera |
 | Maps | `opengame-maps` | The map tests in `test/game.test.js`, then screenshots from `node test/win.mjs` |
 | The town | `opengame-maps` | The town tests in `test/game.test.js`, `npm run balance`, `node test/town.mjs`, `node test/edge.mjs` |
 | Robots and bosses | `opengame-enemies` | `npm test`, `node test/titan.mjs`, `node test/raid.mjs` |
