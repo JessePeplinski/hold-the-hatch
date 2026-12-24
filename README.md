@@ -32,13 +32,13 @@ Gates, guard towers and tesla coils are surface builds. Garden beds, cookfires, 
 | Sparky | Generators, turrets and tesla coils |
 | Cook | Cooking twice as fast, with 50% more food from meat. Cooked meat makes the crew meal |
 | Medic | Reviving and healing |
-| Armorer | Faster reloads for everyone nearby, cheaper guns and grenades, and the ammo press |
+| Armorer | Faster reloads for everyone nearby, half as much ammo again from anything they open, cheaper grenades, and the ammo press |
 
 Anyone can do any job. The role only makes you faster at it. The top left lists your own tasks, split into "Needs doing up here" and "Needs doing down below". The crew's work is shared out by job, and each player only sees their share. Every job always has something: when none of its own tasks are needed, it gets its standing duty.
 
 | Job | Gets these tasks first | Standing duty |
 | --- | --- | --- |
-| Builder | Weapon rack, blueprints, wrecks and repairs that are not electrical or gardens, welding The Hatch | Walls, then steel, then blast walls |
+| Builder | Blueprints, wrecks and repairs that are not electrical or gardens, welding The Hatch | Walls, then steel, then blast walls |
 | Gunner | Hunting, robots in the tunnels, supply drops | Shooting robots, extra hunting, guard towers |
 | Digger | Scrap, salvage, sealing breaches | Digging for more scrap |
 | Farmer | Planting, harvesting, garden blueprints and repairs | Tending the beds |
@@ -53,7 +53,7 @@ You pick your name, job and look (hat, face, pack, color, skin and hair) in the 
 
 The first time you reach the lobby, a one-minute overview plays: six cards with the live shelter behind them. They turn by themselves, or you can page through or skip them, and How to play brings them back. The lobby marks anyone still reading as "learning". If the host starts first, the overview closes and is offered again next time.
 
-In your first game, a First steps list takes the place of your tasks: move, get a gun, build, go underground, dig and ping, in the order that suits your job, with an arrow to where you need to go. It leaves when you finish or hide it, when a wave starts, or after two and a half minutes. Help can bring it back.
+In your first game, a First steps list takes the place of your tasks: move, build, go underground, dig and ping, in the order that suits your job, with an arrow to where you need to go. It leaves when you finish or hide it, when a wave starts, or after two and a half minutes. Help can bring it back.
 
 | Control | Keys |
 | --- | --- |
@@ -61,9 +61,8 @@ In your first game, a First steps list takes the place of your tasks: move, get 
 | Shoot, dig, place | Left click |
 | Jump, over walls, bullets and boss slams | Space |
 | Switch weapon | Number keys, mouse wheel or Z |
-| Pick up a gun | Hold E beside it, or E at the weapon rack |
-| Craft guns and grenades | E, at the weapon rack |
-| Craft bandages | C, at the rack, The Hatch or a workshop |
+| Pick up a gun | Hold E beside it |
+| Craft bandages and grenades | C, at The Hatch or a workshop |
 | Reload | R. An empty gun reloads by itself |
 | Speed up the ammo press | Hold E at it |
 | Throw a grenade | G |
@@ -85,12 +84,12 @@ Phones get two thumbsticks and buttons for everything else.
 A few things worth knowing:
 
 - When robots get into the bunker, everybody gets an alarm, a red screen edge and an alert under the wave counter that stays until they are gone. It says how many are inside, what they are wrecking and which way to go.
-- Everyone starts unarmed and can only punch. At least four guns, or one for every two people, are scattered in new places each game. Half lie on the surface and half are buried a short dig from the shelter, glowing through the dirt. Most are pistols. Helper bots leave them for you until the first wave.
-- You can carry two guns: one in your hand and one on your back, where everybody can see it. A new gun goes in your hand and the old one on your back. Once you have two, pressing E by a gun on the ground swaps it with the one in your hand. Taking or crafting a third at the rack leaves the one in your hand there.
-- A weapon rack costs 40 scrap, and a crew can have one. It has a pistol for everybody, holds spare guns and is the only place to craft new ones, or grenades. Take one spare each, then another after each wave. If nobody has built it with 45 seconds left, a helper bot will.
-- Every gun but the pistol reloads from one shared pool of ammo. The crew starts with 25 each. An ammo press (30 scrap, underground) turns 4 scrap into 30 ammo every 8 seconds by itself, or about five times faster while someone works it. By itself it stops at 50 a person and leaves the last 40 scrap alone. Caches and supply drops hold some too. Working the press fills the pool up to 100 a person. Shotgun shots cost 2, long rifle 3 and rockets 10. With no ammo at all, your gun is only good for hitting things with. A helper bot works the press when the crew runs low. Helper bots fill the Armorer job last, so the default crew of six has one only if somebody picks it.
+- Everyone starts with a loaded pistol. Better guns can't be made, only found. Each game scatters one per person, and at least four. Half are inside the closer town buildings, where the long rifles, flamethrowers and rocket tubes are. The rest lie around the shelter, or are buried a short dig from it, glowing through the dirt. An arrow points to the nearest one until you carry two guns.
+- Helper bots leave guns alone before the first wave. After that they take what has been lying near the shelter for 30 seconds, but nothing from inside the town.
+- You can carry two guns: one in your hand and one on your back, where everybody can see it. A new gun goes in your hand and the old one on your back. Once you have two, pressing E by a gun on the ground swaps it with the one in your hand. Guns nobody wants stay on the ground, glowing, for anyone to take.
+- Every gun reloads from one shared pool of ammo, the pistol included. The crew starts with 25 each. An ammo press (30 scrap, underground) turns 4 scrap into 30 ammo every 8 seconds by itself, or about five times faster while someone works it. By itself it stops at 50 a person and leaves the last 40 scrap alone. Caches and supply drops hold some too. Working the press fills the pool up to 100 a person. Pistol, rifle, buzzgun and flamethrower shots cost 1, shotgun 2, long rifle 3 and rockets 10. With no ammo at all, you can only hit things by hand. A helper bot works the press when the crew runs low. Helper bots fill the Armorer job last, so the default crew of six has one only if somebody picks it.
 - Hold E on a rock, dead tree or wreck outside to take it apart for scrap. The dismantle tool works on them too: hold the click.
-- Wrecks, old-world caches and supply drops sometimes hide a gun. Spares, and whatever helper bots find, go on the rack, or stay on the ground if there isn't one.
+- Every supply drop has guns in it, one for every four people. Flamethrowers and rocket tubes get more likely as the waves go by. Wrecks, old-world caches and ammo lockers sometimes hide a gun too. Whoever opens it keeps one if they have a hand free, and the rest land on the ground. Whatever helper bots find is left for people. Bosses give everyone a gun.
 - Wrecked defenses leave a frame. Hold E on it to rebuild at half price.
 - Turrets, tesla coils, med bays and workshops only work with power, and only generators make it. Each generator makes 8. If there isn't enough, the newest devices switch off and show a red bolt. Generators spark and make nothing until somebody fixes them by hand.
 - Robots first dig into your tunnels on wave 2, from the side the wave attacks. From wave 4 drillers open more breaches. An open breach lets other robots in, so seal it.

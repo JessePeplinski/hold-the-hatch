@@ -386,7 +386,7 @@ stockIcon("food", (c) => { c.fillStyle = "#ff5a3c"; c.beginPath(); c.arc(0, 3, 1
 stockIcon("power", (c) => icon(c, "gen", 0, 0, 1.25));
 
 let building = null, turned = null; // turned: the way you chose to face it, or null for automatic
-const facing = (k, cx, cy) => { if (turned !== null) return turned; if (k === "rack") return 0; if (k !== "gate") return outward(cx - MID, cy - MID); const wall = (i) => isWall(V.structs.get(V.grid[me()?.l || 0][i])?.k), i = cy * W + cx; return wall(i - W) || wall(i + W) ? 1 : 0; };
+const facing = (k, cx, cy) => { if (turned !== null) return turned; if (k !== "gate") return outward(cx - MID, cy - MID); const wall = (i) => isWall(V.structs.get(V.grid[me()?.l || 0][i])?.k), i = cy * W + cx; return wall(i - W) || wall(i + W) ? 1 : 0; };
 const bar = $("build");
 let barLayer = -1;
 const listFor = (l) => Object.keys(BUILD).filter((k) => BUILD[k].cost && !BUILD[k].from && (BUILD[k].on === 2 || BUILD[k].on === 3 || BUILD[k].on === l) && !(l === 0 && BUILD[k].on === 3));
@@ -503,7 +503,6 @@ function hud() {
     setText($("selfName"), `${m.name}, ${ROLES[m.role].name}`); $("selfName").style.color = ROLES[m.role].color;
     $("hpBar").style.transform = `scaleX(${Math.min(1, m.hp / m.max)})`; $("hpBar").parentNode.classList.toggle("low", m.hp < 35);
     gear(m);
-    R.beckon = unarmed(m);
     setText($("hpTxt"), m.down ? `Down, back in ${m.down}` : m.hungry ? `${m.hp} hungry` : String(m.hp));
     if (m.l !== barLayer) drawBar(m.l);
   }
@@ -531,10 +530,8 @@ const reload = () => { const m = me(); if (m && !m.down) expect(m, V.ammo); send
 R.onBeat = (p, sound) => { if (!demo) play(sound, p === me() ? 1 : 0.45 * Math.max(0, 1 - Math.hypot(p.rx - R.cam.x, p.ry - R.cam.y) / 480)); };
 // Empty, with nothing in the pool to load: it is only good for hitting things with.
 const dry = (m) => { const w = WEAPONS[m.gun]; return !!w.mag && m.mag < 1 && V.ammo < w.use; };
-const atRack = (m) => !m.down && World.prototype.nearRack.call(V, { x: body.x, y: body.y, l: m.l });
 // What findWork needs to know about you, using the position on screen.
-const doing = (m) => ({ x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true, took: m.took, own: new Set(m.own) });
-const unarmed = (m) => m.own.includes("fists");
+const doing = (m) => ({ x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true, own: new Set(m.own) });
 const canCraft = (m) => World.prototype.canCraft.call(V, { x: body.x, y: body.y, l: m.l });
 // Your job's own move. The button counts down until it is back.
 let skillSeen = "", everSkill = !!store.get("hatch-skilled"), wasResting = false;
@@ -626,36 +623,21 @@ function gear(m) {
   if (left) { setText(left, m.load ? "..." : String(m.mag)); left.classList.toggle("low", m.mag <= max * 0.25); }
   if (isTouch) show("tLoad", !!max && m.mag < max && !m.load && !m.down && !building && (V.ammo >= WEAPONS[m.gun].use));
   if ($("craft").hidden) return;
-  const ok = canCraft(m), close = atRack(m), up = V.rackUp();
-  if (craftAt === "rack" && !close) return show("craft", false); // you walked away from it
-  const sig = [craftAt, ok, m.took, V.rack, m.gun, m.own.length, m.nade, m.band, ...[...GUNS, "nade", "band"].map((k) => V.scrap >= priceOf(k, m.role)), m.role].join();
+  const ok = canCraft(m), items = ["band", "nade"], sig = [ok, m.role, ...items.flatMap((k) => [m[k], V.scrap >= priceOf(k, m.role)])].join();
   if (sig === craftSig) return;
   craftSig = sig;
-  const rack = craftAt === "rack", trade = rack && V.handsFull({ own: new Set(m.own) }) ? ` You can carry two guns, so a new one replaces the ${WEAPONS[m.gun].name.toLowerCase()} in your hand.` : "";
-  setText($("craftTitle"), rack ? "Weapon rack" : "Craft");
-  for (const id of ["rackNote", "rackList", "rackCraft"]) show(id, rack);
-  setText($("craftNote"), rack || ok ? "Paid from the crew's scrap." + trade : "Stand by The Hatch, the weapon rack or a workshop to make bandages.");
-  setText($("rackNote"), m.took ? "You've had your pick. You can take another after the next wave." : V.rack.length ? "Take one better gun. Pistols are for everybody." : "Only pistols for now. Wrecks, caches and supply drops sometimes hide better guns.");
-  $("rackList").replaceChildren(...(rack && up ? ["pistol", ...V.rack] : []).map((k) => {
-    const own = m.own.includes(k), cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
-    const b = el("button", { type: "button", disabled: own || (k !== "pistol" && !!m.took) }, cv, el("b", { textContent: WEAPONS[k].name }), el("em", { textContent: own ? "you have one" : trade ? "swap" : "take it" }), el("span", { textContent: WEAPONS[k].tip }));
-    b.onclick = () => { play("ui"); send("k", k); show("craft", false); };
-    return b;
-  }));
-  $("craftList").replaceChildren(...(rack ? [...GUNS.filter((k) => WEAPONS[k].cost), "nade"] : ["band"]).map((k) => {
-    const gun = WEAPONS[k], d = gun || GEAR[k], own = gun && m.own.includes(k), full = !gun && m[k] >= d.max;
-    const cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
-    const b = el("button", { type: "button", disabled: !own && (!(rack || ok) || full || V.scrap < priceOf(k, m.role)) }, cv, el("b", { textContent: d.name }), el("em", { textContent: own ? (m.gun === k ? "in hand" : "equip") : full ? "full" : `${priceOf(k, m.role)} scrap` }), el("span", { textContent: d.tip }));
-    b.setAttribute("aria-pressed", m.gun === k);
-    b.onclick = () => { play("ui"); own ? equip(k) : send("g", k); };
+  setText($("craftNote"), ok ? "Paid from the crew's scrap." : "Stand by The Hatch or a workshop to make these.");
+  $("craftList").replaceChildren(...items.map((k) => {
+    const d = GEAR[k], full = m[k] >= d.max, cv = el("canvas", { width: 84, height: 84 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 84, 84);
+    const b = el("button", { type: "button", disabled: !ok || full || V.scrap < priceOf(k, m.role) }, cv, el("b", { textContent: d.name }), el("em", { textContent: full ? "full" : `${priceOf(k, m.role)} scrap` }), el("span", { textContent: d.tip }));
+    b.onclick = () => { play("ui"); send("g", k); };
     return b;
   }));
 }
 function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; stow(); if (m.gun !== k) { m.mag = WEAPONS[k].mag || 0; m.load = 0; } m.gun = k; send("w", k); }
-function nextGun(d = 1) { const m = me(); if (stow()) return; if (!m || m.own.length < 2) return m && flashTip(unarmed(m) ? "Find a glowing gun, or build a weapon rack" : "Find more guns in wrecks, or craft them at the weapon rack"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
-// Guns and grenades are made at the rack, which opens with E. C only makes bandages.
-let craftAt = "kit";
-const toggleCraft = (at = "kit") => { craftSig = ""; const on = $("craft").hidden || craftAt !== at; craftAt = at; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
+function nextGun(d = 1) { const m = me(); if (stow()) return; if (!m || m.own.length < 2) return m && flashTip("Find another gun in the town, a wreck or a supply drop"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
+// C makes bandages and grenades.
+const toggleCraft = () => { craftSig = ""; const on = $("craft").hidden; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
 // The leaderboard: Tab opens and closes it, and the game carries on behind it.
 let boardBy = 0, boardSig = "";
 const showBoard = (on) => { show("board", on); $("scoreBtn").setAttribute("aria-expanded", on); boardSig = ""; if (on) { drawBoard(); lockJobs(); } };
@@ -728,12 +710,15 @@ function jobs(eaters, goal) {
   const hungry = V.food < eaters, carrying = me()?.meat;
   let packed = 0; // raw meat in everybody's packs
   for (const p of V.players.values()) packed += p.meat || 0;
-  const m = me(), rack = V.rackUp();
-  if (m && unarmed(m)) {
-    if (rack) add("", rack.l, "Grab a gun from the weapon rack", 1);
-    else for (const l of [here, 1 - here]) { const c = V.strays.filter((o) => o.l === l && V.canLoot(doing(m), o)).length; if (c) add("", l, l ? n(c, "Dig up the buried gun", "Dig up a gun, # are buried nearby") : n(c, "Find the gun lying around", "Find a gun, # are lying around"), 1); if (c) break; }
+  const m = me();
+  // Only a pistol so far: say where the better guns are, with an arrow to the nearest one between waves.
+  let gun = null;
+  if (m && !V.handsFull({ own: new Set(m.own) })) {
+    const loot = V.strays.filter((o) => V.canLoot(doing(m), o)), off = (o) => Math.hypot(o.x - body.x, o.y - body.y);
+    for (const l of [here, 1 - here]) { const c = loot.filter((o) => o.l === l).length; if (c) { add("", l, l ? n(c, "Dig up the buried gun", "Dig up a better gun, # are buried") : n(c, "Find the gun lying around", "Find a better gun, # are lying around")); break; } }
+    if (V.phase !== "wave" && !m.down) gun = loot.filter((o) => o.l === here).reduce((a, o) => (!a || off(o) < off(a) ? o : a), null);
   }
-  if (!rack && ![...V.structs.values()].some((s) => s.k === "rack")) add("rack", 0, "Build a weapon rack");
+  if (!steps) ui.mark = gun && { x: gun.x, y: gun.y, s: "Gun" };
   const [cooked, need] = V.meal;
   if (!presses) add("press", 1, "Build an ammo press", V.ammo < eaters * 6); else if (V.ammo < eaters * 15) add(V.scrap < AMMO.floor + AMMO.scrap ? "dig" : "ammo", 1, V.scrap < AMMO.floor + AMMO.scrap ? `Dig up scrap for the ammo press, ${V.ammo} ammo left` : `Speed up the ammo press, ${V.ammo} left`, V.ammo < eaters * 6);
   if (breach) add("breach", 1, n(breach, "Seal the breach", "Seal # breaches"), 1);
@@ -767,7 +752,7 @@ function jobs(eaters, goal) {
     wire: () => (spare >= BUILD.turret.power ? [0, V.wave > 2 && lesser ? "Upgrade a turret" : "Put up another turret"] : [1, "Build another generator"]),
     heal: () => (sore.length ? [low1(sore), sore.length === 1 ? `Heal ${sore[0].name} with your med bag or a bandage` : `Heal ${sore.length} hurt crew with your med bag`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
     feed: () => (!fires ? [1, "Build a cookfire"] : V.meat && stoves ? [1, "Help cook the raw meat"] : !wave && V.animals.size ? [0, "Hunt for meat to cook"] : [1, beds ? "Help tend the garden beds" : "Plant a garden bed"]),
-    arm: () => (wave ? [0, "Stand by the shooters, they reload faster"] : pressing && V.ammo < V.ammoMax ? [1, "Make more ammo at the press"] : rack ? [rack.l, "Craft better guns at the rack"] : [0, "Help build the weapon rack"]),
+    arm: () => (wave ? [0, "Stand by the shooters, they reload faster"] : pressing && V.ammo < V.ammoMax ? [1, "Make more ammo at the press"] : [0, "Search the town for ammo and guns"]),
   };
   for (const key of Object.values(DUTY)) if (picks.has(key)) add(key, ...duties[key]());
   // Only yours are listed. Everybody else sees their own.
@@ -948,7 +933,8 @@ function drawSteps(m) {
   const d = steps.did, score = V.scores.find(([id]) => id === m.id);
   steps.from ||= { x: body.x, y: body.y };
   if (m.l || Math.hypot(body.x - steps.from.x, body.y - steps.from.y) > T * 2.5) d.move = true;
-  if (!unarmed(m)) d.gun = true; if (m.l) d.down = true; if (score?.[2] > 0) d.dig = true; if (score?.[3] > 0) d.build = true; if (d.pinged) d.ping = true;
+  if (V.handsFull({ own: new Set(m.own) }) || !V.strays.some((o) => V.canLoot(doing(m), o))) d.gun = true; // nothing left to find is fine too
+  if (m.l) d.down = true; if (score?.[2] > 0) d.dig = true; if (score?.[3] > 0) d.build = true; if (d.pinged) d.ping = true;
   const list = stepsFor(m.role), now = list.find((k) => !d[k]), count = list.filter((k) => d[k]).length;
   if (count > (steps.count ?? count)) play("done"); steps.count = count;
   if (!now) { endSteps(true); return banner("You're all set", "Your own tasks are at the top left from here on"); }
@@ -974,25 +960,11 @@ addEventListener("keydown", (e) => {
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
   if (["KeyE", "KeyG", "KeyH", "KeyR", "KeyC", "Escape"].includes(e.code)) stow();
-  if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
+  if (e.code === "KeyE") tapped = performance.now() + 130;
   if (e.code === "Space") jump(); else if (e.code === "KeyQ") skill(); else if (e.code === "KeyV") pingDown(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
   else if (enter) openChat(); else if (e.code === "KeyT") show("shout", $("shout").hidden); else if (e.code === "Escape") { dropPing(); armPing(false); toggleBuild(false); show("shout", false); show("craft", false); showBoard(false); } else if (e.code === "Tab") { showBoard($("board").hidden); play("ui"); } else if (e.code === "KeyM") toggleMute();
 });
-// E, the Work button or a click on the rack opens it, unless you are pointing at a job to do right here.
-function rackFirst(m, job) {
-  if (!atRack(m)) return false;
-  return unarmed(m) || World.prototype.rackFirst(m, V.rackUp(), job);
-}
-function openRack(clicked) {
-  const m = me();
-  if (!m || building || !atRack(m)) return false;
-  const open = !$("craft").hidden && craftAt === "rack";
-  if (!open && !clicked && !rackFirst(m, World.prototype.findWork.call(V, doing(m)))) return false;
-  keys.delete("KeyE"); // this press opened a menu, so it should not also start work
-  toggleCraft("rack"); play("ui");
-  return true;
-}
 let wheelAt = 0;
 canvasEl.addEventListener("wheel", (e) => { if (!playing() || typing() || performance.now() - wheelAt < 130 || Math.abs(e.deltaY) < 4) return; wheelAt = performance.now(); building && building !== "x" ? turn(e.deltaY > 0 ? 1 : -1) : nextGun(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 // Turns what you are about to build, or whatever finished thing you are pointing at.
@@ -1024,7 +996,6 @@ const press = (e) => {
   const m = me();
   if (m?.kit && !building && (e.pointerType === "touch" || e.button === 0)) return useKit(m, kitAt(m, e.clientX, e.clientY));
   if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
-  if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (V.rackUp() && Math.hypot(x - V.rackUp().x, y - V.rackUp().y) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
   if (e.button === 0) { mouse.left = true; painted = ""; if (building) placeAt(e.clientX, e.clientY); } else if (e.button === 2) { if (buildOpen) { toggleBuild(false); play("ui"); } else mouse.right = true; } // the click that puts the build menu away does nothing else
 };
@@ -1067,7 +1038,7 @@ if (isTouch) {
     const end = (e) => { if (e.pointerId === pid) { pid = null; const m = me(); if (k === "aim" && m?.kit && e.type === "pointerup") useKit(m, kitStick(m, sticks.aim)); sticks[k] = [0, 0]; knob.style.transform = ""; } };
     n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
   }
-  $("tWork").addEventListener("pointerdown", (e) => { wake(); stow(); if (openRack()) return; workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
+  $("tWork").addEventListener("pointerdown", (e) => { wake(); stow(); workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
   for (const t of ["pointerup", "pointercancel"]) $("tWork").addEventListener(t, () => (workHeld = false));
 }
 
@@ -1205,7 +1176,6 @@ function hint(m, job, work) {
     ui.hint = !o ? { s: `Aim, or tap where it should go, to use the ${SKILLS[m.role].name.toLowerCase()}`, x: body.x, y: body.y + 44 } : there ? { s: kitSays(m, o), x: q.rx ?? q.x, y: (q.ry ?? q.y) + 44 } : { s: kitSays(m, o), x: body.x, y: body.y + 56 };
     return;
   }
-  if (rackFirst(m, job)) { if ($("craft").hidden) ui.hint = { s: `${isTouch ? "Tap Work" : "E"} to use the weapon rack`, x: V.rackUp().x, y: V.rackUp().y + 34 }; return; }
   if (job) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const buried = job.i !== undefined && V.strays.some((o) => o.l === m.l && o.i === job.i);
@@ -1250,7 +1220,6 @@ function loop(now) {
     if (tour) runTour(dt);
     else { R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > innerHeight ? (R.w / R.zoom) * 0.17 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60; }
   }
-  R.guns = V.rack; if (!m) R.beckon = false;
   R.frame(V, m, ui, now, dt);
   pingWheel(now);
   if (screen === "lobby" && stage && room && !tour) drawLineup(now, dt);

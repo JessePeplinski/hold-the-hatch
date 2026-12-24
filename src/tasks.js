@@ -5,7 +5,7 @@
 // A digit is the layer. Of the things people build, e is electrical (Sparky), g is a garden bed (Farmer) and k is a cookfire (Cook).
 const BUILDS = ["builder", "armorer", "gunner"], BELOW = ["builder", "digger", "sparky"], WIRES = ["sparky", "builder"], BEDS = ["farmer", "builder", "cook"], FIRES = ["cook", "builder", "farmer"];
 export const SUITS = {
-  rack: ["builder", "armorer"], weld: ["builder", "sparky"],
+  weld: ["builder", "sparky"],
   frames0: BUILDS, broken0: BUILDS, hurt0: BUILDS, frames1: BELOW, broken1: BELOW, hurt1: BELOW,
   frames0e: WIRES, broken0e: WIRES, hurt0e: WIRES, frames1e: WIRES, broken1e: WIRES, hurt1e: WIRES,
   frames1g: BEDS, broken1g: BEDS, hurt1g: BEDS, frames1k: FIRES, broken1k: FIRES, hurt1k: FIRES,

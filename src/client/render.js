@@ -657,13 +657,6 @@ export class Renderer {
     this.flat("ring", x, y, 1.6, 17 + pulse * 5, "#ffd24a", 0.8); this.light(x, y, 30, 90, "#ffd98a", 0.8);
     this.beam([x, 24, y], [x, 200, y], 8, "#ffc83a", 0.12 + 0.05 * pulse);
   }
-  // The weapon rack shows exactly what is left on it. It glows until you have a gun.
-  rack(m, x, y) {
-    (this.guns || []).slice(0, 3).forEach((k, i) => this.put(k, M(m, -(k === "sniper" ? 13 : 9), 39 - i * 8, 1)));
-    this.put("pistol", M(m, -14, 14, 1)); this.put("pistol", M(m, 3, 14, 1));
-    this.light(x, y + 16, 40, 90, "#ffd98a", 0.8);
-    if (this.beckon) { this.flat("ring", x, y, 1.6, 26 + (this.now / 40) % 24, "#ffd24a", 0.8); this.beam([x, 40, y], [x, 260, y], 13, "#ffc83a", 0.16 + 0.06 * Math.sin(this.now / 260)); }
-  }
   swing(l, x, y, h, a) {
     for (let k = -3; k <= 3; k++) { const b = a + k * 0.26; this.bit({ l, x: x + Math.cos(b) * 30, y: y + Math.sin(b) * 30, h, vx: Math.cos(b) * 60, vy: Math.sin(b) * 60, vh: 0, t: 0.14, c: C3("#f4f0e4"), size: 7, add: true, k: 0.8 }); }
   }
@@ -701,7 +694,7 @@ export class Renderer {
   struct(s, v, L, dt) {
     const { x, y } = s, now = this.now, rot = (-(s.rot || 0) * Math.PI) / 2, under = s.mnt && v.structs.get(v.grid[s.l][s.cy * W + s.cx]);
     const base = under ? (BUILD[under.k].post ? 74 : TOP[under.k] || 0) : 0;
-    s.top = base + ({ main: 58, tower: 62, tesla: 42, gate: 34, mine: 10, garden: 22, rack: 48 }[rootOf(s.k)] || 32);
+    s.top = base + ({ main: 58, tower: 62, tesla: 42, gate: 34, mine: 10, garden: 22 }[rootOf(s.k)] || 32);
     if (s.done < 1 && s.k !== "breach") {
       const m = M(null, x, base, y, rot);
       if (s.ruin) { if (!s.mnt) this.put("rubble", M(null, x, 0, y, s.id)); this.put("frame", m, WHITE, "#ff4a36", 0.8); if (Math.random() < dt * 2) this.puff(s.l === 2 ? L : s.l, x, y, 1, "#3f3833", 5, 1.4, 12, 8, 26); }
@@ -737,7 +730,6 @@ export class Renderer {
       this.build(s.k, m, s, v);
       if (s.off) { /* dark until it has power */ }
       else if (BUILD[s.k].zap) { if (s.hot) this.charged(l, x, y, base, now, dt); this.light(x, y, base + 40, 120, "#8fe8ff", 0.8 + Math.sin(now / 70) * 0.1); if (Math.random() < dt * 6) { const a = Math.random() * TAU; this.lines.push({ l, a: [x, base + 34, y], b: [x + Math.cos(a) * 13, base + 26 + rnd(9), y + Math.sin(a) * 13], t: 0.07, life: 0.07, c: "#9fefff", w: 1 }); } }
-      else if (s.k === "rack") this.rack(m, x, y);
       else if (BUILD[s.k].post) this.light(x, y, 72, 130, "#ffe2a0", 0.7);
       else if (s.k === "gate") this.light(x, y, 32, 56, "#8dff6a", 0.4);
       else if (s.k === "garden") this.light(x, y, 40, s.grow >= 1 ? 96 : 74, s.grow >= 1 ? "#ff9ad0" : "#c46bff", 0.75);
@@ -878,7 +870,7 @@ export class Renderer {
     this.legs(M(null, x, h + POSE.up, y, -a + g.turn, 0, 0, POSE.size), g.back ? -phase : phase, run, g.air, bob / POSE.size);
     // The other gun hangs across their back, where everybody can see it.
     // With their job's item in their hands, both guns are back there, crossed.
-    for (const [i, spare] of (p.own || []).filter((k) => (p.kit || k !== p.gun) && k !== "fists").entries()) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, i ? M(this.chest, -13.5, 2.5 - Math.sin(a) * mid, -Math.cos(a) * mid, Math.PI / 2, 0, Math.PI - a) : M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
+    for (const [i, spare] of (p.own || []).filter((k) => (p.kit || k !== p.gun)).entries()) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, i ? M(this.chest, -13.5, 2.5 - Math.sin(a) * mid, -Math.cos(a) * mid, Math.PI / 2, 0, Math.PI - a) : M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
     if (!p.kit) p.kitAt = 0;
     if (p.kit) {
       // Out in front, a hand on each side. It comes up from the hip.
@@ -984,7 +976,7 @@ export class Renderer {
       this.gl.render(sc, cam);
       const c = canvas(112, 112); c.getContext("2d").drawImage(this.el, 0, 0); this.pics[k] = c;
     };
-    for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "rack" ? 25 : k === "press" ? 25 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "rack" ? 21 : k === "press" ? 19 : k === "mine" ? 2 : 12);
+    for (const k of Object.keys(BUILD)) if (BUILD[k].cost) shoot(k, () => this.build(k, M(null, 0, 0, 0, k === "stove" ? 0.3 : -0.35)), k === "tower" ? 27 : k === "press" ? 25 : k === "mine" ? 13 : 20.5, k === "tower" ? 25 : k === "press" ? 19 : k === "mine" ? 2 : 12);
     for (const k of GUNS) shoot(k, () => this.put(k, M(null, -10, 0, 0, 0.35, 0, 0, 1.15)), 14.5, 0);
     shoot("nade", () => this.put("nade", M(null, 0, -1, 0, 0, 0, 0.2)), 5.5, 0); shoot("band", () => this.put("band", M(null, 0, -4, 0, 0.4)), 11, 0);
     for (const k of ["hammer", "pick", "wrench"]) shoot(k, () => this.put(k, M(null, -6, -5, 0, 0.5, 0, 0.75)), 9.5, 0);
@@ -1096,7 +1088,7 @@ export class Renderer {
     const colors = L ? { 0: "#8a6a4c", 2: "#c57f4b", 3: "#3b4252", 4: "#ffd75e", 5: "#5fe0c8" } : { 6: "#3d3026", 7: "#77726a", 8: "#a0604a", 9: "#5fe0c8", 10: "#3f8496", 11: "#b3a78f", 12: "#d9ccb0", 13: "#b6e07b", 14: "#ffcf6b", 15: "#ff9d92", 16: "#ffcf6b", 18: "#8fc3d6", 20: "#6d5a40" };
     if (!L) { c.fillStyle = "#6a645a"; for (const [x, y, w, h] of [[0, MID - 1, W, 3], [MID - 1, 0, 3, W], ...[-1, 1].flatMap((q) => [[0, MID + 0.5 + q * STREET - 1, W, 2], [MID + 0.5 + q * STREET - 1, 0, 2, W]])]) c.fillRect(x * s, y * s, w * s, h * s); c.fillStyle = "#7d705a"; for (const [, x, y, w, h] of v.places) c.fillRect(x * s, y * s, w * s, h * s); }
     for (let i = 0; i < W * W; i++) { const k = colors[v.terr[L][i]]; if (k) { c.fillStyle = k; c.fillRect((i % W) * s, ((i / W) | 0) * s, s + 0.3, s + 0.3); } }
-    for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : isWall(q.k) ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
+    for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : isWall(q.k) ? "#e8dcc0" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }
     c.fillStyle = "#ff4a3a"; for (const e of v.robots.values()) if (e.l === L) { const b = e.big && e.k !== "seg" ? 20 : e.big ? 9 : BOTS[e.k].boss ? 9 : 3.4; c.fillRect((e.rx / T) * s - b / 2, (e.ry / T) * s - b / 2, b, b); }
     for (const p of this.pings.values()) if (p.l === L) { const r = 4 + 5 * (((performance.now() - p.born) / 900) % 1); c.strokeStyle = p.color; c.lineWidth = 2; c.beginPath(); c.arc((p.x / T) * s, (p.y / T) * s, r, 0, TAU); c.stroke(); c.fillStyle = p.color; c.beginPath(); c.arc((p.x / T) * s, (p.y / T) * s, 2.5, 0, TAU); c.fill(); }

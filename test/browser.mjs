@@ -37,7 +37,7 @@ await a.keyboard.press("Escape"); await a.keyboard.down("KeyW"); await a.waitFor
 await a.screenshot({ path: "shots/5-surface.png" });
 await p.screenshot({ path: "shots/6-phone.png" });
 await p.tap("#buildBtn"); await p.waitForSelector("#build:not([hidden])"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6b-phone-build.png" }); await p.tap("#build .shut"); await p.waitForSelector("#gear", { state: "visible" }); step("phone build menu opens and closes");
-await p.tap("#craftBtn"); await p.waitForSelector("#craftList button"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6c-phone-rack.png" }); await p.tap("#craftShut"); step("phone craft menu opens and closes");
+await p.tap("#craftBtn"); await p.waitForSelector("#craftList button"); await p.waitForTimeout(200); await p.screenshot({ path: "shots/6c-phone-craft.png" }); await p.tap("#craftShut"); step("phone craft menu opens and closes");
 const box = await p.$eval("#moveStick", (n) => { const r = n.getBoundingClientRect(); return [r.x + 60, r.y + 60]; });
 const cdp = await p.context().newCDPSession(p); const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 const where = () => p.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; });
@@ -55,8 +55,8 @@ for (let n = 0; n < 12; n++) {
   await a.keyboard.down(key); await a.waitForTimeout(150); await a.keyboard.up(key);
 }
 // Scavenge: walk to the nearest gun on the surface and hold E.
-if ((await mine()).gun !== "fists") throw new Error("should start unarmed");
-await a.screenshot({ path: "shots/4a-fists.png" });
+if ((await mine()).gun !== "pistol") throw new Error("should start with a pistol");
+await a.screenshot({ path: "shots/4a-pistol.png" });
 // Pushing into a corner gets nowhere, so after a press that did not move us, try the other direction.
 const walkTo = async (x, y, near, tries = 90) => { let was, stuck = false; for (let n = 0; n < tries; n++) { const m = await a.evaluate(() => { const h = window.__hatch(); return { x: h.x, y: h.y }; }), dx = x - m.x, dy = y - m.y; if (Math.hypot(dx, dy) < near) return; stuck = !!was && Math.hypot(m.x - was.x, m.y - was.y) < 0.5 && !stuck; was = m; const key = Math.abs(dx) > Math.abs(dy) !== stuck ? (dx > 0 ? "KeyD" : "KeyA") : dy > 0 ? "KeyS" : "KeyW"; await a.keyboard.down(key); await a.waitForTimeout(Math.min(90, Math.max(30, Math.abs(key === "KeyD" || key === "KeyA" ? dx : dy) * 5))); await a.keyboard.up(key); } throw new Error("could not walk there"); };
 // Around whatever is in the way, tile by tile, turning only at corners.
@@ -74,33 +74,19 @@ const route = async (tx, ty, again = 4) => {
 const gun = await a.evaluate(() => { const { V, x, y } = window.__hatch(); return V.strays.filter((o) => !o.l).sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))[0]; });
 await route(gun.x, gun.y - T); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-gun.png" });
 await a.keyboard.down("KeyE"); await a.waitForFunction((k) => window.__hatch().me.gun === k, gun.k); await a.keyboard.up("KeyE"); step("picked up a " + gun.k + " from the ground");
-// The rack: walk home, build one and take a pistol from it.
+// Bandages and grenades: walk home and make some.
 const px = (n) => MID_PX + n * T;
-await route(px(5), px(-1)); await a.waitForTimeout(500);
-if (!(await a.evaluate(() => window.__hatch().V.rackUp()))) {
-  await a.keyboard.press("b"); await a.click('#build [data-k="rack"]');
-  const [sx, sy] = await a.evaluate(([x, y]) => { const { R } = window.__hatch(); let best = [0, 0], bd = 1e9; for (let sx = 300; sx < 1200; sx += 6) for (let sy = 120; sy < 680; sy += 6) { const [wx, wy] = R.toWorld(sx, sy), d = Math.hypot(wx - x, wy - y); if (d < bd) (bd = d), (best = [sx, sy]); } return best; }, [px(6), px(-2)]);
-  await a.mouse.move(sx, sy); await a.waitForTimeout(200); await a.screenshot({ path: "shots/4a-rack-ghost.png" });
-  await a.mouse.down(); await a.waitForTimeout(80); await a.mouse.up(); await a.keyboard.press("Escape");
-  await a.keyboard.down("KeyE"); await a.waitForFunction(() => window.__hatch().V.rackUp()); await a.keyboard.up("KeyE"); step("built the weapon rack");
-}
-await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack.png" });
-await a.keyboard.press("e"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4a-rack-menu.png" });
-if (gun.k !== "pistol") { await a.click("#rackList button:nth-child(1)"); await a.waitForFunction(() => window.__hatch().me.gun === "pistol"); step("took a pistol from the rack"); } else await a.click("#craftShut");
-const special = gun.k;
+await route(px(0), px(-3)); await a.waitForTimeout(500);
 const stock = () => a.$$eval("#craftList button b", (ns) => ns.map((n) => n.textContent).join());
 await a.keyboard.press("c"); await a.waitForSelector("#craft:not([hidden])"); await a.waitForTimeout(300); await a.screenshot({ path: "shots/4b-craft.png" });
-if ((await stock()) !== "Bandage" || (await a.isVisible("#rackList"))) throw new Error("C should only offer bandages"); step("C only offers bandages");
-await a.keyboard.press("e"); await a.waitForTimeout(300); if (!(await stock()).endsWith("Rocket tube,Grenade")) throw new Error("the rack should offer guns and grenades"); step("E at the rack offers guns and grenades");
-const pickGun = special === "shotgun" ? ["Rifle", "rifle"] : ["Shotgun", "shotgun"];
-await a.click(`#craftList button:has(b:text-is("${pickGun[0]}"))`, { timeout: 40000 }); // helpers may have spent the scrap
- await a.waitForFunction((k) => window.__hatch().me.gun === k, pickGun[1], { timeout: 4000 }); step("crafted a " + pickGun[1]); await a.keyboard.press("e"); await a.waitForSelector("#craft", { state: "hidden" });
-await a.keyboard.press("e"); await a.waitForSelector("#craft:not([hidden])"); await a.keyboard.down("KeyA"); await a.waitForSelector("#craft", { state: "hidden" }); await a.keyboard.up("KeyA"); await a.keyboard.press("e"); await a.waitForTimeout(200);
-if (await a.isVisible("#craft")) throw new Error("the rack opened from too far away"); step("walking away closes the rack, and E does nothing there");
+if ((await stock()) !== "Bandage,Grenade") throw new Error("C should offer bandages and grenades, not " + (await stock())); step("C offers bandages and grenades");
+const nades = (await mine()).nade; await a.click('#craftList button:has(b:text-is("Grenade"))', { timeout: 40000 }); await a.waitForFunction((n) => window.__hatch().me.nade > n, nades); step("made a grenade");
+await a.keyboard.press("c"); await a.waitForSelector("#craft", { state: "hidden" });
+if (await a.$('#build [data-k="rack"]')) throw new Error("the weapon rack is still in the build bar");
 await a.mouse.move(900, 200); await a.keyboard.press("Space"); if (!(await mine()).air) throw new Error("jump did nothing");
-await a.keyboard.press("g"); await a.waitForTimeout(450); await a.screenshot({ path: "shots/4c-grenade.png" }); if ((await mine()).nade !== 1) throw new Error("grenade not thrown"); step("jumped and threw a grenade");
+await a.keyboard.press("g"); await a.waitForTimeout(450); await a.screenshot({ path: "shots/4c-grenade.png" }); if ((await mine()).nade !== nades) throw new Error("grenade not thrown"); step("jumped and threw a grenade");
 await a.waitForTimeout(420); await a.screenshot({ path: "shots/4d-boom.png" });
-await a.keyboard.press("z"); await a.waitForTimeout(250); if ((await mine()).gun === pickGun[1]) throw new Error("weapon did not switch"); step("switched weapon");
+await a.keyboard.press("z"); await a.waitForTimeout(250); if ((await mine()).gun === gun.k) throw new Error("weapon did not switch"); step("switched weapon");
 await a.keyboard.press("1"); await a.waitForTimeout(200); if (!(await a.evaluate(() => { const { me } = window.__hatch(); return me.gun === me.own[0] && me.own.length === 2; }))) throw new Error("number key did not switch weapon, or not two guns"); await a.keyboard.press("2"); await a.waitForTimeout(200);
 // Each player only sees their own tasks, and always has some.
 {

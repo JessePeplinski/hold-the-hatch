@@ -85,7 +85,7 @@ export function follow(p, now, dt, quick, pool) {
   if (p.load) p.asked = 0;
   const rate = (quick ? ARMORER.load : 1) / w.load;
   if (p.load || (p.asked && now - p.asked < 500)) {
-    const r = (p.rl ||= { gun: p.gun, n: Math.max(1, Math.min(w.mag - p.mag, w.use ? Math.floor(pool / w.use) : w.mag)), at: 0, was: 0, sure: false });
+    const r = (p.rl ||= { gun: p.gun, n: Math.max(1, Math.min(w.mag - p.mag, Math.floor(pool / w.use))), at: 0, was: 0, sure: false });
     r.was = r.at; r.at += rate * dt;
     if (p.load) {
       const real = p.load + ((now - p.at) / 1000) * rate; r.sure = true;

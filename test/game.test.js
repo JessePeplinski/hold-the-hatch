@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, SIZE, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
+import { W, T, MID, SIZE, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor, LOOT, GEAR } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
 const run = (g, s) => { for (let i = 0; i < s * 20; i++) g.step(0.05); };
-const solo = (role = "builder") => { const g = new World(4); const p = g.addPlayer("a", "Ann", role); g.arm(p, "rifle"); g.scrap = 500; g.food = 50; return [g, p]; };
+const solo = (role = "builder") => { const g = new World(4); const p = g.addPlayer("a", "Ann", role); p.own = new Set(["rifle"]); p.gun = "rifle"; g.scrap = 500; g.food = 50; return [g, p]; };
 const put = (g, p, l, cx, cy) => { p.l = l; p.x = p.inp.x = mid(cx); p.y = p.inp.y = mid(cy); };
 const wall = (g, l, cx, cy, k = "wall") => { g.terr[l][cy * W + cx] = 0; return g.addStruct(k, l, cx, cy, true); };
 
@@ -287,13 +287,12 @@ test("a turret sees further the way it faces", () => {
   assert.equal(shoots(0), true); assert.equal(shoots(2), false);
 });
 
-test("weapons are crafted at the rack, and each one hurts", () => {
-  const [g, p] = solo(); g.addStruct("rack", 0, MID + 1, MID - 4, true); put(g, p, 0, MID, MID - 12); g.command(p, ["g", "shotgun"]); assert.ok(!p.own.has("shotgun"), "too far from the rack");
+test("guns cannot be made, and each one hurts", () => {
+  const [g, p] = solo(); put(g, p, 0, MID, MID - 3); g.scrap = 2000; assert.equal(BUILD.rack, undefined);
+  for (const k of [...Object.keys(WEAPONS), "__proto__"]) { g.command(p, ["g", k]); g.command(p, ["k", k]); } assert.deepEqual([...p.own], ["rifle"]); assert.equal(g.scrap, 2000);
   g.command(p, ["w", "rocket"]); assert.equal(p.gun, "rifle", "cannot hold what you do not own");
-  put(g, p, 0, MID, MID - 3); g.scrap = 2000;
-  g.command(p, ["g", "pistol"]); assert.ok(!p.own.has("pistol"), "pistols only come from the rack");
   for (const k of Object.keys(WEAPONS)) {
-    if (WEAPONS[k].cost) g.command(p, ["g", k]); else g.arm(p, k);
+    g.arm(p, k);
     assert.equal(p.gun, k); p.cd = 0;
     const far = WEAPONS[k].melee ? 50 : 110, e = g.spawnRobot("brute", 0, p.x, p.y - far); e.still = 99; let n = 0;
     while (e.hp === e.max && n++ < 40) { e.x = p.x; e.y = p.y - far; aim(g, p, e.x, e.y, 1); g.step(0.05); }
@@ -303,56 +302,70 @@ test("weapons are crafted at the rack, and each one hurts", () => {
 
 const hold = (g, p, o, t = 0.2) => { p.l = o.l; p.x = p.inp.x = o.x + 20; p.y = p.inp.y = o.y; aim(g, p, o.x, o.y, 2); run(g, t); aim(g, p, o.x, o.y, 0); };
 
-test("guns are scattered on both levels, within reach, more for bigger crews", () => {
-  for (const [n, want] of [[1, 4], [6, 4], [16, 8]]) for (let seed = 0; seed < 25; seed++) {
-    const g = new World(seed); for (let k = 0; k < n; k++) g.addPlayer("p" + k, "P", "medic");
-    g.begin();
-    assert.equal(g.strays.length, want); assert.equal(g.rack.length, 0); assert.equal(g.rackUp(), null);
-    for (const l of [0, 1]) assert.equal(g.strays.filter((o) => o.l === l).length, want / 2);
-    const better = g.strays.filter((o) => o.k !== "pistol"); assert.ok(better.length >= 2 && better.length <= want / 2); assert.equal(new Set(better.map((o) => o.l)).size, 2, "one worth finding on each level");
-    for (const o of g.strays) { const d = Math.hypot(o.x - mid(MID), o.y - mid(MID)) / T; assert.ok(d > 6 && d < 16); assert.equal(g.terr[o.l][o.i], o.l, "open ground up top, plain dirt below"); }
+test("better guns are scattered near the shelter and inside the town, about one each", () => {
+  for (const map of MAP_IDS) for (const [n, want] of [[1, 4], [6, 6], [16, 16]]) for (let seed = 0; seed < 12; seed++) {
+    const g = new World(seed, map), at = `${map} ${n} ${seed}`; for (let k = 0; k < n; k++) g.addPlayer("p" + k, "P", "medic");
+    g.begin(); assert.equal(g.strays.length, want, at); assert.ok(g.strays.every((o) => o.k !== "pistol"), "everybody has a pistol already");
+    const open = reachable(g), home = (o) => g.places.find(([, x, y, w, h]) => o.i % W > x && o.i % W < x + w - 1 && o.i / W >= y + 1 && o.i / W < y + h - 1);
+    const town = g.strays.slice(0, want / 2), near = g.strays.slice(want / 2);
+    assert.ok(town.every((o) => o.l === 0 && home(o) && open.has(o.i) && LOOT.town.includes(o.k)), at + " in buildings you can walk into"); assert.equal(new Set(town.map(home)).size, town.length, at + " one to a building");
+    for (const l of [0, 1]) assert.equal(near.filter((o) => o.l === l).length, l ? Math.floor(want / 4) : Math.ceil(want / 4), at);
+    for (const o of near) { const d = Math.hypot(o.x - mid(MID), o.y - mid(MID)) / T; assert.ok(d > 6 && d < 16); assert.equal(g.terr[o.l][o.i], o.l, "open ground up top, plain dirt below"); assert.ok(LOOT.near.includes(o.k)); }
+    assert.equal(new Set(g.strays.map((o) => o.l * 1e6 + o.i)).size, want, at + " one to a tile");
   }
 });
 
 test("a second gun goes in your hand and the first on your back, even before the first wave", () => {
   const g = new World(4), p = g.addPlayer("a", "Ann", "builder"); g.begin();
   const up = g.strays.filter((o) => o.l === 0), low = g.strays.find((o) => o.l === 1);
-  hold(g, p, up[0]); assert.equal(p.gun, up[0].k); assert.ok(!p.own.has("fists")); assert.equal(g.strays.length, 3);
-  const first = p.gun === "rifle" ? "smg" : "rifle"; p.own = new Set([first]); p.gun = first; run(g, 0.1); hold(g, p, up[1]);
-  assert.equal(p.gun, up[1].k, "a second goes in your hand"); assert.deepEqual([...p.own], [first, up[1].k], "and the first on your back"); assert.equal(g.strays.length, 2, "nothing is left behind");
+  hold(g, p, up[0]); assert.equal(p.gun, up[0].k, "it goes in your hand"); assert.deepEqual([...p.own], ["pistol", up[0].k], "and the pistol on your back"); assert.equal(g.strays.length, 3, "nothing is left behind");
   g.wave = 0; const q = g.addPlayer("b", "Bo", "medic");
-  hold(g, q, low, 0.3); assert.equal(q.gun, "fists", "still under the dirt"); hold(g, q, low, 1.5); assert.equal(q.gun, low.k);
+  hold(g, q, low, 0.3); assert.equal(q.gun, "pistol", "still under the dirt"); hold(g, q, low, 1.5); assert.equal(q.gun, low.k);
 });
 
-test("everybody starts unarmed, with fists that only reach what is close", () => {
-  const g = new World(4), p = g.addPlayer("a", "Ann", "builder"); g.begin(); g.animals.clear();
-  assert.equal(p.gun, "fists"); assert.deepEqual([...p.own], ["fists"]); put(g, p, 0, MID, MID - 12);
-  const punch = (far) => { const e = g.spawnRobot("brute", 0, p.x, p.y - far); e.still = 99; p.cd = 0; aim(g, p, e.x, e.y, 1); g.step(0.05); aim(g, p, e.x, e.y, 0); const hit = e.max - e.hp; g.robots.delete(e.id); return hit; };
-  assert.ok(punch(40) > 0); assert.equal(punch(110), 0);
+test("everybody starts with a loaded pistol, bots and latecomers too", () => {
+  const g = new World(4), p = g.addPlayer("a", "Ann", "builder"), bot = g.addPlayer("b", "Bo", "medic", true); g.begin(); g.animals.clear(); g.wave = 3;
+  for (const q of [p, bot, g.addPlayer("c", "Cy", "cook")]) { assert.equal(q.gun, "pistol"); assert.deepEqual([...q.own], ["pistol"]); assert.equal(g.clip(q), WEAPONS.pistol.mag); }
+  put(g, p, 0, MID, MID - 12); const hit = (far) => { const e = g.spawnRobot("brute", 0, p.x, p.y - far); e.still = 99; p.cd = 0; aim(g, p, e.x, e.y, 1); g.step(0.05); aim(g, p, e.x, e.y, 0); const n = e.max - e.hp; g.robots.delete(e.id); return n; };
+  assert.ok(hit(110) > 0); assert.equal(g.clip(p), WEAPONS.pistol.mag - 1);
+  // Out of ammo altogether, only fists are left, and they reach what is close.
+  p.mag.pistol = 0; p.load = 0; g.ammo = 0; assert.ok(hit(40) > 0); assert.equal(hit(110), 0);
 });
 
-test("the crew builds one weapon rack, on either level, and guns are only crafted there", () => {
-  const [g, p] = solo(), q = g.addPlayer("b", "Bo", "medic"); g.scrap = 500; g.rack = ["sniper", "smg"];
-  put(g, p, 0, MID, MID - 3); put(g, q, 0, MID + 1, MID - 3);
-  g.command(q, ["k", "pistol"]); g.command(q, ["g", "shotgun"]); assert.equal(q.gun, "fists", "no rack, no guns"); g.command(q, ["g", "band"]); assert.equal(q.band, 3, "bandages are still made at the hatch"); g.command(q, ["g", "nade"]); assert.equal(q.nade, 2, "grenades are not");
-  g.command(p, ["b", "rack", MID, MID - 4, 0]); const s = g.structs.get(g.grid[0][(MID - 4) * W + MID]); assert.equal(s.k, "rack");
-  g.command(q, ["k", "pistol"]); assert.equal(q.gun, "fists", "not until it is finished");
-  aim(g, p, s.x, s.y, 2); run(g, 3); assert.equal(s.done, 1);
-  assert.match(g.canPlace(p, "rack", MID + 2, MID - 4), /already/);
-  g.command(q, ["k", "sniper"]); assert.equal(q.gun, "sniper"); assert.deepEqual([...q.own].sort(), ["pistol", "sniper"]); assert.deepEqual(g.rack, ["smg"]);
-  g.command(q, ["k", "smg"]); assert.ok(!q.own.has("smg"), "one spare each"); g.command(q, ["k", "__proto__"]); g.command(q, ["g", "shotgun"]); assert.equal(q.gun, "shotgun");
-  g.command(q, ["g", "nade"]); assert.equal(q.nade, 3, "grenades are made at the rack");
-  g.phase = "wave"; g.endWave(); g.command(q, ["k", "smg"]); assert.equal(q.gun, "smg", "another pick after a wave");
-  put(g, q, 1, MID, MID - 4); assert.ok(!g.nearRack(q), "not through the floor");
-  g.command(p, ["x", MID, MID - 4]); assert.equal(g.rackUp(), null); put(g, p, 1, MID, MID - 3); assert.equal(g.canPlace(p, "rack", MID, MID - 4), null, "it can go underground instead");
+test("a helper bot with no ammo left goes in by hand, and shoots again once there is some", () => {
+  const [g] = solo(), b = g.addPlayer("z", "Dot", "gunner", true); put(g, b, 0, MID + 6, MID); g.phase = "wave"; g.queue = [{ k: "scuttler", at: 1e9 }]; g.scrap = 0; g.ammo = 0; b.mag.pistol = 0; b.nade = 0; b.rest = 1e9; // no ammo drum either
+  const e = g.spawnRobot("brute", 0, b.x + T * 4, b.y); e.still = 1e9; e.stun = 1e9; e.hp = e.max = 1e5; run(g, 4); const by = e.max - e.hp; assert.ok(by > 0, "it lands punches"); assert.equal(g.clip(b), 0);
+  g.ammo = 12; run(g, 2); assert.ok(g.ammo < 12, "it reloaded"); assert.ok(e.max - e.hp > by);
+});
+
+test("bandages and grenades are made at the hatch or a workshop", () => {
+  const [g, p] = solo(); g.scrap = 500; p.nade = p.band = 0;
+  put(g, p, 0, MID, MID - 12); g.command(p, ["g", "nade"]); g.command(p, ["g", "band"]); assert.equal(p.nade + p.band, 0, "too far away");
+  put(g, p, 0, MID, MID - 3); g.command(p, ["g", "nade"]); g.command(p, ["g", "band"]); assert.equal(p.nade, 1); assert.equal(p.band, 1); assert.equal(g.scrap, 500 - GEAR.nade.cost - GEAR.band.cost);
+  const s = g.addStruct("shop", 1, MID + 10, MID, true); for (let x = 8; x < 12; x++) g.terr[1][MID * W + MID + x] = 0; put(g, p, 1, MID + 9, MID); assert.ok(s); g.command(p, ["g", "nade"]); assert.equal(p.nade, 2);
+  p.nade = GEAR.nade.max; g.command(p, ["g", "nade"]); assert.equal(p.nade, GEAR.nade.max);
 });
 
 test("found guns go to whoever dug them up, spares and bot finds are left for the crew", () => {
-  const [g, p] = solo(), b = g.addPlayer("z", "Dot", "digger", true); g.rand = () => 0;
-  g.find(p, 9); assert.equal(g.strays.length, 1, "already owns a rifle, and there is no rack, so it stays on the ground");
-  g.addStruct("rack", 0, MID + 3, MID, true); g.find(p, 9); assert.equal(g.rack.length, 1);
-  p.own.delete("rifle"); g.find(p, 8); assert.ok(p.own.has("rifle")); g.find(b, 5); assert.equal(g.rack.length, 2); assert.equal(b.own.size, 1);
-  g.find(p, 1); g.rand = () => 0.99; g.find(p, 8); assert.equal(g.rack.length, 2); assert.ok(FINDS[8].odds < 0.99);
+  const [g, p] = solo(), b = g.addPlayer("z", "Dot", "digger", true); g.rand = () => 0; p.own = new Set(["pistol"]); p.gun = "pistol";
+  g.find(p, 8); assert.equal(p.gun, "rifle"); assert.equal(g.strays.length, 0); g.find(p, 8); assert.equal(g.strays.length, 1, "hands full, so it stays on the ground");
+  g.find(b, 5); assert.equal(g.strays.length, 2); assert.equal(b.own.size, 1);
+  g.find(p, 1); g.rand = () => 0.99; g.find(p, 8); assert.equal(g.strays.length, 2); assert.ok(FINDS[8].odds < 0.99);
+});
+
+test("a supply drop always has guns, one for every four people, heavier in later waves", () => {
+  for (const [n, want] of [[1, 1], [4, 1], [5, 2], [16, 4]]) for (let seed = 0; seed < 10; seed++) {
+    const g = new World(seed); let p; for (let k = 0; k < n; k++) p = g.addPlayer("p" + k, "P", "medic"); g.wave = 3; g.find(p, 9, (MID - 12) * W + MID);
+    const got = [...g.strays.map((o) => o.k), p.gun]; assert.equal(got.length, want); assert.equal(new Set(got).size, want, "all different"); assert.ok(!got.includes("pistol"));
+    assert.equal(new Set(g.strays.map((o) => o.i)).size, want - 1, "side by side, not in a pile"); assert.ok(g.strays.every((o) => !g.terr[0][o.i]), "none inside something solid");
+  }
+  const heavy = (wave) => { const g = new World(1), p = g.addPlayer("a", "A", "medic"); let c = 0; for (let k = 0; k < 400; k++) { p.own = new Set(["pistol"]); g.wave = wave; g.find(p, 9); if (["flamer", "rocket"].includes(p.gun)) c++; } return c / 400; };
+  const early = heavy(1), late = heavy(9); assert.ok(early > 0.05 && early < 0.28, "" + early); assert.ok(late > 0.5 && late < 0.75, "" + late);
+});
+
+test("guns left lying about never pile up without end, and old pistols go first", () => {
+  const [g] = solo(); g.dropGun("rifle", 0, 5); g.dropGun("pistol", 0, 6); for (let k = 0; k < LOOT.max; k++) g.dropGun("smg", 0, 200 + k);
+  assert.equal(g.strays.length, LOOT.max); assert.ok(!g.strays.some((o) => o.k === "pistol"));
 });
 
 test("a gun at your feet swaps before you chop the tree beside it, unless you point at the tree", () => {
@@ -366,31 +379,22 @@ test("a gun at your feet swaps before you chop the tree beside it, unless you po
   }
 });
 
-test("a press at the weapon rack opens it unless you point at another job", () => {
-  const [g] = solo(), rack = { k: "rack", x: 100, y: 100 }, at = (ax, ay) => ({ inp: { ax, ay } }), tree = { i: 5 * W + 5 }, tx = mid(5), ty = mid(5);
-  assert.ok(g.rackFirst(at(0, 0), rack, null));
-  assert.ok(g.rackFirst(at(100, 55), rack, { s: { k: "wall", x: 100, y: 180 } }), "closest to the cursor wins, even when it is off the rack");
-  assert.ok(!g.rackFirst(at(tx, ty), rack, tree)); assert.ok(!g.rackFirst(at(100, 100), rack, { s: rack }), "a broken rack gets fixed first");
-  const pal = { q: { x: 100, y: 180 } }; assert.ok(!g.rackFirst(at(100, 55), rack, pal), "a downed friend comes first"); assert.ok(g.rackFirst(at(100, 100), rack, pal));
-});
-
 test("you carry two guns, and a third swaps with the one in your hand", () => {
   const [g, p] = solo(); g.wave = 1; g.scrap = 500; put(g, p, 0, MID, MID - 9); const i = (MID - 9) * W + MID + 1; g.terr[0][i] = 0;
   g.arm(p, "pistol"); g.dropGun("smg", 0, i); const o = g.strays[0]; p.x = p.inp.x = o.x - 20; p.y = p.inp.y = o.y;
   run(g, 0.1); aim(g, p, o.x, o.y, 2); run(g, 2); assert.deepEqual([...p.own].sort(), ["rifle", "smg"]); assert.equal(p.gun, "smg"); assert.deepEqual(g.strays.map((s) => s.k), ["pistol"], "holding E swaps only once");
   aim(g, p, o.x, o.y, 0); run(g, 0.1); g.command(p, ["w", "rifle"]); aim(g, p, o.x, o.y, 2); run(g, 0.2); assert.deepEqual([...p.own].sort(), ["pistol", "smg"], "swaps whichever is in your hand"); assert.deepEqual(g.strays.map((s) => s.k), ["rifle"]);
-  aim(g, p, o.x, o.y, 0); g.addStruct("rack", 0, MID, MID - 4, true); put(g, p, 0, MID, MID - 3); g.command(p, ["w", "smg"]);
-  g.command(p, ["g", "sniper"]); assert.deepEqual([...p.own].sort(), ["pistol", "sniper"]); assert.deepEqual(g.rack, ["smg"], "at the rack, the old one goes on it");
-  g.rand = () => 0; g.find(p, 9); assert.equal(p.own.size, 2); assert.equal(g.rack.length, 2, "a found gun is left for the crew");
+  g.rand = () => 0; g.find(p, 9); assert.equal(p.own.size, 2); assert.equal(g.strays.length, 2, "a found gun is left for the crew");
   const n = g.strays.length; g.loot({ k: "boss", l: 0, x: 0, y: 0 }); assert.equal(p.own.size, 2); assert.equal(g.strays.length, n + 1, "boss loot lands at your feet");
 });
 
-test("helper bots leave scattered guns for people and build the rack if nobody has", () => {
-  const g = new World(4); const p = g.addPlayer("a", "Ann", "builder"); for (let k = 0; k < 5; k++) g.addPlayer("b" + k, "B" + k, ROLE_IDS[k], true);
-  g.begin(); const had = [...g.strays]; run(g, 70); assert.ok(had.every((o) => g.strays.includes(o))); assert.ok(![...g.structs.values()].some((s) => s.k === "rack"), "the first choice is yours");
-  run(g, 45); assert.ok(g.rackUp());
-  for (const q of g.players.values()) if (q !== p) assert.ok(q.own.has("pistol"), q.role + " got a gun");
-  assert.ok(had.every((o) => g.strays.includes(o))); assert.equal(p.gun, "fists");
+test("helper bots leave guns for people first, then pick up what is left near the shelter", () => {
+  const g = new World(4), p = g.addPlayer("a", "Ann", "builder"), bots = []; for (let k = 0; k < 5; k++) bots.push(g.addPlayer("b" + k, "B" + k, ROLE_IDS[k], true));
+  g.begin(); const had = [...g.strays], town = had.slice(0, 3); run(g, 110); assert.ok(had.every((o) => g.strays.includes(o)), "the first choice is yours"); assert.equal(p.gun, "pistol");
+  g.phase = "rest"; g.wave = 1; g.timer = 300; g.robots.clear(); g.queue = []; g.main.hp = g.main.max; for (const b of bots) { b.down = 0; b.hp = b.max; } run(g, 90);
+  assert.ok(bots.some((b) => b.own.size === 2), "now they help themselves"); assert.ok(town.every((o) => g.strays.includes(o)), "but the town stays yours");
+  // Something just dropped waits for a person a little longer.
+  const b = bots[0]; b.own = new Set(["pistol"]); g.dropGun("sniper", 0, (MID - 9) * W + MID); const o = g.strays.at(-1); assert.ok(!g.canLoot(b, o)); g.t += LOOT.wait + 1; assert.ok(g.canLoot(b, o)); assert.ok(g.canLoot({ ...p, own: new Set(["pistol"]) }, o));
 });
 
 test("grenades hurt groups and bandages heal you or a friend", () => {
@@ -488,11 +492,11 @@ test("first steps cover every job, and always say something", async () => {
   for (const role of ROLE_IDS) for (const touch of [false, true]) {
     assert.deepEqual([...stepsFor(role)].sort(), Object.keys(NAMES).sort());
     for (const c of CARDS) assert.ok(c.text(touch, role).length > 40 && !/undefined|NaN/.test(c.text(touch, role)), c.title);
-    for (const l of [0, 1]) for (const k of stepsFor(role)) { const V = { main: g.main, strays: g.strays || [], structs: g.structs, terr: g.terr, rackUp: () => null }, h = help(k, V, { x: me.x, y: me.y, l, role }, touch, () => true); assert.ok(h.text && !/undefined|NaN/.test(h.text), `${role} ${k}`); if (h.at) assert.ok(Number.isFinite(h.at.x + h.at.y)); if (touch) assert.ok(!/Press|WASD/.test(h.text), h.text); }
+    for (const l of [0, 1]) for (const k of stepsFor(role)) { const V = { main: g.main, strays: g.strays || [], structs: g.structs, terr: g.terr }, h = help(k, V, { x: me.x, y: me.y, l, role }, touch, () => true); assert.ok(h.text && !/undefined|NaN/.test(h.text), `${role} ${k}`); if (h.at) assert.ok(Number.isFinite(h.at.x + h.at.y)); if (touch) assert.ok(!/Press|WASD/.test(h.text), h.text); }
   }
 });
 
-test("guns reload from the shared pool, the pistol is free, and an empty gun is a club", async () => {
+test("guns reload from the shared pool, the pistol included, and an empty gun is a club", async () => {
   const { WEAPONS: G, AMMO } = await import("../src/defs.js");
   const [g, p] = solo(); g.begin();
   const crew = g.crew; assert.equal(g.ammo, AMMO.start * crew);
@@ -505,8 +509,9 @@ test("guns reload from the shared pool, the pistol is free, and an empty gun is 
   g.ammo = 10; p.mag.rifle = 1; pull(0.1); assert.ok(p.load > 0); run(g, 1.7); assert.equal(g.clip(p), 10); assert.equal(g.ammo, 0);
   // Switching guns stops a reload and costs nothing.
   g.ammo = 50; p.mag.rifle = 5; g.command(p, ["l"]); run(g, 0.3); g.command(p, ["w", "pistol"]); run(g, 2); assert.equal(g.ammo, 50); assert.equal(p.mag.rifle, 5);
-  // The pistol needs no pool.
-  g.ammo = 0; p.mag.pistol = 1; pull(0.1); run(g, 1.3); assert.equal(g.clip(p), G.pistol.mag); assert.equal(g.ammo, 0);
+  // The pistol takes from it too, one for each shot, and waits when it is empty.
+  g.ammo = 50; p.mag.pistol = 1; pull(0.1); run(g, 1.3); assert.equal(g.clip(p), G.pistol.mag); assert.equal(g.ammo, 50 - G.pistol.mag);
+  g.ammo = 5; p.mag.pistol = 0; run(g, 1.3); assert.equal(g.clip(p), 5); assert.equal(g.ammo, 0); p.mag.pistol = 0; run(g, 1.3); assert.equal(g.clip(p), 0); assert.ok(g.dry(p));
   // Nothing left anywhere: it still hits what is right in front of you, and nothing further off.
   p.gun = "rifle"; p.mag.rifle = 0; run(g, 0.1); assert.equal(p.load, 0); assert.ok(g.dry(p));
   const hit = (d) => { const e = g.spawnRobot("brute", 0, p.x + d, p.y); e.still = 99; p.cd = 0; p.inp.ax = e.x; p.inp.ay = e.y; pull(0.05); g.robots.delete(e.id); return e.max - e.hp; };
@@ -533,16 +538,18 @@ test("working the ammo press is faster and goes up to a higher limit", async () 
   g.scrap = 100; g.ammo = g.ammoMax; assert.notEqual(g.findWork(p)?.s, s, "the store is full");
 });
 
-test("the armorer speeds up reloads nearby, pays less for guns and runs the press faster", async () => {
-  const { AMMO, WEAPONS: G, priceOf } = await import("../src/defs.js");
+test("the armorer speeds up reloads nearby, finds more ammo and runs the press faster", async () => {
+  const { AMMO, ARMORER, TERR, WEAPONS: G, priceOf } = await import("../src/defs.js");
   const [g, p] = solo("builder"), q = g.addPlayer("b", "Bo", "armorer"); put(g, p, 0, MID, MID - 6); g.ammo = 1000;
   const load = () => { p.load = 0; p.mag.rifle = 1; g.command(p, ["l"]); let n = 0; while (p.load > 0 && n < 200) { g.step(0.05); n++; } return n * 0.05; };
   put(g, q, 0, MID + 12, MID - 6); const slow = load(); assert.ok(Math.abs(slow - G.rifle.load) < 0.11, "alone " + slow);
   put(g, q, 0, MID + 2, MID - 6); const fast = load(); assert.ok(Math.abs(fast - G.rifle.load / 1.3) < 0.11, "together " + fast);
   put(g, q, 1, MID + 2, MID - 6); assert.equal(g.quick(p), false, "not through the ground"); put(g, q, 0, MID + 2, MID - 6); q.down = 9; assert.equal(g.quick(p), false, "not while down"); q.down = 0;
-  // Guns and grenades are cheaper, bandages are not.
-  assert.equal(priceOf("rifle", "armorer"), 23); assert.equal(priceOf("nade", "armorer"), 9); assert.equal(priceOf("band", "armorer"), priceOf("band", "medic")); assert.equal(priceOf("rifle", "gunner"), G.rifle.cost);
-  const r = g.addStruct("rack", 0, MID + 6, MID - 6); r.done = 1; r.hp = r.max; put(g, q, 0, MID + 5, MID - 6); g.scrap = 23; g.command(q, ["g", "rifle"]); assert.equal(g.scrap, 0); assert.equal(q.gun, "rifle");
+  // Grenades are cheaper, bandages are not.
+  assert.equal(priceOf("nade", "armorer"), 9); assert.equal(priceOf("band", "armorer"), priceOf("band", "medic"));
+  // Half as much ammo again out of a locker.
+  const open = (who) => { const i = (MID - 9) * W + MID; g.terr[0][i] = 14; put(g, who, 0, MID, MID - 10); g.ammo = 0; aim(g, who, mid(MID), mid(MID - 9), 2); run(g, 3); who.inp.work = false; assert.equal(g.terr[0][i], 0); return g.ammo; };
+  g.rand = () => 0.99; assert.equal(open(p), TERR[14].ammo); assert.equal(open(q), Math.round(TERR[14].ammo * ARMORER.loot));
   // Twice as fast at the press.
   const s = g.addStruct("press", 1, MID + 4, MID); s.done = 1; s.hp = s.max; g.ammo = 0; g.scrap = 30;
   const press = (who) => { put(g, who, 1, MID + 3, MID); who.inp.ax = s.x; who.inp.ay = s.y; who.inp.work = true; s.grow = 0; run(g, 0.5); who.inp.work = false; put(g, who, 0, MID, MID - 6); return s.grow; };
@@ -571,18 +578,18 @@ test("tasks go to the job that suits them, people before bots, and nobody is lef
   // The same answer whoever works it out.
   assert.deepEqual([...suggest(keys, [...crew].reverse())], [...all]);
   // A person beats a bot in the same job, and the next best job steps in when one is missing.
-  assert.deepEqual(suggest(["rack"], [P("a", "builder", true), P("z", "builder", false)]).get("rack"), ["z"]);
+  assert.deepEqual(suggest(["weld"], [P("a", "builder", true), P("z", "builder", false)]).get("weld"), ["z"]);
   assert.deepEqual(suggest(["cook"], [P("a", "gunner", false), P("c", "sparky", false)]).get("cook"), ["c"]);
-  // The builder keeps the rack whoever else is idle, and with nothing going on every job still has its own duty.
+  // The builder keeps the welding whoever else is idle, and with nothing going on every job still has its own duty.
   for (const r of ROLE_IDS) {
-    const m = suggest(["rack"], [...crew, P("me", r, false)]);
-    assert.deepEqual(m.get("rack"), [r === "builder" ? "me" : "b0"], r);
+    const m = suggest(["weld"], [...crew, P("me", r, false)]);
+    assert.deepEqual(m.get("weld"), [r === "builder" ? "me" : "b0"], r);
     assert.ok(r === "builder" || m.get(DUTY[r]).includes("me"), r);
     assert.deepEqual([...suggest([], [P("me", r, false)])], [[DUTY[r], ["me"]]]);
   }
-  for (const ks of [[], ["rack"], ["frames0", "gen", "beds", "hunt"], keys]) { const busy = new Set([...suggest(ks, [...crew, P("x", "digger", false), P("y", "digger", false)]).values()].flat()); assert.equal(busy.size, ROLE_IDS.length + 2); }
-  assert.equal(new Set([...suggest(["frames0", "rack", "gen"], [P("x", "builder", false), P("y", "builder", false), P("w", "builder", false)]).values()].flat()).size, 3);
-  assert.equal(suggest(["rack"], []).size, 0); assert.deepEqual(suggest(["mystery"], [P("a", "medic", false)]).get("mystery"), ["a"]);
+  for (const ks of [[], ["weld"], ["frames0", "gen", "beds", "hunt"], keys]) { const busy = new Set([...suggest(ks, [...crew, P("x", "digger", false), P("y", "digger", false)]).values()].flat()); assert.equal(busy.size, ROLE_IDS.length + 2); }
+  assert.equal(new Set([...suggest(["frames0", "weld", "gen"], [P("x", "builder", false), P("y", "builder", false), P("w", "builder", false)]).values()].flat()).size, 3);
+  assert.equal(suggest(["weld"], []).size, 0); assert.deepEqual(suggest(["mystery"], [P("a", "medic", false)]).get("mystery"), ["a"]);
   // What fits on screen puts trouble first, and shows something on each layer that has a task for you.
   const T4 = [{ l: 0 }, { l: 0, hot: 1 }, { l: 0, hot: 1 }, { l: 1 }], [t0, t1, t2, t3] = T4;
   assert.deepEqual(shortlist(T4, 5), [[t1, t2, t0], [t3]]); assert.deepEqual(shortlist(T4, 2), [[t1], [t3]]);
@@ -988,7 +995,7 @@ test("the reload on screen keeps time with the server, for you and for everybody
     assert.ok(worst < 0.12 && last > 0.9, `${worst} ${last}`); p.load = 0; for (let i = 0; i < 20; i++) follow(p, 2000 + i * 16, 1 / 60, quick, 99); assert.equal(p.rl, null);
   }
   // Yours starts at once, and stops again if the server never agrees.
-  const p = { gun: "pistol", mag: 3, load: 0, at: 0 }; expect(p, 0); const t = p.asked; assert.ok(t); follow(p, t + 16, 0.016, false, 0); assert.ok(p.rl); follow(p, t + 600, 0.016, false, 0); assert.equal(p.rl, null);
+  const p = { gun: "pistol", mag: 3, load: 0, at: 0 }; expect(p, 99); const t = p.asked; assert.ok(t); follow(p, t + 16, 0.016, false, 99); assert.ok(p.rl); follow(p, t + 600, 0.016, false, 99); assert.equal(p.rl, null);
   const full = { gun: "rifle", mag: 24, load: 0 }; expect(full, 99); assert.ok(!full.asked); const none = { gun: "rifle", mag: 2, load: 0 }; expect(none, 0); assert.ok(!none.asked);
   // Changing guns or going down ends it.
   const c = { gun: "rifle", mag: 0, load: 0.4, at: 0 }; follow(c, 0, 0.016, false, 99); assert.ok(c.rl.at >= 0.4); c.gun = "smg"; c.load = 0; follow(c, 16, 0.016, false, 99); assert.equal(c.rl, null);

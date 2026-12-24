@@ -11,8 +11,8 @@ export const CARDS = [
     text: (touch) => `Up top is where you fight and build walls. Down below is where scrap, food and power come from. ${touch ? "Tap Go down" : "Press F"} beside The Hatch to switch.` },
   { title: "Scrap builds everything", pics: ["wall", "steel", "gate"], look: (V) => [...V.players.values()].find((p) => p.l === 1 && p.act) || kind(V, "press", "gen", "garden"),
     text: (touch) => `Dig underground for scrap. The whole crew shares it. ${touch ? "Tap Build, place something, then hold Work" : "Press B, place something, then hold E"} beside it to finish it.` },
-  { title: "Find yourself a gun", pics: ["pistol", "rifle", "rack"], look: (V) => V.rackUp() || V.main,
-    text: (touch) => `You start with only your fists. ${touch ? "Hold Work" : "Hold E"} by a glowing gun to take it, or build a weapon rack for ${BUILD.rack.cost} scrap. Every gun but the pistol reloads from the crew's shared ammo.` },
+  { title: "Loot better guns", pics: ["pistol", "rifle", "sniper"], look: (V) => kind(V, "press") || V.main,
+    text: (touch) => `You start with a pistol. Better guns are lying around the shelter, inside the town and in supply drops. ${touch ? "Hold Work" : "Hold E"} by a glowing one to take it. They all reload from the crew's shared ammo, and an ammo press makes more.` },
   { title: "Power and food", pics: ["gen", "tesla", "garden"], look: (V) => kind(V, "garden") || kind(V, "gen"),
     text: () => `Turrets and tesla coils need generators, and those go underground. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing and search the town for more.` },
   { title: "Stick together", pics: ["band", "nade", "medbay"], look: (V) => V.main,
@@ -23,17 +23,16 @@ export const CARDS = [
 const THING = { builder: "wall", gunner: "tower", digger: "wall", farmer: "garden", sparky: "gen", medic: "wall", armorer: "wall", cook: "stove" };
 const near = (list, m) => list.reduce((a, o) => (!a || Math.hypot(o.x - m.x, o.y - m.y) < Math.hypot(a.x - m.x, a.y - m.y) ? o : a), null);
 export const stepsFor = (role) => (ROLES[role].below ? ["move", "gun", "down", "dig", "build", "ping"] : ["move", "gun", "build", "down", "dig", "ping"]);
-export const NAMES = { move: "Look around", gun: "Get a gun", down: "Go underground", dig: "Dig up some scrap", build: "Build something", ping: "Ping the map" };
+export const NAMES = { move: "Look around", gun: "Find a better gun", down: "Go underground", dig: "Dig up some scrap", build: "Build something", ping: "Ping the map" };
 
-// me: { x, y, l, role, own }, s: { moved, below, dug, built, pinged }. Returns the step's words and where to go for it.
+// me: { x, y, l, role }, s: { moved, below, dug, built, pinged }. Returns the step's words and where to go for it.
 export function help(step, V, me, touch, canLoot) {
   const work = touch ? "Hold Work" : "Hold E", then = touch ? "hold Work" : "hold E", hatch = V.main && { x: V.main.x, y: V.main.y, s: touch ? "Tap Go down here" : "F to go down" }, up = hatch && { ...hatch, s: touch ? "Tap Go up here" : "F to go up" };
   if (step === "move") return { text: touch ? "Drag the left stick to walk." : "Walk with WASD or the arrow keys." };
   if (step === "gun") {
-    const rack = V.rackUp(), guns = V.strays.filter(canLoot), here = near(rack?.l === me.l ? [rack] : guns.filter((g) => g.l === me.l), me);
-    if (here) return { text: here === rack ? `${touch ? "Tap Work" : "Press E"} at the weapon rack to take one.` : `Follow the arrow to a glowing gun, then ${then}.`, at: { x: here.x, y: here.y, s: "Gun" } };
-    if (rack || guns.length) return { text: me.l ? "There is one up top. Go up at The Hatch." : "There is one buried below. Go down at The Hatch.", at: me.l ? up : hatch };
-    return { text: `None left lying around. ${touch ? "Tap Build" : "Press B"} and place a weapon rack.` };
+    const guns = V.strays.filter(canLoot), here = near(guns.filter((g) => g.l === me.l), me);
+    if (here) return { text: `Follow the arrow to a glowing gun, then ${then}.`, at: { x: here.x, y: here.y, s: "Gun" } };
+    return { text: me.l ? "There are some up top. Go up at The Hatch." : "There are some buried below. Go down at The Hatch.", at: me.l ? up : hatch };
   }
   if (step === "down") return { text: `Go to The Hatch and ${touch ? "tap Go down" : "press F"}. Scrap, food and power are down there.`, at: hatch };
   if (step === "dig") {

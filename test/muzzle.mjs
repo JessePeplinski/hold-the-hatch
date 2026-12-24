@@ -22,6 +22,7 @@ const a = await open(""); await a.click("#enter"); await a.waitForSelector("#lob
 const g = room.world, me = [...g.players.values()].find((q) => !q.bot);
 const w = await open("TEST"); await w.click("#enter"); await w.waitForTimeout(500); await w.click("#jobTiles [data-role=builder]"); if (await w.isVisible("#jump")) await w.click("#jump"); await w.waitForSelector("#hud:not([hidden])"); await w.waitForTimeout(400);
 const other = [...g.players.values()].find((q) => !q.bot && q !== me);
+other.own = new Set(); other.gun = "fists"; // so the only gun drawn is the one being tested
 g.phase = "build"; g.timer = 1e4; for (let y = -5; y <= 5; y++) for (let x = 5; x <= 17; x++) g.setTerr(0, (MID + y) * W + MID + x, 0);
 const put = (q, x, y) => { q.l = 0; q.x = q.inp.x = x; q.y = q.inp.y = y; q.warp++; }; put(me, mid(MID + 11), mid(MID)); put(other, mid(MID + 11) - 130, mid(MID)); await a.waitForTimeout(6000); // the banner goes first
 // Notes where each gun was last drawn, then how far from its barrel each flash and puff of smoke starts.

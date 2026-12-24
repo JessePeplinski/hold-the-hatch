@@ -17,7 +17,7 @@ export class View {
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.ammo = 0; this.ammoMax = 0; this.meat = 0; this.meal = [0, 2, 0, 0]; // cooked, needed, eaten for this wave, well fed this wave
     this.supply = 0; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
     this.scores = []; // leaderboard rows: id, then one number per SCORES
-    this.ready = null; this.rack = []; this.strays = []; this.zones = [];
+    this.ready = null; this.strays = []; this.zones = [];
     this.live = false;
     this.redraw = "all"; // terrain tiles the renderer still has to repaint
   }
@@ -61,7 +61,7 @@ export class View {
     const now = performance.now();
     this.phase = m.ph; this.timer = m.tm; this.wave = m.w; this.won = !!m.wn; this.scrap = m.sc; this.food = m.fo; this.meat = m.mt; this.meal = m.ml;
     [this.supply, this.demand] = m.pw; [this.ammo, this.ammoMax] = m.am;
-    this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd; this.rack = m.rk.map((i) => GUNS[i]);
+    this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd;
     this.strays = m.lt.map(([k, l, i]) => ({ k: GUNS[k], l, i, x: ((i % W) + 0.5) * T, y: (Math.floor(i / W) + 0.5) * T }));
     [this.boots, this.queued] = m.md; if (m.L) this.scores = m.L;
     for (const id of m.G || []) this.drop(id);
@@ -76,7 +76,7 @@ export class View {
       if (hp < p.hp) p.flash = now;
       if (p.warp !== warp || p.l !== l) { p.rx = x; p.ry = y; }
       const c = crew.get(id);
-      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], mag, load: load / 100, rest, buff: Object.fromEntries(BUFFS.map((k, i) => [k, !!(buffs & (1 << i))])), nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), took: f & 128, kit: !!(f & 256), air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", look: c?.look || lookFor(c?.name || id), bot: c?.bot });
+      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], mag, load: load / 100, rest, buff: Object.fromEntries(BUFFS.map((k, i) => [k, !!(buffs & (1 << i))])), nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), kit: !!(f & 256), air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", look: c?.look || lookFor(c?.name || id), bot: c?.bot });
     }
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     seen.clear();
@@ -123,4 +123,4 @@ export class View {
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
 View.prototype.tierSpot = World.prototype.tierSpot;
-for (const k of ["rackUp", "nearRack", "canLoot", "canSwap", "handsFull", "quick", "aimSpot", "kitFriend", "kitSpot", "kitNo", "worn", "mends"]) View.prototype[k] = World.prototype[k];
+for (const k of ["canLoot", "canSwap", "handsFull", "quick", "aimSpot", "kitFriend", "kitSpot", "kitNo", "worn", "mends"]) View.prototype[k] = World.prototype[k];

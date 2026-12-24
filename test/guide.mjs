@@ -39,9 +39,14 @@ async function play(name, o) {
   const east = me.x > mid(MID); // away from The Hatch, so nothing is in the way
   // The smallest phone has no room to spare: the words reach the top of the stick, but touches still go to it.
   if (touch) { const c = await box("#moveStick"); check(await p.evaluate(([x, y]) => [12, 60, 100].every((d) => document.elementFromPoint(x, y + d)?.closest("#moveStick")), [c.x + 60, c.y]), `${name}: the stick still takes touches`); }
-  if (touch) { const s = await box("#moveStick"), n = await p.evaluateHandle(() => document.querySelector("#moveStick")), ev = (t, x) => n.dispatchEvent(t, { pointerId: 5, pointerType: "touch", clientX: x, clientY: s.y + 60, bubbles: true }); await p.evaluate(() => { Element.prototype.setPointerCapture = () => {}; }); await ev("pointerdown", s.x + 60); await ev("pointermove", s.x + (east ? 110 : 10)); await next("Get a gun"); await ev("pointerup", s.x + 60); }
-  else { await p.keyboard.down(east ? "d" : "a"); await next("Get a gun"); await p.keyboard.up(east ? "d" : "a"); }
-  await p.waitForTimeout(300); await snap("gun"); g.arm(me, "pistol"); await next("Build something"); go(0, 8, 0); g.setTerr(0, MID * W + MID + 10, 0); await p.waitForTimeout(500);
+  if (touch) { const s = await box("#moveStick"), n = await p.evaluateHandle(() => document.querySelector("#moveStick")), ev = (t, x) => n.dispatchEvent(t, { pointerId: 5, pointerType: "touch", clientX: x, clientY: s.y + 60, bubbles: true }); await p.evaluate(() => { Element.prototype.setPointerCapture = () => {}; }); await ev("pointerdown", s.x + 60); await ev("pointermove", s.x + (east ? 110 : 10)); await next("Find a better gun"); await ev("pointerup", s.x + 60); }
+  else { await p.keyboard.down(east ? "d" : "a"); await next("Find a better gun"); await p.keyboard.up(east ? "d" : "a"); }
+  // A gun two tiles off, picked up with the real key or button.
+  for (let x = 7; x < 12; x++) g.setTerr(0, MID * W + MID + x, 0); g.strays.length = 0; g.dropGun("rifle", 0, MID * W + MID + 9); go(0, 8, 0); await p.waitForTimeout(500); await snap("gun");
+  check(/glowing gun/.test(await p.textContent("#steps")), `${name}: the steps point to a gun`);
+  const press = (t) => (touch ? p.evaluate((k) => { Element.prototype.setPointerCapture = () => {}; document.querySelector("#tWork").dispatchEvent(new PointerEvent(k, { pointerId: 8, pointerType: "touch", bubbles: true })); }, t) : p.keyboard[t === "pointerdown" ? "down" : "up"]("e"));
+  await press("pointerdown"); await next("Build something"); await press("pointerup"); check(me.gun === "rifle" && me.own.size === 2, `${name}: picking up a gun moves on to building`);
+  await p.waitForTimeout(300); await snap("build"); go(0, 8, 0); g.setTerr(0, MID * W + MID + 10, 0); await p.waitForTimeout(500);
   if (touch) { await p.tap("#buildBtn"); await p.tap("#build [data-k=wall]"); } else { await p.keyboard.press("b"); await p.click("#build [data-k=wall]"); }
   const spot = (x, y) => p.evaluate(([a, c]) => window.__hatch().R.screen(a, c, 0), [x, y]);
   // Open ground in reach that no button covers, well clear of their edges.

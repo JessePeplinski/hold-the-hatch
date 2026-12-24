@@ -88,7 +88,7 @@ function useSkill(g, p, foe) {
   const pack = foe && count(g.robots.values(), (e) => e.l === foe.l && dist(e.x, e.y, foe.x, foe.y) < 2.4 * T) >= 4;
   const ask = {
     builder: () => count(g.structs.values(), (s) => (s.l === 2 || s.l === p.l) && s.done >= 1 && s.hp < s.max * 0.65 && near({ ...s, l: p.l }, SKILL.patch.near)) >= 3,
-    gunner: () => foe && !p.own.has("fists") && dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T,
+    gunner: () => foe && !g.dry(p) && dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T,
     digger: () => pack && dist(foe.x, foe.y, p.x, p.y) < SKILL.cave.reach,
     farmer: () => pack && dist(foe.x, foe.y, p.x, p.y) < SKILL.bramble.reach,
     sparky: () => count(g.robots.values(), (e) => e.l === 0 && dist(e.x, e.y, C, C) < 10 * T) >= 6,
@@ -122,7 +122,7 @@ export function think(g, p, dt) {
   // Bandages are the only quick way to heal, so a bot in real trouble uses one at once.
   if (p.hp < 60 && p.heal <= 0 && p.band && (p.hp < 40 || g.rand() < dt)) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
   if (armUp(g, p, dt)) return;
-  // Nothing left to load: fall back on the pistol, which never runs out. Top up between fights.
+  // Nothing left to load: fall back on the pistol, which is cheapest to feed. Top up between fights.
   if (g.dry(p) && p.own.has("pistol")) p.gun = "pistol";
   else if (p.gun === "pistol" && p.own.size > 1 && g.ammo > g.crew * 6) p.gun = [...p.own].find((k) => k !== "pistol");
   // Whoever makes the ammo leaves the fight for it when the crew runs low.
@@ -135,7 +135,7 @@ export function think(g, p, dt) {
   if (foe && (p.l === 0 || g.clearShot(p.x, p.y, foe.x, foe.y))) {
     const wob = Math.sin(g.t * 3 + p.x) * 26; // roughly how a person tracks a moving target
     inp.ax = foe.x + wob; inp.ay = foe.y - wob; inp.fire = dist(foe.x, foe.y, p.x, p.y) < WEAPONS[p.gun].range * T * (tower ? BUILD[tower.k].post.reach : 1) + foe.r;
-    if (p.gun === "fists") { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
+    if (g.dry(p)) { if (dist(foe.x, foe.y, p.x, p.y) > T * 1.2) go(g, p, p.l, foe.x, foe.y, dt); return; }
     if (p.nade > 0 && g.rand() < dt * 0.5) { let n = 0; for (const e of g.robots.values()) if (e.l === p.l && dist(e.x, e.y, foe.x, foe.y) < 70) n++; if (n > 4) g.toss(p); }
     if (g.t > p.jumped + 1 && g.rand() < dt * 2) for (const q of g.bullets) if (q.l === p.l && dist(q.x, q.y, p.x, p.y) < 45) { g.jump(p); break; }
     if (dist(foe.x, foe.y, p.x, p.y) < T * 3 && !tower) go(g, p, p.l, C + (p.x < C ? -1 : 1) * T * 2.2, C, dt);
@@ -149,46 +149,27 @@ export function think(g, p, dt) {
   b.job?.run(dt);
 }
 
-// First things first: a gun. Off the rack if there is one, otherwise from whatever is lying about.
-// Returns true while it is busy with that.
-const CRAFTS = ["rifle", "shotgun", "smg", "sniper"];
+// Between waves, picks up a better gun to go with the pistol. With real people about, only from what they have left lying
+// around the shelter, never in the town. Returns true while it is busy with that.
 function armUp(g, p, dt) {
-  const b = p.brain, bare = p.own.has("fists"), rack = g.rackUp(), busy = g.phase === "wave";
+  const b = p.brain;
   if (b.stuck > 1.5 && b.arming) { b.giveUp = g.t + 15; b.stuck = 0; }
   b.arming = false;
-  if (b.giveUp > g.t) return false;
-  if (rack) {
-    const pick = wantsRack(g, p, bare), make = !pick && !busy && g.wave > 0 && g.scrap > 260 && !g.handsFull(p);
-    if (!pick && !make) return false;
-    b.arming = true;
-    if (!g.nearRack(p)) go(g, p, rack.l, rack.x, rack.y, dt, p.role === "digger");
-    else if (pick) g.take(p, pick);
-    else g.craft(p, CRAFTS[Math.floor(g.rand() * 4)]);
-    return true;
-  }
-  if (!bare || busy) return false;
-  const far = (q, o) => dist(q.x, q.y, o.x, o.y) + (q.l === o.l ? 0 : 200);
+  if (b.giveUp > g.t || g.phase === "wave" || g.timer < 20 || g.handsFull(p)) return false;
+  const far = (q, o) => dist(q.x, q.y, o.x, o.y) + (q.l === o.l ? 0 : 200), indoors = (o) => !o.l && g.places.some(([, x, y, w, h]) => o.i % W >= x && o.i % W < x + w && o.i / W >= y && o.i / W < y + h);
   let best = null, bd = 1e9;
   for (const o of g.strays) {
-    if (!g.canLoot(p, o)) continue;
+    if (!g.canLoot(p, o) || (g.people && (dist(o.x, o.y, C, C) > 16 * T || indoors(o)))) continue;
     const d = far(p, o);
     // Leave it to a closer helper who also needs one.
     let mine = d < bd;
-    for (const q of g.players.values()) if (mine && q !== p && q.bot && q.own.has("fists") && far(q, o) < d) mine = false;
+    for (const q of g.players.values()) if (mine && q !== p && q.bot && g.canLoot(q, o) && far(q, o) < d) mine = false;
     if (mine) (bd = d), (best = o);
   }
   if (!best) return false;
   b.arming = true;
   workOn(g, p, best.l, best.x, best.y, dt, REACH * 0.8, true);
   return true;
-}
-function wantsRack(g, p, bare) {
-  if (g.rack.length && !p.took && (bare || (p.own.size < 2 && g.phase !== "wave"))) {
-    let waiting = false;
-    for (const q of g.players.values()) if (!q.bot && !q.away && (g.wave === 0 || !q.took)) waiting = true;
-    if (!waiting) return g.rack[0];
-  }
-  return bare ? "pistol" : null;
 }
 
 // One helper does the cooking: the cook if there is one, then the farmer, otherwise whoever is most often below.
@@ -235,17 +216,8 @@ function choose(g, p) {
       if (p.l === 0 && dist(p.x, p.y, game.x, game.y) < 6.5 * T) { p.inp.ax = game.x; p.inp.ay = game.y; p.inp.fire = true; } else go(g, p, 0, game.x, game.y, dt);
     } };
   }
-  // The crew needs a rack. Real people get most of the opening to choose a spot before a helper does it.
-  const keen = [...g.players.values()].some((q) => q.bot && q.role === "builder") ? r === "builder" : r !== "digger";
-  if (keen && g.scrap >= BUILD.rack.cost && (!g.people || g.wave > 0 || g.timer < 45) && !all.some((s) => s.k === "rack")) {
-    const spot = [[3, -2], [-3, 2], [3, 2], [-3, -2]].map(([x, y]) => [MID + x, MID + y]).find(([x, y]) => !g.terr[0][y * W + x] && !g.grid[0][y * W + x]);
-    if (spot) return { ok: () => !g.grid[0][spot[1] * W + spot[0]], run: (dt) => {
-      if (p.l === 0 && dist(p.x, p.y, mid(spot[0]), mid(spot[1])) < T * 2.2) { g.place(p, "rack", ...spot, 0); p.brain.job = null; }
-      else go(g, p, 0, mid(spot[0]), mid(spot[1]), dt);
-    } };
-  }
   // Leave some scrap on the table so people always have something to spend.
-  // With real players around they leave enough for a weapon and a few walls.
+  // With real players around they leave enough for a turret and a few walls.
   const spare = g.scrap - (g.people ? 80 : g.wave ? 25 : 10);
   let planned = 0; // power for everything placed so far, finished or not
   for (const s of all) planned += BUILD[s.k]?.power || 0;

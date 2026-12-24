@@ -45,7 +45,7 @@ export const ROLES = {
   farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, tends beds twice as fast", below: 1 },
   sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", below: 1 },
   medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and slowly heals nearby friends", below: 0 },
-  armorer: { name: "Armorer", color: "#f27fb2", perk: "Nearby crew reload 30% faster, guns cost 25% less, runs the ammo press twice as fast", below: 0 },
+  armorer: { name: "Armorer", color: "#f27fb2", perk: "Nearby crew reload 30% faster, finds 50% more ammo, runs the ammo press twice as fast", below: 0 },
   cook: { name: "Cook", color: "#6d8dff", perk: "Cooks twice as fast, 50% more food from meat", below: 1 },
 };
 export const ROLE_IDS = Object.keys(ROLES);
@@ -82,8 +82,8 @@ export const KIT_AREA = { builder: SKILL.patch.near, digger: SKILL.cave.r, farme
 export const ZONES = ["heal", "bramble", "crate", "tools", "stew"];
 export const BUFFS = ["rapid", "hot", "tough"]; // sent as bits, in this order
 export const COOK = { speed: 2, food: 1.5 };
-// Armorer: load speeds up reloading for them and anyone within near, press is their speed there, cost is what guns and grenades cost them.
-export const ARMORER = { load: 1.3, near: 4 * T, press: 2, cost: 0.75 };
+// Armorer: load speeds up reloading for them and anyone within near, press is their speed there, cost is what grenades cost them, and loot is how much more ammo they get out of whatever they open.
+export const ARMORER = { load: 1.3, near: 4 * T, press: 2, cost: 0.75, loot: 1.5 };
 
 // How a survivor looks. Purely cosmetic: the job owns the shirt colour, so a medic always reads as a medic.
 // A look travels as one index per row, in this order. Only ever add to the end of a list, or saved looks change.
@@ -135,9 +135,8 @@ export const BUILD = {
   stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks the raw meat hunters bring to The Hatch. Cook enough and the whole crew is stronger for a wave." },
   press: { name: "Ammo press", cost: 30, hp: 150, time: 4, solid: 2, on: 1, tip: "Turns scrap into ammo for the whole crew, so your guns don't run dry. It works slowly by itself. Hold E at it to go five times faster." },
   medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone who stands close to it." },
-  shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Makes everyone's guns hit 15% harder. You can stack up to 3. Craft bandages here too." },
+  shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Makes everyone's guns hit 15% harder. You can stack up to 3. Craft bandages and grenades here too." },
   ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "Another way up and down, besides The Hatch. Dig out the spot underneath first." },
-  rack: { name: "Weapon rack", cost: 40, hp: 260, time: 4, solid: 2, on: 2, tip: "Craft new guns and grenades here, and share spare guns. It also gives everybody a pistol. One per crew." },
   breach: { name: "Breach", hp: 100, solid: 0, on: 3 },
 };
 export const KINDS = Object.keys(BUILD);
@@ -253,35 +252,38 @@ export const bossName = (k, titan) => (titan ? BOTS[k].name.replace("The ", "Tit
 // Alone it stops at idle rounds a person and never takes the last floor scrap. A person can fill it to cap each.
 export const AMMO = { start: 25, scrap: 4, make: 30, auto: 8, time: 2, idle: 50, floor: 40, cap: 100, late: 25 };
 // look: how many tiles right click slides the view, and how much it zooms in.
-// mag: shots before a reload. use: pool ammo each shot costs (pistols are free). load: seconds to reload.
+// mag: shots before a reload. use: pool ammo each shot costs. load: seconds to reload.
 export const WEAPONS = {
-  rifle: { name: "Rifle", cost: 30, dmg: 16, cd: 0.22, mag: 24, use: 1, load: 1.5, range: 9, look: [4, 1.15], tip: "Reliable at any range." },
-  shotgun: { name: "Shotgun", cost: 35, dmg: 11, cd: 0.75, mag: 6, use: 2, load: 1.8, range: 5.5, look: [1, 1.1], pellets: 7, spread: 0.4, tip: "Brutal up close." },
-  smg: { name: "Buzzgun", cost: 50, dmg: 9.5, cd: 0.1, mag: 40, use: 1, load: 1.7, range: 7.5, look: [2.5, 1.1], spread: 0.12, tip: "Sprays fast. Good for crowds." },
-  sniper: { name: "Long rifle", cost: 75, dmg: 92, cd: 1, mag: 5, use: 3, load: 2.2, range: 15, look: [9, 1.25], pierce: 4, tip: "Punches through a line of robots." },
-  flamer: { name: "Flamethrower", cost: 120, dmg: 7, cd: 0.1, mag: 60, use: 1, load: 2.4, range: 4.2, look: [1, 1.1], cone: 0.38, tip: "Burns everything in front of you." },
-  rocket: { name: "Rocket tube", cost: 180, dmg: 120, cd: 1.6, mag: 1, use: 10, load: 2, range: 11, look: [5, 1], blast: 64, tip: "Slow, loud, solves problems." },
-  // No cost means it can't be crafted. Everyone starts with bare fists, until they find their first gun.
-  pistol: { name: "Pistol", dmg: 13, cd: 0.32, mag: 12, use: 0, load: 1.1, range: 7.5, look: [2.5, 1.1], tip: "Better than your fists. There's one for everybody." },
-  fists: { name: "Fists", dmg: 9, cd: 0.4, range: 1.5, cone: 0.8, melee: true, tip: "All you have until you find a gun." },
+  rifle: { name: "Rifle", dmg: 16, cd: 0.22, mag: 24, use: 1, load: 1.5, range: 9, look: [4, 1.15], tip: "Reliable at any range." },
+  shotgun: { name: "Shotgun", dmg: 11, cd: 0.75, mag: 6, use: 2, load: 1.8, range: 5.5, look: [1, 1.1], pellets: 7, spread: 0.4, tip: "Brutal up close." },
+  smg: { name: "Buzzgun", dmg: 9.5, cd: 0.1, mag: 40, use: 1, load: 1.7, range: 7.5, look: [2.5, 1.1], spread: 0.12, tip: "Sprays fast. Good for crowds." },
+  sniper: { name: "Long rifle", dmg: 92, cd: 1, mag: 5, use: 3, load: 2.2, range: 15, look: [9, 1.25], pierce: 4, tip: "Punches through a line of robots." },
+  flamer: { name: "Flamethrower", dmg: 7, cd: 0.1, mag: 60, use: 1, load: 2.4, range: 4.2, look: [1, 1.1], cone: 0.38, tip: "Burns everything in front of you." },
+  rocket: { name: "Rocket tube", dmg: 120, cd: 1.6, mag: 1, use: 10, load: 2, range: 11, look: [5, 1], blast: 64, tip: "Slow, loud, solves problems." },
+  // Everyone starts with a pistol, and hits things by hand when their gun is out of ammo.
+  pistol: { name: "Pistol", dmg: 13, cd: 0.32, mag: 12, use: 1, load: 1.1, range: 7.5, look: [2.5, 1.1], tip: "Everybody starts with one." },
+  fists: { name: "Fists", dmg: 9, cd: 0.4, range: 1.5, cone: 0.8, melee: true, tip: "All you have when the ammo runs out." },
 };
 export const GUNS = Object.keys(WEAPONS);
-export const SLOTS = ["fists", "pistol", ...GUNS.filter((k) => WEAPONS[k].cost)]; // the order they sit in your hands
-// The crew builds the weapon rack. Pistols on it never run out. Better guns are shared: each person may take one per break.
-export const RACK = { max: 8 };
+// Better guns can only be found. Heavy ones are rarer.
+const BASIC = ["rifle", "shotgun", "smg", "sniper"], HEAVY = ["flamer", "rocket"];
+export const BETTER = [...BASIC, ...HEAVY];
+export const SLOTS = ["pistol", ...BETTER]; // the order they sit in your hands
 export const HANDS = 2; // guns one person can carry: one in hand, one on their back
-// Guns lying about when the game starts, half on the surface and half buried around the shelter. Distances are in tiles.
-export const LOOT = { per: 2, min: 4, better: 3, out: [[9, 15], [7, 10]] };
-const BASIC = ["rifle", "shotgun", "smg", "sniper"], FANCY = [...BASIC, "flamer", "rocket"];
-export const LOOT_GUNS = BASIC;
-// Guns hidden in the world, by terrain code: how likely, and which ones.
-export const FINDS = { 5: { odds: 0.35, guns: FANCY }, 8: { odds: 0.15, guns: BASIC }, 9: { odds: 0.5, guns: FANCY }, 14: { odds: 0.35, guns: BASIC } };
+// Better guns lying about when the game starts, one for every `per` people and at least `min`. Every second one is in a town
+// building. The rest are close by, on the surface or buried around the shelter, `out` tiles away.
+// wait: seconds a gun lies there before a helper bot may take it. max: how many can lie about at once.
+export const LOOT = { per: 1, min: 4, out: [[9, 15], [7, 10]], near: ["rifle", "shotgun", "smg"], town: ["sniper", "smg", "flamer", "rocket"], wait: 30, max: 40 };
+// Guns hidden in the world, by terrain code: how likely, whether it can be a heavy one, and one for every `per` people.
+export const FINDS = { 5: { odds: 0.35, heavy: true }, 8: { odds: 0.15 }, 9: { odds: 1, heavy: true, per: 4 }, 14: { odds: 0.35 } };
+export const GUN_POOLS = { basic: BASIC, heavy: HEAVY };
+export const heavyOdds = (wave) => Math.min(0.6, 0.1 + 0.06 * wave); // more and more likely
 export const GEAR = {
   nade: { name: "Grenade", cost: 12, max: 6, tip: "Throw with G." },
   band: { name: "Bandage", cost: 8, max: 6, free: 2, tip: "Heal with H, or speed up a revive." },
 };
-// What a gun, grenade or bandage costs somebody in this job.
-export const priceOf = (k, role) => Math.ceil((WEAPONS[k] || GEAR[k]).cost * (role === "armorer" && k !== "band" ? ARMORER.cost : 1));
+// What a grenade or bandage costs somebody in this job.
+export const priceOf = (k, role) => Math.ceil(GEAR[k].cost * (role === "armorer" && k !== "band" ? ARMORER.cost : 1));
 export const NADE = { reach: 8 * T, r: 78, dmg: 115, fuse: 0.75 };
 
 export const ANIMALS = {
