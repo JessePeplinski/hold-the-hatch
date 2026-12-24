@@ -46,8 +46,8 @@ label { font-weight: 700; }
 fieldset { border: 0; padding: 0; display: grid; gap: 8px; }
 legend { font-weight: 700; padding: 6px 0; }
 legend span { display: block; font-weight: 500; font-size: 14px; color: var(--dim); }
-.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.roles > div { display: grid; grid-template-rows: auto repeat(4, auto); gap: 6px; min-width: 0; align-content: start; } .roles h3 { font-size: 14px; border-bottom: 2px solid var(--line); padding-bottom: 5px; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.roles em, #perk em { font-style: normal; font-weight: 700; color: var(--paper); }
 .roles button { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; text-align: left; padding: 9px 10px; border: 2px solid transparent; align-items: center; align-content: start; }
 .roles button i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
 .roles button span { grid-column: 1 / -1; font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--dim); }
@@ -58,7 +58,7 @@ legend span { display: block; font-weight: 500; font-size: 14px; color: var(--di
 .tiles button b { display: flex; align-items: center; gap: 6px; } .tiles button b::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
 .tiles button[aria-pressed=true] { border-color: var(--c); background: #1b202b; }
 .tiles button { position: relative; } .tiles u { position: absolute; top: 4px; right: 4px; min-width: 20px; padding: 2px 5px; border-radius: 10px; font-size: 14px; line-height: 16px; text-align: center; text-decoration: none; color: #14171f; background: var(--c); } .tiles u.none { color: var(--dim); background: #10131a; }
-#perk { font-weight: 700; } #job .note { font-size: 14px; }
+#job .note { font-size: 14px; }
 #lookRows { display: grid; gap: 6px; } .lookRow { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 8px; } .lookRow > span { color: var(--dim); }
 .stepper { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; text-align: center; background: #10131a; border-radius: 6px; font-weight: 700; } .stepper button { padding: 5px 0 8px; font-size: 22px; line-height: 1; }
 .swatches { display: flex; gap: 6px; } .swatches button { flex: 0 1 34px; height: 32px; padding: 0; background: var(--c); border: 3px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1px rgba(243,231,201,.28); } .swatches button[aria-pressed=true] { border-color: var(--paper); }
@@ -261,7 +261,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 #gear #gSkill { margin-left: 8px; border-color: var(--c); overflow: hidden; } #gSkill::after { content: ""; position: absolute; inset: auto 0 0; height: var(--left, 0%); background: rgba(8,10,16,.66); pointer-events: none; }
 #gear #gSkill.resting { border-color: #3a4150; } #gSkill.resting canvas { opacity: .5; } #gear #gSkill b { z-index: 1; } .touch #gear #gSkill { margin-left: 2px; order: -1; } .touch #gSkill u { display: none; }
 #gear #gSkill span { position: relative; z-index: 1; } #gSkill.resting span { color: var(--dim); } .touch #gear #gSkill canvas { width: 24px; height: 24px; } .touch #gear #gSkill span { line-height: .95; }
-#perk { font-size: 15px; line-height: 1.2; } #perkSkill { color: var(--sign); font-weight: 700; font-size: 14px; line-height: 1.25; margin-top: -4px; }
+#perk { font-size: 15px; line-height: 1.2; color: var(--dim); } #perk span { display: block; } #perkSkill { color: var(--sign); font-weight: 700; font-size: 14px; line-height: 1.25; margin-top: -4px; }
 #gear #gSkill.nudge { animation: skill 1.1s ease-in-out infinite alternate; } @keyframes skill { to { background: #3b4254; box-shadow: 0 0 14px 2px var(--c); } }
 @media (prefers-reduced-motion: reduce) { #gear #gSkill.nudge { animation: none; background: #3b4254; } }
 /* Held sideways, a phone's buttons take the right side, so the build card keeps to the left of them. */

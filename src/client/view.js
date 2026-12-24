@@ -89,7 +89,7 @@ export class View {
       if (e.l !== l) { e.rx = x; e.ry = y; }
       const dx = x - e.x, dy = y - e.y;
       if (dx * dx + dy * dy > 1) e.want = Math.atan2(dy, dx);
-      Object.assign(e, { fx: e.rx, fy: e.ry, x, y, hp, l, at: now, stun: bits & 2 });
+      Object.assign(e, { fx: e.rx, fy: e.ry, x, y, hp, l, at: now, stun: bits & 2, slow: bits & 4 });
     }
     for (const id of [...this.robots.keys()]) if (!seen.has(id)) this.robots.delete(id);
     seen.clear();

@@ -210,19 +210,20 @@ function drawLineup(now, dt) {
 }
 $("lineNames").onclick = (e) => { if (e.target.tagName === "BUTTON") send("kick", e.target.parentNode.dataset.id); };
 function closeDialogs() { for (const d of document.querySelectorAll("dialog[open]")) d.close(); }
-// Jobs grouped by where they work: the surface first, then underground.
-const SHIFTS = [["Works up top", ROLE_IDS.filter((id) => !ROLES[id].below)], ["Works below", ROLE_IDS.filter((id) => ROLES[id].below)]];
+// What a job is best at on each layer, as two lines.
+const strengths = (id) => [["Up top", ROLES[id].up], ["Down below", ROLES[id].down]].map(([where, what]) => el("span", {}, el("em", { textContent: `${where}: ` }), what));
+const strengthLine = (id) => `Up top: ${ROLES[id].up}. Down below: ${ROLES[id].down}.`;
 function roleButtons(box) {
   const button = (id) => {
-    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), el("span", { textContent: `${ROLES[id].perk}. ${SKILLS[id].name}: ${SKILLS[id].text.toLowerCase()}` }));
+    const b = el("button", { type: "button" }, el("i"), el("b", { textContent: ROLES[id].name }), ...strengths(id), el("span", {}, el("em", { textContent: `${SKILLS[id].name}: ` }), SKILLS[id].text));
     b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
     b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
     return b;
   };
-  box.replaceChildren(...SHIFTS.map(([title, ids]) => { const g = el("div", {}, el("h3", { textContent: title }), ...ids.map(button)); g.setAttribute("role", "group"); g.setAttribute("aria-label", title); return g; }));
+  box.replaceChildren(...ROLE_IDS.map(button));
 }
 const skillLine = (id) => `${isTouch ? "Ability" : "Q"}: ${SKILLS[id].name}. ${SKILLS[id].text}.`;
-function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); setText($("perk"), `${ROLES[role].perk}. Works ${ROLES[role].below ? "below" : "up top"}.`); setText($("perkSkill"), skillLine(role)); countJobs(); }
+function markRoles() { for (const b of document.querySelectorAll("[data-role]")) b.setAttribute("aria-pressed", b.dataset.role === role); if ($("perk").dataset.for !== role) { $("perk").dataset.for = role; $("perk").replaceChildren(...strengths(role)); } setText($("perkSkill"), skillLine(role)); countJobs(); }
 // Each job tile says how many of the crew have it, helper bots too, so people can spread out.
 function countJobs() {
   if (!room) return;
@@ -231,8 +232,8 @@ function countJobs() {
 }
 roleButtons($("playRoles"));
 // The same choice again in the Tab menu, small enough to sit above the scores.
-$("boardJobs").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
-  const b = el("button", { type: "button", title: ROLES[id].perk }, el("i"), el("b", { textContent: ROLES[id].name }), el("u", { textContent: "0" }));
+$("boardJobs").append(...ROLE_IDS.map((id) => {
+  const b = el("button", { type: "button", title: strengthLine(id) }, el("i"), el("b", { textContent: ROLES[id].name }), el("u", { textContent: "0" }));
   b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
   b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); b.blur(); };
   return b;
@@ -242,16 +243,16 @@ function lockJobs() {
   const wave = V.phase === "wave";
   for (const b of [...$("boardJobs").children, ...$("playRoles").querySelectorAll("button")]) if (b.disabled !== wave) b.disabled = wave;
   setText($("crewNote"), wave ? "You can switch jobs when this wave is over." : "You can switch jobs between waves.");
-  setText($("boardNote"), wave ? `You are the ${ROLES[role].name}. You can switch when this wave is over.` : `${ROLES[role].name}: ${ROLES[role].perk}. ${skillLine(role)}`);
+  setText($("boardNote"), wave ? `You are the ${ROLES[role].name}. You can switch when this wave is over.` : `${ROLES[role].name}. ${strengthLine(role)} ${skillLine(role)}`);
 }
 
 // ---------- the crew, and your survivor, in the lobby ----------
 let stage = null;
 try { stage = new Stage($("stage"), calm); } catch { show("lineup", false); } // the game itself still runs without it
 const JOB_PIC = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
-$("jobTiles").append(...SHIFTS.flatMap(([, ids]) => ids).map((id) => {
+$("jobTiles").append(...ROLE_IDS.map((id) => {
   const cv = el("canvas", { width: 80, height: 80 }); cv.getContext("2d").drawImage(R.pics[JOB_PIC[id]], 0, 0, 80, 80);
-  const b = el("button", { type: "button", title: ROLES[id].perk }, cv, el("b", { textContent: ROLES[id].name }), el("u", { textContent: "0" }));
+  const b = el("button", { type: "button", title: strengthLine(id) }, cv, el("b", { textContent: ROLES[id].name }), el("u", { textContent: "0" }));
   b.style.setProperty("--c", ROLES[id].color); b.dataset.role = id;
   b.onclick = () => { wake(); play("ui"); role = id; send("role", id); store.set("hatch-role", id); markRoles(); };
   return b;
@@ -696,13 +697,13 @@ const TRADE = { gen: "e", solar: "e", turret: "e", tesla: "e", garden: "g", stov
 function jobs(eaters, goal) {
   const here = me()?.l ?? R.cam.l, out = [], n = (c, one, many) => (c === 1 ? one : many.replace("#", c));
   const add = (key, l, text, hot) => out.push({ key, l, text, hot }); // no key: only you have to do it
-  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, fires = 0, presses = 0, pressing = 0, towers = 0, lowTowers = 0, walls = 0, steels = 0, lesser = 0, bays = 0;
+  let sparks = 0, breach = 0, beds = 0, ripe = 0, guns = 0, dark = 0, low = 0, gens = 0, stoves = 0, fires = 0, presses = 0, pressing = 0, towers = 0, lowTowers = 0, walls = 0, steels = 0, lesser = 0, bays = 0, lit = 0;
   const work = {}, down = [0, 0]; // work: things to finish, rebuild or repair, by kind of work, layer and trade
   for (const s of V.structs.values()) {
     const l = s.l === 2 ? here : s.l;
     const tally = (what) => { const k = what + l + (TRADE[rootOf(s.k)] || ""); work[k] = (work[k] || 0) + 1; };
     if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) tally(s.ruin ? "broken" : "frames"); else if (s.k !== "main" && s.hp < s.max * 0.6) tally("hurt");
-    if (BUILD[s.k].post && s.done >= 1) { towers++; if (NEXT[s.k] && !s.up) lowTowers++; } if (s.k === "wall" && s.done >= 1) walls++; if (s.k === "steel" && s.done >= 1) steels++; if (BUILD[s.k].gun && NEXT[s.k] && s.done >= 1 && !s.up) lesser++; if (s.k === "medbay") bays++; if (s.k === "press" && s.done >= 1) pressing++;
+    if (BUILD[s.k].post && s.done >= 1) { towers++; if (NEXT[s.k] && !s.up) lowTowers++; } if (s.k === "wall" && s.done >= 1) walls++; if (s.k === "steel" && s.done >= 1) steels++; if (BUILD[s.k].gun && NEXT[s.k] && s.done >= 1 && !s.up) lesser++; if (s.k === "medbay") { bays++; if (s.done >= 1 && !s.off) lit++; } if (s.k === "press" && s.done >= 1) pressing++;
     if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (BUILD[s.k].gun || BUILD[s.k].zap) { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove") { fires++; if (s.done >= 1) stoves++; } if (s.k === "press") presses++;
   }
   for (const p of V.players.values()) if (p.down) down[p.l]++;
@@ -737,7 +738,7 @@ function jobs(eaters, goal) {
   if (cooked + V.meat + packed < need && V.phase !== "wave" && V.animals.size) add("hunt", 0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
   else if (hungry && !packed && V.phase !== "wave" && V.animals.size) add("hunt", 0, "Hunt deer for food");
   if (V.scrap < 30) { if (!out.some((o) => o.key === "dig")) add("dig", 1, "Dig up more scrap"); add("salvage", 0, "Salvage wrecks for scrap"); }
-  if (V.phase !== "wave" && V.terr[0].some((t) => SUPPLIES.includes(t))) add("town", 0, "Search the town for supplies");
+  if (V.phase !== "wave" && V.terr[0].some((t) => SUPPLIES.includes(t))) add("town", 0, me()?.role === "farmer" ? "Search the town, you find double the food" : "Search the town for supplies");
   if (!gens && !out.some((o) => o.key === "gen")) add("gen", 1, "Build a generator to power turrets"); else if (gens && !guns) add("guns", 0, "Wire up some turrets");
   for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { add("drop", 0, "Grab the supply drop"); break; }
   const crewNow = [...V.players.values()].filter((p) => !p.down && !p.away);
@@ -750,7 +751,7 @@ function jobs(eaters, goal) {
     seam: () => [1, "Dig for more scrap"],
     tend: () => [1, beds ? "Tend the garden beds" : "Plant more garden beds"],
     wire: () => (spare >= BUILD.turret.power ? [0, V.wave > 2 && lesser ? "Upgrade a turret" : "Put up another turret"] : [1, "Build another generator"]),
-    heal: () => (sore.length ? [low1(sore), sore.length === 1 ? `Heal ${sore[0].name} with your med bag or a bandage` : `Heal ${sore.length} hurt crew with your med bag`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
+    heal: () => (wave && lit && sore.some((p) => p.l) ? [1, "Stand by the med bay, it heals twice as fast with you there"] : sore.length ? [low1(sore), sore.length === 1 ? `Heal ${sore[0].name} with your med bag or a bandage` : `Heal ${sore.length} hurt crew with your med bag`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
     feed: () => (!fires ? [1, "Build a cookfire"] : V.meat && stoves ? [1, "Help cook the raw meat"] : !wave && V.animals.size ? [0, "Hunt for meat to cook"] : [1, beds ? "Help tend the garden beds" : "Plant a garden bed"]),
     arm: () => (wave ? [0, "Stand by the shooters, they reload faster"] : pressing && V.ammo < V.ammoMax ? [1, "Make more ammo at the press"] : [0, "Search the town for ammo and guns"]),
   };

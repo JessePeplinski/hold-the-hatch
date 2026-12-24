@@ -37,19 +37,19 @@ export const PLACE_REACH = 7 * T;
 export const PLAYER_R = 9;
 export const PLAYER_SPEED = 152;
 
-// below: this job mostly works underground. Everyone starts on the surface.
+// up and down: what each job is best at on the surface and underground. Everyone has both, and nothing is lost by switching layers.
+// below: a newcomer in this job is shown the underground first. Everyone starts on the surface.
 export const ROLES = {
-  builder: { name: "Builder", color: "#f2a33a", perk: "Builds and repairs twice as fast", below: 0 },
-  gunner: { name: "Gunner", color: "#e8604c", perk: "50% more weapon damage, extra meat from hunting", below: 0 },
-  digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", below: 1 },
-  farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, tends beds twice as fast", below: 1 },
-  sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", below: 1 },
-  medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and slowly heals nearby friends", below: 0 },
-  armorer: { name: "Armorer", color: "#f27fb2", perk: "Nearby crew reload 30% faster, finds 50% more ammo, runs the ammo press twice as fast", below: 0 },
-  cook: { name: "Cook", color: "#6d8dff", perk: "Cooks twice as fast, 50% more food from meat", below: 1 },
+  builder: { name: "Builder", color: "#f2a33a", up: "Builds and repairs twice as fast", down: "Seals breaches twice as fast", below: 0 },
+  gunner: { name: "Gunner", color: "#e8604c", up: "50% more weapon damage", down: "Hits slow robots in the tunnels", below: 0 },
+  digger: { name: "Digger", color: "#b98cf0", up: "Salvages wrecks, trees and walls 2.5x faster", down: "Digs 2.5x faster", below: 1 },
+  farmer: { name: "Farmer", color: "#8fce5a", up: "Double food from shelves and supply drops", down: "Double harvests, tends beds twice as fast", below: 1 },
+  sparky: { name: "Sparky", color: "#4fc4e8", up: "Wires turrets, coils and solar 2.5x faster", down: "Builds and fixes generators 2.5x faster", below: 1 },
+  medic: { name: "Medic", color: "#f4f0e4", up: "Revives 3x faster, slowly heals nearby friends", down: "Med bays heal twice as fast beside them", below: 0 },
+  armorer: { name: "Armorer", color: "#f27fb2", up: "Nearby crew reload 30% faster, finds 50% more ammo", down: "Runs the ammo press twice as fast", below: 0 },
+  cook: { name: "Cook", color: "#6d8dff", up: "Butchers faster, with extra meat", down: "Cooks twice as fast, 50% more food from meat", below: 1 },
 };
 export const ROLE_IDS = Object.keys(ROLES);
-// Cook: speed is how fast they work a cookfire, food is how much more they get out of each piece of meat.
 // One thing each job can do, then wait for. Q takes the item out (hold is its model) and a click uses it. The numbers are in SKILL.
 export const SKILLS = {
   builder: { name: "Toolbox", cd: 45, hold: "toolkit", text: "Mend one thing, or set it down to mend all near it" },
@@ -81,7 +81,12 @@ export const KIT_REACH = { digger: SKILL.cave.reach, farmer: SKILL.bramble.reach
 export const KIT_AREA = { builder: SKILL.patch.near, digger: SKILL.cave.r, farmer: SKILL.bramble.r, medic: SKILL.heal.r, armorer: SKILL.hot.r, cook: SKILL.stew.r };
 export const ZONES = ["heal", "bramble", "crate", "tools", "stew"];
 export const BUFFS = ["rapid", "hot", "tough"]; // sent as bits, in this order
-export const COOK = { speed: 2, food: 1.5 };
+// Cook: speed is how fast they work a cookfire, food is how much more they get out of each piece of meat. cut and meat are for butchering: how fast, and how much extra.
+export const COOK = { speed: 2, food: 1.5, cut: 1.6, meat: 1 };
+// Gunner: robots they hit underground move at `slow` speed for `time` seconds. Bosses don't.
+export const GUNNER = { slow: 0.6, time: 1.5 };
+export const FARMER = { loot: 2 }; // times the food from anything they open
+export const MEDIC = { bay: 2 }; // times the healing from a med bay they stand beside
 // Armorer: load speeds up reloading for them and anyone within near, press is their speed there, cost is what grenades cost them, and loot is how much more ammo they get out of whatever they open.
 export const ARMORER = { load: 1.3, near: 4 * T, press: 2, cost: 0.75, loot: 1.5 };
 
@@ -139,7 +144,7 @@ export const BUILD = {
   solar: { name: "Solar panel", cost: 25, hp: 90, time: 3, solid: 2, on: 0, tip: "Makes power by day and charges its own battery. At night the battery covers what your generators can't, until it runs flat. It never sparks, but robots can reach it." },
   stove: { name: "Cookfire", cost: 15, hp: 110, time: 2, solid: 2, on: 1, tip: "Cooks the raw meat hunters bring to The Hatch. Cook enough and the whole crew is stronger for a wave." },
   press: { name: "Ammo press", cost: 30, hp: 150, time: 4, solid: 2, on: 1, tip: "Turns scrap into ammo for the whole crew, so your guns don't run dry. It works slowly by itself. Hold E at it to go five times faster." },
-  medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone who stands close to it." },
+  medbay: { name: "Med bay", cost: 35, hp: 140, time: 5, solid: 0, on: 1, power: 1, tip: "Heals anyone who stands close to it. Twice as fast with a Medic there." },
   shop: { name: "Workshop", cost: 70, hp: 200, time: 7, solid: 2, on: 1, power: 2, tip: "Makes everyone's guns hit 15% harder. You can stack up to 3. Craft bandages and grenades here too." },
   ladder: { name: "Escape hatch", cost: 35, hp: 260, time: 5, solid: 1, on: 3, tip: "Another way up and down, besides The Hatch. Dig out the spot underneath first." },
   breach: { name: "Breach", hp: 100, solid: 0, on: 3 },

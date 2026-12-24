@@ -1,7 +1,7 @@
 import { addTown, SUPPLIES } from "./town.js";
 import {
   W, T, MID, SIZE, ROLES, SKILLS, KIT_REACH, KIT_AREA, SKILL, ZONES, BUFFS, BUILD, SOLAR, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
-  SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, BETTER, HANDS, LOOT, GUN_POOLS, heavyOdds, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
+  SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, BETTER, HANDS, LOOT, GUN_POOLS, heavyOdds, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, GUNNER, FARMER, MEDIC, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
   BUILD_TIME, REST_TIME, VOTE_TIME, WIN_WAVE, MAPS, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
 import { at, solid, slide, onTop } from "./grid.js";
@@ -805,10 +805,10 @@ export class World {
     if (w.a) {
       p.act = [w.a.x, w.a.y];
       if (p.meat >= MEAT_MAX) { p.prog = 0; if (!p.bot && this.rand() < 0.04) this.fx.push(["no", p.id, "Your pack is full. Drop that meat at The Hatch"]); return; }
-      w.a.cut += v / 1.3 * (role === "gunner" ? 1.6 : 1);
+      w.a.cut += v / 1.3 * (role === "cook" ? COOK.cut : 1);
       p.prog = w.a.cut;
       if (w.a.cut >= 1) {
-        const got = Math.min(MEAT_MAX - p.meat, ANIMALS[w.a.k].meat + (role === "gunner" ? 1 : 0));
+        const got = Math.min(MEAT_MAX - p.meat, ANIMALS[w.a.k].meat + (role === "cook" ? COOK.meat : 0));
         p.meat += got;
         this.animals.delete(w.a.id);
         this.fx.push(["+", 0, w.a.x, w.a.y, `+${got} raw meat`, "food"]);
@@ -824,15 +824,16 @@ export class World {
       const raw = def.scrap * this.mods.salvage, got = Math.floor(raw) + (this.rand() < raw % 1 ? 1 : 0);
       this.gain(got, p.l, p.act[0], p.act[1]);
       p.stats.dug += got;
-      if (def.food) this.food += def.food;
+      const food = (def.food || 0) * (role === "farmer" ? FARMER.loot : 1);
+      this.food += food;
       const ammo = Math.round((def.ammo || 0) * (role === "armorer" ? ARMORER.loot : 1));
       this.ammo += ammo;
       if (def.band) p.band = Math.min(GEAR.band.max, p.band + def.band);
-      const extra = code < 12 ? "" : def.food ? `+${def.food} food` : ammo ? `+${ammo} ammo` : def.band ? "+1 bandage" : "";
-      if (extra) this.fx.push(["+", p.l, p.act[0], p.act[1] - 14, extra, def.food ? "food" : def.band ? "heal" : "scrap"]);
+      const extra = code < 12 ? "" : food ? `+${food} food` : ammo ? `+${ammo} ammo` : def.band ? "+1 bandage" : "";
+      if (extra) this.fx.push(["+", p.l, p.act[0], p.act[1] - 14, extra, food ? "food" : def.band ? "heal" : "scrap"]);
       this.fx.push(["dig", p.l, p.act[0], p.act[1], code]);
-      if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food, +${ammo} ammo`);
-      if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food, +${ammo} ammo`);
+      if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${food} food, +${ammo} ammo`);
+      if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${food} food, +${ammo} ammo`);
       this.find(p, code, i);
     }
   }
@@ -1162,7 +1163,9 @@ export class World {
         this.fx.push(["z", 0, path]);
         for (const e of hit) this.hurtRobot(e, zap.dmg * this.mods.turret);
       } else if (s.k === "medbay") {
-        if (!s.off) for (const p of this.players.values()) if (p.l === 1 && !p.down && p.hp < p.max && dist(p.x, p.y, s.x, s.y) < T * 2.6) p.hp = Math.min(p.max, p.hp + 14 * dt);
+        if (s.off) continue;
+        const by = [...this.players.values()].filter((p) => p.l === 1 && !p.down && !p.away && dist(p.x, p.y, s.x, s.y) < T * 2.6), heal = 14 * (by.some((p) => p.role === "medic") ? MEDIC.bay : 1);
+        for (const p of by) if (p.hp < p.max) p.hp = Math.min(p.max, p.hp + heal * dt);
       } else if (s.k === "mine") {
         for (const e of this.robots.values()) if (e.l === s.l && !BOTS[e.k].fly && dist(e.x, e.y, s.x, s.y) < e.r + 13) {
           this.removeStruct(s);
@@ -1222,6 +1225,7 @@ export class World {
     if (e.k === "shield" && sx !== undefined && Math.cos(Math.atan2(sy - e.y, sx - e.x) - e.face) > 0.45) { dmg *= 0.2; if (this.rand() < 0.4) this.fx.push(["tink", e.l, r1(e.x), r1(e.y)]); }
     e.hp -= dmg;
     if (p) p.stats.damage += dmg;
+    if (p?.role === "gunner" && e.l === 1 && this.holds(e)) e.chill = this.t + GUNNER.time;
     if (e.hp > 0) return;
     this.robots.delete(e.id);
     if (e.k === "worm") for (const s of [...this.robots.values()]) if (s.of === e) { this.robots.delete(s.id); this.fx.push(["die", s.l, r1(s.x), r1(s.y), BOT_KINDS.indexOf("seg")]); }
@@ -1405,7 +1409,7 @@ export class World {
       }
     }
     let dx = tx - e.x, dy = ty - e.y;
-    const d = Math.hypot(dx, dy) || 1, v = def.speed * (e.big ? TITAN.speed : def.boss ? 1 : RAMP.speed(this.wave)) * (e.rage ? 1.6 : 1) * (this.event === "swarm" ? 1.1 : 1) * (e.snare > this.t ? SKILL.bramble.slow : 1) * dt;
+    const d = Math.hypot(dx, dy) || 1, v = def.speed * (e.big ? TITAN.speed : def.boss ? 1 : RAMP.speed(this.wave)) * (e.rage ? 1.6 : 1) * (this.event === "swarm" ? 1.1 : 1) * (e.snare > this.t ? SKILL.bramble.slow : e.chill > this.t ? GUNNER.slow : 1) * dt;
     e.face = Math.atan2(dy, dx);
     dx = (dx / d) * Math.min(v, d); dy = (dy / d) * Math.min(v, d);
     if (def.fly) { if (d > T * 2.6) (e.x += dx), (e.y += dy); return; }
@@ -1710,7 +1714,7 @@ export class World {
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0) | (p.kit ? 256 : 0), p.warp,
         p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, this.clip(p), p.load > 0 ? Math.max(1, Math.round((1 - p.load / WEAPONS[p.gun].load) * 100)) : 0, Math.ceil(p.rest), BUFFS.reduce((a, k, i) => a | (p.buff[k] > this.t ? 1 << i : 0), 0), ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
-      E: [...this.robots.values()].map((e) => [e.id, BOT_KINDS.indexOf(e.k), Math.round(e.x), Math.round(e.y), Math.max(1, Math.round((e.hp / e.max) * 100)), e.l, ...(e.big || e.stun > this.t ? [(e.big ? 1 : 0) | (e.stun > this.t ? 2 : 0)] : [])]),
+      E: [...this.robots.values()].map((e) => [e.id, BOT_KINDS.indexOf(e.k), Math.round(e.x), Math.round(e.y), Math.max(1, Math.round((e.hp / e.max) * 100)), e.l, ...(e.big || e.stun > this.t || e.chill > this.t ? [(e.big ? 1 : 0) | (e.stun > this.t ? 2 : 0) | (e.chill > this.t ? 4 : 0)] : [])]),
     };
     if (this.animals.size) d.A = [...this.animals.values()].map((a) => [a.id, ANIMAL_KINDS.indexOf(a.k), Math.round(a.x), Math.round(a.y), a.dead ? 1 : 0]);
     if (this.zones.length) d.Z = this.zones.map((z) => [ZONES.indexOf(z.k), z.l, Math.round(z.x), Math.round(z.y), Math.round(z.r), r1(z.t), ...(z.full ? [Math.ceil((z.left / z.full) * 100)] : z.time ? [Math.ceil((z.t / z.time) * 100)] : [])]);

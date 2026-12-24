@@ -207,7 +207,8 @@ function choose(g, p) {
     const mine = near(all.filter((s) => s.up || (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
     if (mine) return structJob(mine);
   }
-  if (!fight && r === "gunner") {
+  // The cook gets more out of the hunt, but only leaves the fire for it when no gunner is there to go.
+  if (!fight && (r === "gunner" || (r === "cook" && ![...g.players.values()].some((q) => q.bot && q.role === "gunner")))) {
     const short = g.mealNeed - g.stew - g.meat; // meat still missing from the next crew meal
     if (p.meat && (p.meat >= Math.min(4, Math.max(1, short)) || g.timer < 25)) return { ok: () => p.meat > 0, run: (dt) => go(g, p, 0, C, C, dt) };
     const game = (short > 0 || g.food + g.meat * 4 < g.crew * 5) && g.timer > 20 && near([...g.animals.values()].filter((a) => dist(a.x, a.y, C, C) < 20 * T));

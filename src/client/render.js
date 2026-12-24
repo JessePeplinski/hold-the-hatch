@@ -1021,6 +1021,11 @@ export class Renderer {
     }
     // How much is left in a med bag, or how long anything else that was set down has left.
     for (const o of v.zones) if (o.left !== undefined && o.l === L && vis(o.x, o.y)) { const [x, y] = this.screen(o.x, o.y, ground(v, L, o.x, o.y) + 26); this.bar(x, y, 30 * z, o.left, zoneColor(o.k), 5); }
+    // A robot a Gunner has slowed drags two arrows pointing down.
+    for (const e of v.robots.values()) if (e.l === L && e.slow && !e.stun && vis(e.rx, e.ry)) {
+      const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r * 2.2 + 6), r = 5 * z;
+      c.strokeStyle = ROLES.gunner.color; c.lineWidth = 2.5 * z; c.beginPath(); for (const o of [-16, -11]) { c.moveTo(x - r, y + o * z); c.lineTo(x, y + (o + 4) * z); c.lineTo(x + r, y + o * z); } c.stroke();
+    }
     for (const e of v.robots.values()) if (e.l === L && e.stun && vis(e.rx, e.ry)) {
       const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r * 2.2 + 6);
       c.fillStyle = "#ffe08a"; for (let i = 0; i < 3; i++) { const a = now / 180 + i * 2.094; c.beginPath(); c.arc(x + Math.cos(a) * 11 * z, y + Math.sin(a) * 4 * z, 2.8 * z, 0, TAU); c.fill(); }

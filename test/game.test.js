@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor, LOOT, GEAR } from "../src/defs.js";
+import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, GUNNER, FINDS, cleanLook, lookFor, LOOT, GEAR } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
@@ -1045,4 +1045,47 @@ test("looking ahead always shows a gun's whole range and never loses the player"
     const [, up] = leash(0, -slide, w, h, near * zoom), [, down] = leash(0, slide, w, h, near * zoom), H = h / near / zoom / 2;
     if (zoom > 0.65) assert.ok(-up + H * 1.36 >= g.range * reach * tile * 0.99 && down + H * 1.02 >= g.range * reach * tile * 0.99, `${k} at ${w}x${h} x${reach}: sees ${(-up + H * 1.36) / tile} up, ${(down + H * 1.02) / tile} down of ${g.range * reach}`);
   }
+});
+
+test("every job says what it is best at up top and down below", () => {
+  for (const r of ROLE_IDS) for (const k of ["up", "down"]) assert.ok(ROLES[r][k]?.length > 10 && ROLES[r][k].length < 60, `${r} ${k}`);
+});
+
+test("a gunner's hits slow robots in the tunnels, but not up top, and never bosses", () => {
+  const walk = (role, l, k = "brute") => {
+    const [g, p] = quiet(role); g.terr[l].fill(0); g.computeFlow(l); put(g, p, l, MID + 9, MID); const e = g.spawnRobot(k, l, (MID + 14) * T, (MID + 0.5) * T); e.hp = e.max = 1e6; e.hunt = e.raid = false; run(g, 0.2);
+    g.hurtRobot(e, 1, p, p.x, p.y); const flag = e.chill > g.t, x = e.x, y = e.y; run(g, 1); const far = Math.hypot(e.x - x, e.y - y); run(g, 1); return { flag, far, after: e.chill > g.t };
+  };
+  const free = walk("medic", 1), held = walk("gunner", 1); assert.ok(!free.flag && held.flag && !held.after, "it wears off"); assert.ok(free.far > 10 && Math.abs(held.far / free.far - GUNNER.slow) < 0.08, `${held.far} of ${free.far}`);
+  assert.ok(!walk("gunner", 0).flag); assert.ok(!walk("gunner", 1, "boss").flag);
+});
+
+test("a farmer gets double the food out of anything they open", () => {
+  for (const [role, times] of [["farmer", 2], ["cook", 1]]) for (const code of [13, 9, 5]) {
+    const [g, p] = solo(role); put(g, p, 0, MID + 5, MID); const i = MID * W + MID + 6; g.terr[0][i] = code; g.dug[0][i] = 0.999; const was = g.food; aim(g, p, mid(MID + 6), mid(MID), 2); g.step(0.05);
+    assert.equal(g.terr[0][i], 0); assert.equal(g.food - was, TERR[code].food * times, `${role} ${code}`);
+  }
+});
+
+test("the cook gets the extra meat from an animal, and the gunner no longer does", () => {
+  const cut = (role) => { const [g, p] = solo(role); g.animals.clear(); put(g, p, 0, MID + 6, MID); const a = { id: 9999, k: "deer", x: p.x + 14, y: p.y, hp: 0, dead: 60, cut: 0, scared: 0, face: 0, vx: 0, vy: 0 }; g.animals.set(a.id, a); let n = 0; while (!p.meat && n++ < 200) { aim(g, p, a.x, a.y, 2); g.step(0.05); } return [p.meat, n]; };
+  const [cook, fast] = cut("cook"), [gunner, slow] = cut("gunner"); assert.deepEqual([cook, gunner], [4, 3]); assert.ok(fast < slow);
+});
+
+test("a med bay heals twice as fast with a medic there who is on their feet", () => {
+  const heal = (role, change = () => {}) => { const [g, p] = solo("builder"), q = g.addPlayer("b", "B", role); wall(g, 1, MID, MID + 4, "medbay"); wall(g, 1, MID + 4, MID + 4, "gen"); put(g, p, 1, MID, MID + 3); put(g, q, 1, MID + 1, MID + 3); p.fed = q.fed = false; p.hp = 20; change(g, q); run(g, 1); return p.hp - 20; };
+  const plain = heal("builder"), aided = heal("medic"); assert.ok(Math.abs(plain - 14) < 1.5, String(plain)); assert.ok(Math.abs(aided - 28 - SKILL.heal.aura) < 2, String(aided));
+  assert.ok(heal("medic", (g, q) => { q.hp = 0; q.down = 20; }) < 16, "not while down"); assert.ok(heal("medic", (g, q) => put(g, q, 0, MID + 1, MID + 3)) < 16, "not from up top");
+});
+
+test("searching the town is offered to people before a better suited helper bot", async () => {
+  const { suggest } = await import("../src/tasks.js"), P = (id, role, bot) => ({ id, role, bot });
+  assert.deepEqual(suggest(["town"], [P("a", "farmer", true), P("z", "medic", false)]).get("town"), ["z"]);
+  assert.deepEqual(suggest(["town"], [P("a", "gunner", false), P("z", "farmer", false)]).get("town"), ["z"]);
+  assert.deepEqual(suggest(["town", "harvest"], [P("z", "farmer", false), P("a", "farmer", true)]).get("town"), ["z"], "an idle bot does not take it either");
+});
+
+test("a helper cook goes hunting when there is no gunner to do it", () => {
+  const g = new World(9); ["cook", "farmer"].forEach((r, i) => g.addPlayer("b" + i, r, r, true)); g.begin(); g.scrap = 400; let cooked = 0, last = 0;
+  for (let i = 0; i < 170 * 20; i++) { g.step(0.05); if (g.meat < last) cooked += last - g.meat; last = g.meat; } assert.ok(cooked > 0);
 });

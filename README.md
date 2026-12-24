@@ -19,35 +19,37 @@ The host picks a map in the lobby, or leaves it on Surprise me. Every map has Th
 
 The town has 10 to 16 buildings, a water tower and street lamps. You can walk into every building, and striped awnings mark the doors. The ceiling stays on while you are inside, and you see through the part around you. What you find depends on the building: food in the diner, market and houses, ammo and sometimes a gun at the police station, bandages at the clinic, and scrap in the hardware store and garage. The old ruins and the second hatch's bunker have ceilings and supplies too. Each thing can be searched once. Walls can be knocked down for scrap, robots have to go around them, and shots pass over them. Helper bots leave the town to people.
 
-There are two layers stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers, Sparkies and Cooks head below. Everyone can move between the two.
+There are two layers stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface and can move between the two, and every job has something it is best at on each.
 
 Gates, guard towers, tesla coils and solar panels are surface builds. Garden beds, cookfires, generators, med bays, workshops and escape hatches are underground builds. Barricades, turrets and mines work on both.
 
-| Job | Best at |
-| --- | --- |
-| Builder | Building and repairing |
-| Gunner | Weapon damage and hunting |
-| Digger | Tunnels, scrap seams and salvage |
-| Farmer | Harvests and tending beds. Food decides how strong the whole crew starts each wave |
-| Sparky | Generators, solar panels, turrets and tesla coils |
-| Cook | Cooking twice as fast, with 50% more food from meat. Cooked meat makes the crew meal |
-| Medic | Reviving and healing |
-| Armorer | Faster reloads for everyone nearby, half as much ammo again from anything they open, cheaper grenades, and the ammo press |
+| Job | Best at up top | Best at down below |
+| --- | --- | --- |
+| Builder | Building and repairing twice as fast | Sealing breaches twice as fast |
+| Gunner | 50% more weapon damage | Every hit slows a robot in the tunnels by 40% for 1.5 seconds. Bosses shrug it off |
+| Digger | Taking apart wrecks, trees and walls 2.5x faster | Digging 2.5x faster, and sealing breaches twice as fast |
+| Farmer | Double food from shelves, supply drops and caches | Double harvests, and tending beds twice as fast |
+| Sparky | Wiring turrets, tesla coils and solar panels 2.5x faster | Building and fixing generators 2.5x faster |
+| Cook | Butchering faster, with one extra meat from each animal | Cooking twice as fast, with 50% more food from meat |
+| Medic | Reviving 3x faster, and slowly healing friends nearby | A med bay heals everyone at it twice as fast while they stand there |
+| Armorer | Faster reloads for everyone nearby, half as much ammo again from anything they open, and cheaper grenades | Running the ammo press twice as fast |
 
-Anyone can do any job. The role only makes you faster at it. The top left lists your own tasks, split into "Needs doing up here" and "Needs doing down below". The crew's work is shared out by job, and each player only sees their share. Every job always has something: when none of its own tasks are needed, it gets its standing duty.
+Each strength is listed where it matters most. Only the Gunner's slowing depends on the layer, so nobody gets weaker by switching. The words are `up` and `down` in `ROLES`, and the newer numbers are `GUNNER`, `FARMER`, `MEDIC` and `COOK`, all in `src/defs.js`.
+
+Anyone can do any job. The role only makes you better at it. The top left lists your own tasks, split into "Needs doing up here" and "Needs doing down below". The crew's work is shared out by job, and each player only sees their share. Every job always has something: when none of its own tasks are needed, it gets its standing duty.
 
 | Job | Gets these tasks first | Standing duty |
 | --- | --- | --- |
 | Builder | Blueprints, wrecks and repairs that are not electrical or gardens, welding The Hatch | Walls, then steel, then blast walls |
-| Gunner | Hunting, robots in the tunnels, supply drops | Shooting robots, extra hunting, guard towers |
+| Gunner | Robots in the tunnels, supply drops | Shooting robots, extra hunting, guard towers |
 | Digger | Scrap, salvage, sealing breaches | Digging for more scrap |
-| Farmer | Planting, harvesting, garden blueprints and repairs | Tending the beds |
+| Farmer | Planting, harvesting, garden blueprints and repairs, searching the town | Tending the beds |
 | Sparky | Generators, sparks, turrets and coils, electrical blueprints, wrecks and repairs | More power or more turrets |
-| Cook | Cookfires, and cooking meat for the crew meal | Hunting for meat, or helping in the garden |
-| Medic | Anyone who is down | Healing whoever is hurt, or a med bay |
+| Cook | Cookfires, hunting, and cooking meat for the crew meal | Hunting for meat, or helping in the garden |
+| Medic | Anyone who is down | Healing whoever is hurt, or standing by a med bay |
 | Armorer | Building and running the ammo press | More ammo, better guns, standing by the shooters in a wave |
 
-If a job is missing from the crew, the next best one gets its tasks. These are only suggestions. The table lives in `src/tasks.js`.
+If a job is missing from the crew, the next best one gets its tasks. Helper bots never search the town, so that goes to a person if anyone suited to it is playing. A helper Cook hunts when there is no helper Gunner. These are only suggestions. The table lives in `src/tasks.js`.
 
 You pick your name, job and look (hat, face, pack, color, skin and hair) in the lobby while you wait. If you join a game that has already started, you get the same screen first, with a Jump in button. Your look is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
 
@@ -155,7 +157,7 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/hud.mjs` checks the gear row and build menu on desktop and three phone shapes, and needs no server. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/solar.mjs` builds a solar panel and follows it through a day and a night, the same way. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. `node test/reload.mjs` watches every gun reload from both sides, the person doing it and a friend, also with no server. Add gun names or `left` to narrow it down. `node test/muzzle.mjs` checks that every flash and puff of smoke starts at the end of the barrel, the same way. `node test/edge.mjs` checks the edges of the map the same way. `node test/town.mjs` walks through the town on desktop and a phone, also with no server. `node test/guide.mjs` plays as a newcomer through the overview, first steps and pings on desktop and three phone shapes, also with no server. Every other check starts as somebody who has seen them, through `test/chrome.mjs`. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/hud.mjs` checks the gear row and build menu on desktop and three phone shapes, and needs no server. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/solar.mjs` builds a solar panel and follows it through a day and a night, the same way. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability, and `node test/strengths.mjs` for what each job is best at on each layer. `node test/reload.mjs` watches every gun reload from both sides, the person doing it and a friend, also with no server. Add gun names or `left` to narrow it down. `node test/muzzle.mjs` checks that every flash and puff of smoke starts at the end of the barrel, the same way. `node test/edge.mjs` checks the edges of the map the same way. `node test/town.mjs` walks through the town on desktop and a phone, also with no server. `node test/guide.mjs` plays as a newcomer through the overview, first steps and pings on desktop and three phone shapes, also with no server. Every other check starts as somebody who has seen them, through `test/chrome.mjs`. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 

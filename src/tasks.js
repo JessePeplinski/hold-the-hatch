@@ -1,7 +1,7 @@
 // Suggests who should do each thing on the "Needs doing" lists. Every browser works this out for itself from the
 // same facts, so it must not depend on who is looking: no distances, no "me".
 
-// Jobs best suited to each task, best first. This follows the perks in ROLES: whoever is fastest at it leads.
+// Jobs best suited to each task, best first. This follows up and down in ROLES: whoever is fastest at it leads.
 // A digit is the layer. Of the things people build, e is electrical (Sparky), g is a garden bed (Farmer) and k is a cookfire (Cook).
 const BUILDS = ["builder", "armorer", "gunner"], BELOW = ["builder", "digger", "sparky"], WIRES = ["sparky", "builder"], BEDS = ["farmer", "builder", "cook"], FIRES = ["cook", "builder", "farmer"];
 export const SUITS = {
@@ -11,10 +11,11 @@ export const SUITS = {
   frames1g: BEDS, broken1g: BEDS, hurt1g: BEDS, frames1k: FIRES, broken1k: FIRES, hurt1k: FIRES,
   gen: WIRES, spark: ["sparky", "builder", "farmer"], guns: WIRES,
   press: ["armorer", "builder", "sparky"], ammo: ["armorer", "sparky", "medic"],
-  beds: ["farmer", "cook", "medic"], harvest: ["farmer", "cook", "medic"], grow: ["farmer", "cook", "medic"], cook: ["cook", "farmer", "medic"], hunt: ["gunner", "cook", "medic", "armorer"],
-  dig: ["digger", "farmer", "sparky"], town: ["gunner", "medic", "armorer"], salvage: ["digger", "gunner", "armorer", "medic"], drop: ["gunner", "armorer", "medic"],
+  beds: ["farmer", "cook", "medic"], harvest: ["farmer", "cook", "medic"], grow: ["farmer", "cook", "medic"], cook: ["cook", "farmer", "medic"], hunt: ["cook", "gunner", "medic", "armorer"],
+  dig: ["digger", "farmer", "sparky"], town: ["farmer", "gunner", "medic", "armorer"], salvage: ["digger", "gunner", "armorer", "medic"], drop: ["gunner", "armorer", "medic", "farmer"],
   breach: ["digger", "builder", "farmer"], tunnels: ["gunner", "digger", "armorer"], down0: ["medic", "armorer", "gunner"], down1: ["medic", "farmer", "digger"],
 };
+const PEOPLE = ["town"]; // helper bots never do these, so any person suited to it comes before a better suited bot
 // What each job does when nothing else needs it, so nobody is ever without a task. Everyone in the job can share it.
 export const DUTY = { builder: "fort", gunner: "guard", digger: "seam", farmer: "tend", sparky: "wire", medic: "heal", armorer: "arm", cook: "feed" };
 
@@ -28,8 +29,9 @@ export function suggest(keys, crew) {
   if (!all.length) return out;
   for (const key of keys) {
     // The best-suited job gets it. Within a job, people come before bots, and each task sticks to one person.
-    const best = Math.min(...all.map((p) => fit(key, p.role)));
-    let able = all.filter((p) => fit(key, p.role) === best);
+    const real = PEOPLE.includes(key) ? all.filter((p) => !p.bot && fit(key, p.role) < 9) : [], from = real.length ? real : all;
+    const best = Math.min(...from.map((p) => fit(key, p.role)));
+    let able = from.filter((p) => fit(key, p.role) === best);
     if (able.some((p) => !p.bot)) able = able.filter((p) => !p.bot);
     out.set(key, [able[hash(key) % able.length].id]);
   }
@@ -37,7 +39,7 @@ export function suggest(keys, crew) {
   const load = (id) => [...out.values()].filter((v) => v.includes(id)).length;
   for (const p of [...all.filter((q) => !q.bot), ...all.filter((q) => q.bot)]) {
     if (load(p.id)) continue;
-    const spare = keys.filter((k) => { const [o] = out.get(k); return load(o) > 1 && fit(k, p.role) <= fit(k, roleOf.get(o)); });
+    const spare = keys.filter((k) => { const [o] = out.get(k); return !(p.bot && PEOPLE.includes(k)) && load(o) > 1 && fit(k, p.role) <= fit(k, roleOf.get(o)); });
     if (spare.length) { out.set(spare.reduce((a, k) => (fit(k, p.role) < fit(a, p.role) ? k : a)), [p.id]); continue; }
     const duty = DUTY[p.role];
     if (duty) out.set(duty, [...(out.get(duty) || []), p.id]);
