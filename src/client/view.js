@@ -67,7 +67,7 @@ export class View {
     for (const id of m.G || []) this.drop(id);
     for (const s of m.S || []) this.struct(s);
     for (const [l, i, v] of m.T || []) { this.terr[l][i] = v; if (this.redraw !== "all") (this.redraw ||= []).push([l, i]); }
-    this.zones = (m.Z || []).map(([k, l, x, y, r, t]) => ({ k: ZONES[k], l, x, y, r, t }));
+    this.zones = (m.Z || []).map(([k, l, x, y, r, t, left]) => ({ k: ZONES[k], l, x, y, r, t, left: left === undefined ? undefined : left / 100 }));
     const seen = new Set();
     for (const [id, x, y, aim, hp, l, f, warp, down, gun, nade, band, meat, own, max, mag, load, rest, buffs, ax, ay, prog] of m.P) {
       seen.add(id);
@@ -76,7 +76,7 @@ export class View {
       if (hp < p.hp) p.flash = now;
       if (p.warp !== warp || p.l !== l) { p.rx = x; p.ry = y; }
       const c = crew.get(id);
-      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], mag, load: load / 100, rest, buff: Object.fromEntries(BUFFS.map((k, i) => [k, !!(buffs & (1 << i))])), nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), took: f & 128, air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", look: c?.look || lookFor(c?.name || id), bot: c?.bot });
+      Object.assign(p, { fx: p.rx, fy: p.ry, x, y, aim, hp, max, gun: GUNS[gun], mag, load: load / 100, rest, buff: Object.fromEntries(BUFFS.map((k, i) => [k, !!(buffs & (1 << i))])), nade, band, meat, own: SLOTS.filter((k) => own & (1 << GUNS.indexOf(k))), took: f & 128, kit: !!(f & 256), air: f & 32, heal: f & 64, l, warp, at: now, down, hungry: f & 2, away: f & 4, ready: f & 8, busy: f & 16, fed: !(f & 2), act: ax === undefined ? null : [ax, ay], prog: (prog || 0) / 100, name: c?.name || "", role: c?.role || "builder", look: c?.look || lookFor(c?.name || id), bot: c?.bot });
     }
     for (const id of [...this.players.keys()]) if (!seen.has(id)) this.players.delete(id);
     seen.clear();
@@ -123,4 +123,4 @@ export class View {
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
 View.prototype.tierSpot = World.prototype.tierSpot;
-for (const k of ["rackUp", "nearRack", "canLoot", "canSwap", "handsFull", "quick"]) View.prototype[k] = World.prototype[k];
+for (const k of ["rackUp", "nearRack", "canLoot", "canSwap", "handsFull", "quick", "aimSpot", "kitFriend", "kitSpot", "kitNo", "worn", "mends"]) View.prototype[k] = World.prototype[k];

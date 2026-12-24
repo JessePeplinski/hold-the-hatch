@@ -1,4 +1,4 @@
-import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, ROLE_IDS, BUILD, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -151,8 +151,8 @@ function sound([k, l, x, y, a, b, c]) {
   else if (k === "fl") { if (b !== room?.you) play("flame", near(x, y) * 0.6); }
   else if (k === "sw") { if (b !== room?.you) play("swing", near(x, y) * 0.6); }
   else if (k === "rk") play("rocket", near(x, y));
-  else if (k === "nade" || k === "jump") play(k, near(x, y) * 0.7);
-  else if (k === "skill") { play("skill", a === room?.you || b === "cook" ? 1 : near(x, y) * 0.7); if (b === "cook") play("bell"); }
+  else if (k === "nade" || k === "jump" || k === "toss") play(k === "toss" ? "nade" : k, near(x, y) * 0.7);
+  else if (k === "skill") { play("skill", a === room?.you ? 1 : near(x, y) * 0.7); if (b === "cook" && near(x, y) > 0.2) play("bell"); }
   else if (k === "shake") play("dig", near(x, y));
   else if (k === "lob") play("lob", near(x, y));
   else if (k === "bul") play("orb", near(x, y) * 0.7);
@@ -414,6 +414,7 @@ function markBar() { for (const b of bar.children) { b.setAttribute("aria-presse
 let buildOpen = false, everBuilt = false, pointed = null; // pointed: the menu button under your cursor
 const placed = new Set(); // what you have put down before, which no longer needs explaining
 function toggleBuild(on = !buildOpen) {
+  if (on) stow();
   buildOpen = on; everBuilt ||= on; pointed = null;
   if (on) { show("craft", false); show("shout", false); } else { if (building) pick(null); itemTip(null); }
   show("build", on && !!me()); $("hud").classList.toggle("building", on);
@@ -541,23 +542,71 @@ function skill() {
   const m = me();
   if (!m || m.down || V.phase === "over" || V.phase === "won") return;
   if (m.rest) { play("no"); return flashTip(`${SKILLS[m.role].name} is back in ${m.rest} seconds`); }
-  if (!isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y); send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(x), Math.round(y), 0); } // so it lands where you point right now
-  send("q");
+  if (m.kit) return stow();
+  if (building || buildOpen) toggleBuild(false);
+  keys.delete("KeyE"); workHeld = false; tapped = 0; rightJob = ""; // hands off whatever they were working on
+  wishKit(m, true); send("q", 1);
+  play("put");
+}
+// Everybody holds their item, and the next click says where it goes. The screen shows it at once and the server catches up.
+let kitWish = null;
+function wishKit(m, on) { m.kit = on; kitWish = { on, until: performance.now() + 400 }; }
+function stow() { const m = me(); if (!m?.kit) return false; wishKit(m, false); send("q", 0); play("ui"); return true; }
+// What a click there would do: somebody or something it would help, or a spot on the ground.
+const holder = (m) => ({ id: m.id, role: m.role, l: m.l, x: body.x, y: body.y });
+function kitAt(m, sx, sy) {
+  const p = holder(m);
+  for (const h of [20, 0]) { const [ax, ay] = R.toWorld(sx, sy, h), q = V.kitFriend(p, ax, ay); if (q) return { who: q, ax: q.x, ay: q.y }; }
+  return kitDown(m, p, ...R.toWorld(sx, sy, 0));
+}
+function kitDown(m, p, ax, ay) {
+  if (p.role === "gunner") return { who: m, ax, ay }; // nobody there, so it is for them
+  const [x, y] = V.kitSpot({ ...p, inp: { ax, ay } });
+  return { ax, ay, x, y, r: KIT_AREA[p.role], no: V.kitNo(p, null, x, y) };
+}
+// Thumbs point a direction, so the nearest one that way counts.
+function kitStick(m, [px, py]) {
+  const pull = Math.min(1, Math.hypot(px, py)), p = holder(m), far = KIT_REACH[m.role] || SKILL.kit.drop;
+  if (pull < 0.35) return null;
+  const tx = body.x + px * far, ty = body.y + py * far;
+  let best = m.role === "sparky" ? V.kitFriend(p, tx, ty) : null, bd = 1e9;
+  if (!best) for (const o of (m.role === "builder" ? V.structs : V.players).values()) {
+    const dx = o.x - body.x, dy = o.y - body.y, d = Math.hypot(dx, dy), off = Math.atan2(dy, dx) - Math.atan2(py, px);
+    if (d < bd && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.45 && V.kitFriend(p, o.x, o.y) === o) (bd = d), (best = o);
+  }
+  return best ? { who: best, ax: best.x, ay: best.y } : kitDown(m, p, tx, ty);
+}
+// What using it does, in words.
+function kitSays(m, { who, no }) {
+  if (no) return no;
+  const it = SKILLS[m.role].name.toLowerCase(), go = isTouch ? "Let go to" : "Click to";
+  if (who === m) return `${go} load your own gun, or pick a friend`;
+  if (!who) return `${go} ${KIT_REACH[m.role] ? "throw" : "set down"} the ${it}`;
+  if (who.k) return `${go} ${m.role === "sparky" ? "charge" : "mend"} the ${BUILD[who.k].name.toLowerCase()}${who.l === 2 || who.l === m.l ? "" : m.l ? " up top" : " down below"}`;
+  return `${go} ${{ medic: who.down ? "help up" : "patch up", cook: "feed" }[m.role] || "load up"} ${who.name}`;
+}
+function useKit(m, o) {
+  if (!o) return;
+  if (o.no) { play("no"); return flashTip(o.no); }
+  const r = (v) => Math.round(v * 10) / 10;
+  send("i", r(body.x), r(body.y), Math.round(o.ax), Math.round(o.ay), 0); send("u", r(o.ax), r(o.ay));
+  wishKit(m, false); play("put");
 }
 function skillButton(m) {
   const b = $("gSkill"), o = SKILLS[m.role];
   if (skillSeen !== m.role) {
-    skillSeen = m.role;
-    const c = b.querySelector("canvas").getContext("2d"); c.clearRect(0, 0, 72, 72); c.drawImage(R.pics[JOB_PIC[m.role]], 0, 0, 72, 72);
+    skillSeen = m.role; b.held = undefined;
+    const c = b.querySelector("canvas").getContext("2d"); c.clearRect(0, 0, 72, 72); c.drawImage(R.pics[o.hold], 0, 0, 72, 72);
     setText(b.querySelector("span"), o.name); b.title = `${o.name}. ${o.text}`; b.style.setProperty("--c", ROLES[m.role].color);
   }
+  if (b.held !== m.kit) { b.held = m.kit; setText(b.querySelector("span"), m.kit ? "Put away" : o.name); b.setAttribute("aria-pressed", !!m.kit); }
   setText(b.querySelector("b"), m.rest ? String(m.rest) : "");
   b.style.setProperty("--left", `${(m.rest / o.cd) * 100}%`); b.classList.toggle("resting", !!m.rest);
   if (m.rest && !everSkill) { everSkill = true; store.set("hatch-skilled", "1"); }
   if (wasResting && !m.rest) play("ready");
   wasResting = !!m.rest;
   b.classList.toggle("nudge", !everSkill && !m.down);
-  b.ariaLabel = `${o.name}, ${m.rest ? `back in ${m.rest} seconds` : "ready"}`;
+  b.ariaLabel = m.kit ? `Put away the ${o.name.toLowerCase()}` : `${o.name}, ${m.rest ? `back in ${m.rest} seconds` : "ready"}`;
 }
 function gear(m) {
   skillButton(m);
@@ -602,8 +651,8 @@ function gear(m) {
     return b;
   }));
 }
-function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; if (m.gun !== k) { m.mag = WEAPONS[k].mag || 0; m.load = 0; } m.gun = k; send("w", k); }
-function nextGun(d = 1) { const m = me(); if (!m || m.own.length < 2) return m && flashTip(unarmed(m) ? "Find a glowing gun, or build a weapon rack" : "Find more guns in wrecks, or craft them at the weapon rack"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
+function equip(k) { const m = me(); if (!m || !m.own.includes(k)) return; stow(); if (m.gun !== k) { m.mag = WEAPONS[k].mag || 0; m.load = 0; } m.gun = k; send("w", k); }
+function nextGun(d = 1) { const m = me(); if (stow()) return; if (!m || m.own.length < 2) return m && flashTip(unarmed(m) ? "Find a glowing gun, or build a weapon rack" : "Find more guns in wrecks, or craft them at the weapon rack"); equip(m.own[(m.own.indexOf(m.gun) + d + m.own.length) % m.own.length]); play("ui"); }
 // Guns and grenades are made at the rack, which opens with E. C only makes bandages.
 let craftAt = "kit";
 const toggleCraft = (at = "kit") => { craftSig = ""; const on = $("craft").hidden || craftAt !== at; craftAt = at; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
@@ -716,7 +765,7 @@ function jobs(eaters, goal) {
     seam: () => [1, "Dig for more scrap"],
     tend: () => [1, beds ? "Tend the garden beds" : "Plant more garden beds"],
     wire: () => (spare >= BUILD.turret.power ? [0, V.wave > 2 && lesser ? "Upgrade a turret" : "Put up another turret"] : [1, "Build another generator"]),
-    heal: () => (sore.length ? [low1(sore), sore.length === 1 ? `Stand near ${sore[0].name} to heal them` : `Stand near ${sore.length} hurt crew to heal them`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
+    heal: () => (sore.length ? [low1(sore), sore.length === 1 ? `Heal ${sore[0].name} with your med bag or a bandage` : `Heal ${sore.length} hurt crew with your med bag`] : !wave && !bays && spare >= BUILD.medbay.power ? [1, "Build a med bay"] : [low1(crewNow), "Stay near the crew to heal them"]),
     feed: () => (!fires ? [1, "Build a cookfire"] : V.meat && stoves ? [1, "Help cook the raw meat"] : !wave && V.animals.size ? [0, "Hunt for meat to cook"] : [1, beds ? "Help tend the garden beds" : "Plant a garden bed"]),
     arm: () => (wave ? [0, "Stand by the shooters, they reload faster"] : pressing && V.ammo < V.ammoMax ? [1, "Make more ammo at the press"] : rack ? [rack.l, "Craft better guns at the rack"] : [0, "Help build the weapon rack"]),
   };
@@ -924,6 +973,7 @@ addEventListener("keydown", (e) => {
   wake(); keys.add(e.code);
   const n = /^Digit(\d)$/.exec(e.code)?.[1];
   if (n !== undefined) { if (!$("shout").hidden) return callout(+n - 1); if (!buildOpen) { const g = me()?.own[+n - 1]; if (g) { equip(g); play("ui"); } return; } const k = listFor(barLayer)[(+n + 9) % 10]; if (k) { pick(building === k ? null : k); play("ui"); } return; }
+  if (["KeyE", "KeyG", "KeyH", "KeyR", "KeyC", "Escape"].includes(e.code)) stow();
   if (e.code === "KeyE" && !openRack()) tapped = performance.now() + 130;
   if (e.code === "Space") jump(); else if (e.code === "KeyQ") skill(); else if (e.code === "KeyV") pingDown(); else if (e.code === "KeyG") send("n"); else if (e.code === "KeyH") send("h"); else if (e.code === "KeyC") toggleCraft(); else if (e.code === "KeyB") { toggleBuild(); play("ui"); } else if (e.code === "KeyZ") nextGun(); else if (e.code === "KeyR") building || buildOpen ? turn() : reload();
   else if (e.code === "KeyF") send("f"); else if (e.code === "KeyX") pick(building === "x" ? null : "x");
@@ -970,6 +1020,9 @@ const press = (e) => {
   document.activeElement?.blur?.();
   mouse.x = e.clientX; mouse.y = e.clientY;
   if (arming || e.button === 1) { e.preventDefault(); const [x, y] = R.toWorld(e.clientX, e.clientY); ping(x, y, armed); return armPing(false); }
+  // The click that uses it never also shoots.
+  const m = me();
+  if (m?.kit && !building && (e.pointerType === "touch" || e.button === 0)) return useKit(m, kitAt(m, e.clientX, e.clientY));
   if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
   if (e.button === 0) { const [x, y] = R.toWorld(e.clientX, e.clientY, 20); if (V.rackUp() && Math.hypot(x - V.rackUp().x, y - V.rackUp().y) < T * 0.8 && openRack(true)) return; }
   canvasEl.setPointerCapture(e.pointerId);
@@ -996,8 +1049,8 @@ const toggleMute = () => { const on = !isMuted("sound") || !isMuted("music"); fo
 markMutes();
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
 $("scoreBtn").onclick = (e) => { showBoard($("board").hidden); play("ui"); e.currentTarget.blur(); }; $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
-$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => send("n"); $("gSkill").onclick = skill; $("gBand").onclick = () => send("h"); $("tTurn").onclick = () => turn(); $("tLoad").onclick = reload;
-for (const [id, f] of [["tJump", jump], ["tNade", () => send("n")]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
+$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => { stow(); send("n"); }; $("gSkill").onclick = skill; $("gBand").onclick = () => { stow(); send("h"); }; $("tTurn").onclick = () => turn(); $("tLoad").onclick = () => { stow(); reload(); };
+for (const [id, f] of [["tJump", jump], ["tNade", () => { stow(); send("n"); }]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
 
@@ -1011,10 +1064,10 @@ if (isTouch) {
     const set = (e) => { const b = n.getBoundingClientRect(); let x = (e.clientX - b.left - b.width / 2) / 46, y = (e.clientY - b.top - b.height / 2) / 46; const d = Math.hypot(x, y); if (d > 1) (x /= d), (y /= d); sticks[k] = [x, y]; knob.style.transform = `translate(${x * 36}px,${y * 36}px)`; };
     n.addEventListener("pointerdown", (e) => { wake(); pid = e.pointerId; n.setPointerCapture(pid); set(e); });
     n.addEventListener("pointermove", (e) => { if (e.pointerId === pid) set(e); });
-    const end = (e) => { if (e.pointerId === pid) { pid = null; sticks[k] = [0, 0]; knob.style.transform = ""; } };
+    const end = (e) => { if (e.pointerId === pid) { pid = null; const m = me(); if (k === "aim" && m?.kit && e.type === "pointerup") useKit(m, kitStick(m, sticks.aim)); sticks[k] = [0, 0]; knob.style.transform = ""; } };
     n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
   }
-  $("tWork").addEventListener("pointerdown", (e) => { wake(); if (openRack()) return; workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
+  $("tWork").addEventListener("pointerdown", (e) => { wake(); stow(); if (openRack()) return; workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
   for (const t of ["pointerup", "pointercancel"]) $("tWork").addEventListener(t, () => (workHeld = false));
 }
 
@@ -1044,6 +1097,7 @@ let rightJob = "";
 const inHand = (m) => WEAPONS[dry(m) ? "fists" : m.gun];
 const looking = (m) => rightJob === "look" && !building && !m.down && !!inHand(m).look && V.phase !== "over" && V.phase !== "won";
 function rightFor(m, job) {
+  if (m.kit) return "look";
   if (building || m.down || !inHand(m).look) return "work";
   if (!job || R.target(V, m.l, mouse.x, mouse.y) || (job.up && V.phase === "wave")) return "look"; // a click over your own wall mid-fight shouldn't spend scrap
   for (const h of [0, 20]) { // its foot, or the top of it
@@ -1069,6 +1123,7 @@ function control(dt, now) {
   if (!m) return;
   if (warp !== m.warp || Math.hypot(body.x - m.x, body.y - m.y) > T * 3.5) { warp = m.warp; body.x = m.x; body.y = m.y; }
   body.l = m.l; body.air -= dt;
+  if (kitWish) { if (now < kitWish.until) m.kit = kitWish.on; else kitWish = null; }
   let dx = 0, dy = 0;
   if (!typing()) {
     dx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
@@ -1096,6 +1151,8 @@ function control(dt, now) {
     if (building) { if (mouse.left) placeAt(mouse.x, mouse.y); }
     else fire = mouse.left && !typing();
   }
+  ui.kit = m.kit && !m.down ? (isTouch ? kitStick(m, sticks.aim) : kitAt(m, mouse.x, mouse.y)) : null;
+  if (m.kit) fire = false;
   m.aim = Math.atan2(ay - body.y, ax - body.x);
   m.inp = { ax, ay };
   // Left click also works on whatever you point at, as long as no robot is close.
@@ -1136,13 +1193,18 @@ function shoot(m, ax, ay, gun) {
   const b = w.spread ? a + (Math.random() - 0.5) * w.spread : a;
   R.shot(m, gun, a, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, body.x, body.y);
 }
-const ui = { calm, hint: null, ghost: null };
+const ui = { calm, hint: null, ghost: null, kit: null };
 function hint(m, job, work) {
   ui.hint = null;
   const key = isTouch ? "Work" : "Hold E";
   const hatch = World.prototype.hatchNear.call(V, { x: body.x, y: body.y, l: m.l });
   if (isTouch) { show("tHatch", !!hatch && !m.down); setText($("tHatch"), m.l ? "Go up" : "Go down"); }
   if (m.down || work || building) return;
+  if (m.kit) {
+    const o = ui.kit, q = o?.who, there = q && q !== m && (q.l === m.l || q.l === 2) && Math.hypot(q.x - body.x, q.y - body.y) < 8 * T;
+    ui.hint = !o ? { s: `Aim, or tap where it should go, to use the ${SKILLS[m.role].name.toLowerCase()}`, x: body.x, y: body.y + 44 } : there ? { s: kitSays(m, o), x: q.rx ?? q.x, y: (q.ry ?? q.y) + 44 } : { s: kitSays(m, o), x: body.x, y: body.y + 56 };
+    return;
+  }
   if (rackFirst(m, job)) { if ($("craft").hidden) ui.hint = { s: `${isTouch ? "Tap Work" : "E"} to use the weapon rack`, x: V.rackUp().x, y: V.rackUp().y + 34 }; return; }
   if (job) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
@@ -1183,7 +1245,7 @@ function loop(now) {
     if (!building) toolTip = null;
     if (building && !isTouch) { const [x, y] = R.toWorld(mouse.x, mouse.y), cx = Math.floor(x / T), cy = Math.floor(y / T); const k = mouse.left && painted ? stroke : toolAt(cx, cy); ui.ghost = { k, cx, cy, rot: k === "x" ? 0 : facing(k, cx, cy), no: k !== "x" && World.prototype.canPlace.call(V, { ...m, x: body.x, y: body.y }, k, cx, cy) }; if (NEXT[building] && k !== toolTip) itemTip(k); toolTip = k; }
   } else {
-    ui.ghost = ui.hint = null; slid.x = slid.y = slid.usedX = slid.usedY = 0; if (R.scope !== 1) { R.scope = 1; R.lens(); }
+    ui.ghost = ui.hint = ui.kit = null; slid.x = slid.y = slid.usedX = slid.usedY = 0; if (R.scope !== 1) { R.scope = 1; R.lens(); }
     const c = (MID + 0.5) * T, a = now / 9000;
     if (tour) runTour(dt);
     else { R.cam.l = 0; R.cam.x = c + Math.cos(a) * 90 - (screen === "home" && innerWidth > innerHeight ? (R.w / R.zoom) * 0.17 : 0); R.cam.y = c + Math.sin(a * 1.3) * 60; }

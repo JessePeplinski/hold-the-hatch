@@ -1,4 +1,4 @@
-// Every job's ability, in real Chrome: npm run build, then node test/skills.mjs
+// Every job's ability, in real Chrome: npm run build, then node test/skills.mjs [names]
 // The real room code runs in here behind a stand-in connection, so no server is needed.
 import { launch } from "./chrome.mjs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -36,16 +36,46 @@ async function play(role, name, o, press) {
   check(await p.evaluate(() => !document.querySelector("#gSkill").classList.contains("resting")), `${name}: ready at the start`);
   const box = await p.$eval("#gSkill", (n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("#gSkill") === n; }); check(box, `${name}: the button is on screen and clear`);
   for (const e of foes) e.x = Math.max(e.x, at[0] + 115);
-  await press(p); await p.waitForFunction(() => document.querySelector("#gSkill").classList.contains("resting")); check(me.rest > 0, `${name}: ${SKILLS[role].name} goes off`);
-  await p.waitForTimeout(role === "digger" ? 250 : 500); await p.screenshot({ path: `shots/skill-${name}.png` });
-  if (role === "digger") { await p.waitForTimeout(900); await p.screenshot({ path: `shots/skill-${name}-after.png` }); check(foes.some((e) => e.stun > g.t), `${name}: robots are stunned`); }
+  {
+    for (const e of foes) e.stun = 1e9; // this takes a while, and nobody should die meanwhile
+    me.hp = 60;
+    // Out it comes, and nothing is spent until it is used.
+    const held = () => p.waitForFunction(() => window.__hatch().me.kit), away = () => p.waitForFunction(() => !window.__hatch().me.kit), mag = () => me.mag[me.gun];
+    g.arm(me, "rifle"); me.mag.rifle = 20; await press(p); await held(); await p.waitForTimeout(500); check(me.kit && !me.rest, `${name}: holds the ${SKILLS[role].name}`);
+    await p.screenshot({ path: `shots/skill-${name}-held.png` });
+    { const [x, y] = await p.evaluate(() => { const { me, R } = window.__hatch(); return R.screen(me.rx, me.ry, 20); }); await p.screenshot({ path: `shots/skill-${name}-held-close.png`, clip: { x: Math.max(0, x - 90), y: Math.max(0, y - 80), width: 180, height: 150 } }); }
+    await press(p); await away(); await p.waitForTimeout(150); check(!me.kit && !me.rest && !g.zones.length, `${name}: and puts it away for free`);
+    const spot = (x, y) => p.evaluate(([x, y]) => window.__hatch().R.screen(x, y, 16), [x, y]), use = async (x, y, shot = "aim") => { const c = await spot(x, y); if (o.hasTouch) await p.touchscreen.tap(...c); else { await p.mouse.move(...c); await p.waitForTimeout(200); await p.screenshot({ path: `shots/skill-${name}-${shot}.png` }); await p.mouse.down(); await p.waitForTimeout(80); await p.mouse.up(); } };
+    // By hand to a friend or a broken thing, first.
+    const pal = bots[1], did = { medic: () => pal.hp >= 95, armorer: () => pal.buff.hot > g.t && pal.mag.rifle === 1, gunner: () => pal.buff.rapid > g.t && !(me.buff.rapid > g.t), cook: () => pal.buff.tough > g.t, builder: () => wall.hp > wall.max * 0.5 }[role];
+    if (did) {
+      put(pal, at[0] - 46, at[1] - 46); put(me, ...at); g.arm(pal, "rifle"); pal.mag.rifle = 1; pal.hp = 25; await p.waitForTimeout(500);
+      await press(p); await held(); await use(...(role === "builder" ? [wall.x, wall.y] : [pal.x, pal.y]), "give"); await p.waitForTimeout(300); check(did(), `${name}: a ${o.hasTouch ? "tap" : "click"} on one of them helps it`); check(mag() === 20 && !g.zones.length && me.rest > 0, `${name}: without firing or setting it down`);
+      me.rest = 0; await p.waitForFunction(() => !document.querySelector("#gSkill").classList.contains("resting"));
+    }
+    await press(p); await held();
+    const thrown = role === "digger" || role === "farmer", was = gun.hp;
+    if (name === "portrait" || name === "small") { // the stick this time: aim, then let go
+      const s = await p.locator("#aimStick").boundingBox(), cdp = await p.context().newCDPSession(p), x = s.x + s.width / 2, y = s.y + s.height / 2, touch = (type, ...pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
+      await touch("touchStart", [x, y]); await touch("touchMove", [x + 40, y]); await p.waitForTimeout(300); await p.screenshot({ path: `shots/skill-${name}-stick.png` }); check(!me.rest, `${name}: nothing happens until you let go`); await touch("touchEnd");
+    } else await use(...(role === "sparky" ? [gun.x, gun.y] : thrown ? [at[0] + (o.hasTouch ? 60 : 130), at[1]] : role === "builder" ? [at[0] + 14, at[1] + 40] : [at[0] + 60, at[1]]));
+    if (role === "digger") { await p.waitForTimeout(300); await p.screenshot({ path: `shots/skill-${name}-thrown.png` }); await p.waitForFunction(() => document.querySelector("#gSkill").classList.contains("resting")); await p.waitForTimeout(900); check(foes.some((e) => e.hp < 4000), `${name}: it hurts robots`); }
+    else {
+      await p.waitForTimeout(role === "builder" ? 1500 : 700);
+      if (role === "sparky") check(gun.hot > g.t, `${name}: the turret is charged`); else if (role === "gunner") check(me.buff.rapid > g.t && mag() === 24, `${name}: a click on nobody loads your own gun`);
+      else check(g.zones.length === 1 && g.zones[0].x > at[0] + (thrown && !o.hasTouch ? 100 : 20) && mag() === 20, `${name}: and on the ground it lands there`);
+      if (role === "builder") check(gun.hp > was, `${name}: and mends what is near`); if (role === "farmer") check(foes.some((e) => e.hp < 4000), `${name}: the thorns cut robots`);
+    }
+  }
+  await p.waitForFunction(() => document.querySelector("#gSkill").classList.contains("resting")); check(me.rest > 0, `${name}: ${SKILLS[role].name} goes off`);
+  await p.waitForTimeout(200); await p.screenshot({ path: `shots/skill-${name}.png` });
   if (role === "gunner") { await p.mouse.down(); await p.waitForTimeout(700); await p.screenshot({ path: `shots/skill-${name}-firing.png` }); await p.mouse.up(); }
   const rest = me.rest; await press(p); await p.waitForTimeout(200); check(me.rest <= rest && /is back in \d+ seconds/.test(await p.textContent("#tip")), `${name}: pressing again says how long is left`);
   me.rest = 0.2; await p.waitForFunction(() => !document.querySelector("#gSkill").classList.contains("resting")); check(true, `${name}: and it comes back`);
   await p.context().close(); rooms.splice(rooms.indexOf(r), 1);
 }
 const desk = { viewport: { width: 1280, height: 720 } }, phone = (w, h) => ({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true }), q = (p) => p.keyboard.press("q"), tap = (p) => p.tap("#gSkill");
-const jobs = [...ROLE_IDS.map((r) => [r, r, desk, q]), ["medic", "portrait", phone(390, 844), tap], ["farmer", "small", phone(320, 568), tap], ["medic", "landscape", phone(844, 390), tap], ["cook", "short", phone(667, 375), tap]];
+const jobs = [...ROLE_IDS.map((r) => [r, r, desk, q]), ["medic", "portrait", phone(390, 844), tap], ["farmer", "small", phone(320, 568), tap], ["medic", "landscape", phone(844, 390), tap], ["cook", "short", phone(667, 375), tap]].filter(([, name]) => process.argv.length < 3 || process.argv.includes(name));
 // Four at a time, so they don't starve each other.
 await Promise.all([0, 1, 2, 3].map(async () => { while (jobs.length) await play(...jobs.shift()); }));
 clearInterval(timer); await b.close();

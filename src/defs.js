@@ -44,31 +44,42 @@ export const ROLES = {
   digger: { name: "Digger", color: "#b98cf0", perk: "Digs tunnels and salvage 2.5x faster", below: 1 },
   farmer: { name: "Farmer", color: "#8fce5a", perk: "Double harvests, tends beds twice as fast", below: 1 },
   sparky: { name: "Sparky", color: "#4fc4e8", perk: "Wires turrets and fixes power 2.5x faster", below: 1 },
-  medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and heals nearby friends", below: 0 },
+  medic: { name: "Medic", color: "#f4f0e4", perk: "Revives 3x faster and slowly heals nearby friends", below: 0 },
   armorer: { name: "Armorer", color: "#f27fb2", perk: "Nearby crew reload 30% faster, guns cost 25% less, runs the ammo press twice as fast", below: 0 },
   cook: { name: "Cook", color: "#6d8dff", perk: "Cooks twice as fast, 50% more food from meat", below: 1 },
 };
 export const ROLE_IDS = Object.keys(ROLES);
 // Cook: speed is how fast they work a cookfire, food is how much more they get out of each piece of meat.
-// One thing each job can do on Q, then wait for. The numbers are in SKILL.
+// One thing each job can do, then wait for. Q takes the item out (hold is its model) and a click uses it. The numbers are in SKILL.
 export const SKILLS = {
-  builder: { name: "Patch-up", cd: 45, text: "Mends everything near you at once" },
-  gunner: { name: "Rapid fire", cd: 45, text: "Double fire rate for 6 seconds, and no ammo used" },
-  digger: { name: "Cave-in", cd: 40, text: "Brings the ground down on robots, stuns them, fills tunnels" },
-  farmer: { name: "Brambles", cd: 40, text: "Thorns where you aim, slowing and cutting robots" },
-  sparky: { name: "Overcharge", cd: 45, text: "One turret or coil fires far faster, even with no power" },
-  medic: { name: "Healing zone", cd: 50, text: "Heals everyone inside and gets the downed back up" },
-  armorer: { name: "Hot loads", cd: 50, text: "Nearby crew get full guns and hit 40% harder" },
-  cook: { name: "Dinner bell", cd: 75, text: "The whole crew heals and takes half damage for a bit" },
+  builder: { name: "Toolbox", cd: 45, hold: "toolkit", text: "Mend one thing, or set it down to mend all near it" },
+  gunner: { name: "Ammo drum", cd: 45, hold: "drum", text: "Double fire rate and free ammo, for one person" },
+  digger: { name: "Dynamite", cd: 40, hold: "dynamite", text: "Throw it to hurt and stun robots, and fill tunnels" },
+  farmer: { name: "Seed bag", cd: 40, hold: "seedbag", text: "Throw it to grow thorns that slow and cut robots" },
+  sparky: { name: "Battery", cd: 45, hold: "battery", text: "One turret or coil fires far faster, even with no power" },
+  medic: { name: "Med bag", cd: 50, hold: "band", text: "Give it to a friend, or set it down to heal everyone near" },
+  armorer: { name: "Ammo crate", cd: 50, hold: "ammobox", text: "25% more damage for a friend, or for all near it" },
+  cook: { name: "Stew pot", cd: 60, hold: "stewpot", text: "Heals and halves damage, for a friend or all near it" },
 };
 export const SKILL = {
-  patch: { near: 4 * T, share: 0.4, main: 0.05 }, rapid: { time: 6, cd: 0.5 },
+  // near, share, main and time: a toolbox on the ground mends that share of everything near it, spread over that long. one: what mending a single thing by hand gives it.
+  patch: { near: 4 * T, share: 0.4, main: 0.05, time: 10, one: 0.5 }, rapid: { time: 6, cd: 0.5 },
   cave: { reach: 6 * T, wait: 0.7, r: 2.3 * T, fill: 1.6 * T, dmg: 110, stun: 3 },
-  bramble: { reach: 7 * T, r: 2.4 * T, time: 9, dps: 20, slow: 0.4 },
-  charge: { time: 10, speed: 2.5 }, heal: { r: 2.6 * T, time: 8, hps: 12, raise: 4 },
-  hot: { near: 5 * T, time: 8, dmg: 1.4 }, bell: { time: 8, heal: 40, hurt: 0.5 },
+  bramble: { reach: 7 * T, wait: 0.35, r: 2.4 * T, time: 9, dps: 20, slow: 0.4 },
+  charge: { time: 10, speed: 2.5 },
+  // What people hold: reach to a friend, how close to them you have to point, how far it can be set down, and the shorter wait for giving it to one person.
+  kit: { reach: 3 * T, aim: 30, drop: 3 * T, cd: 20 },
+  // supply: how much health is in a bag for a crew of n. Getting somebody up uses `up` of it. give and stand: health for a friend you treat yourself, hurt or down. aura: what a Medic heals a second just by being near.
+  heal: { r: 2.6 * T, time: 30, hps: 10, raise: 4, supply: (n) => 120 + 20 * n, up: 50, give: 70, stand: 50, below: 0.9, aura: 2 },
+  // dmg: how much harder guns hit within r of a crate, for as long as it stays. gift: how long it lasts for a friend you hand it to.
+  hot: { r: 2.6 * T, stay: 30, gift: 15, dmg: 1.25 },
+  // One bowl for each person who comes by while the pot is there.
+  stew: { r: 2.6 * T, stay: 30, time: 8, heal: 40, hurt: 0.5 },
 };
-export const ZONES = ["heal", "bramble"];
+// How far each job's item goes from your hands, and how wide it works there.
+export const KIT_REACH = { digger: SKILL.cave.reach, farmer: SKILL.bramble.reach };
+export const KIT_AREA = { builder: SKILL.patch.near, digger: SKILL.cave.r, farmer: SKILL.bramble.r, medic: SKILL.heal.r, armorer: SKILL.hot.r, cook: SKILL.stew.r };
+export const ZONES = ["heal", "bramble", "crate", "tools", "stew"];
 export const BUFFS = ["rapid", "hot", "tough"]; // sent as bits, in this order
 export const COOK = { speed: 2, food: 1.5 };
 // Armorer: load speeds up reloading for them and anyone within near, press is their speed there, cost is what guns and grenades cost them.

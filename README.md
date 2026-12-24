@@ -129,15 +129,16 @@ A few things worth knowing:
 
 | Job | Ability | Wait | What it does |
 | --- | --- | --- | --- |
-| Builder | Patch-up | 45s | Mends everything within 4 tiles by 40%, but The Hatch by only 5% |
-| Gunner | Rapid fire | 45s | Double fire rate for 6 seconds, with no ammo or reloads |
-| Digger | Cave-in | 40s | Hurts and stuns robots where you aim. Underground it also fills the tunnel back in |
-| Farmer | Brambles | 40s | Thorns where you aim that slow and cut robots on foot for 9 seconds |
-| Sparky | Overcharge | 45s | One turret or coil fires 2.5x faster for 10 seconds. It needs no power and ignores jammers |
-| Medic | Healing zone | 50s | Heals everyone inside for 8 seconds and gets downed friends up |
-| Armorer | Hot loads | 50s | Crew within 5 tiles get full guns and hit 40% harder for 8 seconds |
-| Cook | Dinner bell | 75s | The whole crew heals and takes half damage for 8 seconds, on both layers |
+| Builder | Toolbox | 45s, or 20s for one thing | On the ground: mends everything within 4 tiles by 40% over 10 seconds, but The Hatch by only 5%. On one damaged thing: 50% at once |
+| Gunner | Ammo drum | 45s | Double fire rate for 6 seconds, with no ammo or reloads. For you, or for a friend you click |
+| Digger | Dynamite | 40s | Thrown up to 6 tiles. Hurts and stuns robots. Underground it also fills the tunnel back in |
+| Farmer | Seed bag | 40s | Thrown up to 7 tiles. Grows thorns that slow and cut robots on foot for 9 seconds |
+| Sparky | Battery | 45s | The turret or coil nearest your cursor fires 2.5x faster for 10 seconds. It needs no power and ignores jammers. From below it reaches one up top |
+| Medic | Med bag | 50s, or 20s for one friend | On the ground: heals everyone near it and gets downed friends up, for 30 seconds or until it runs out. On a friend: 70 health at once, or back on their feet |
+| Armorer | Ammo crate | 50s, or 20s for one friend | On the ground: guns hit 25% harder for anyone near it, for 30 seconds. On a friend: the same for 15 seconds, wherever they go. It adds no ammo |
+| Cook | Stew pot | 60s, or 20s for one friend | On the ground for 30 seconds: one bowl for each person who comes by, which heals 40 and halves damage for 8 seconds. On a friend: the same bowl |
 
+- Q takes the item out and the gun goes on your back, then a click uses it: on a friend or a damaged thing, on the ground to set it down, or where you want it thrown. A ring and a line of text show what the click will do. On a phone, tap the spot, or aim the right stick and let go. You can't shoot meanwhile. Q again, switching weapon or doing any other work puts it away at no cost. A click that would do nothing costs nothing. A bar over anything set down shows how much is left. Two crates don't add up.
 - Stuns and thorns don't slow bosses down, though both still hurt them. Switching jobs doesn't skip the wait. Helper bots use their abilities too.
 - Clearing wave 10 wins, as long as its Titan is down. The game waits while the host picks endless mode or a new shelter. The number is `WIN_WAVE` in `src/defs.js`.
 - Your best results are kept in your own browser, one for each size of crew, counting real people only. You have to be there from the start for a game to count. Share result on the end screen makes a picture: phones open the share sheet, computers copy it.
@@ -161,7 +162,7 @@ With the server running, `node test/browser.mjs` plays through a room in two rea
 ### How it fits together
 
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
-- Abilities are `SKILLS` (names, waits, text) and `SKILL` (numbers) in `src/defs.js`, and one `skill_<job>` method each in `src/sim.js`. `useSkill` in `src/bots.js` decides when a helper bot presses Q.
+- Abilities are `SKILLS` (names, waits, text) and `SKILL` (numbers) in `src/defs.js`, and one `skill_<job>` method each in `src/sim.js`. Jobs with a `hold` there take an item out instead, and `useKit` in `src/sim.js` decides who gets it. `useSkill` in `src/bots.js` decides when a helper bot presses Q.
 - People are drawn from parts in `src/client/models.js`, put together by `dress`, `bend` and `legs` in `src/client/render.js`. Elbows and knees are worked out from where the hands and feet need to be, and feet keep pace with the ground. Job and look colors are dulled by `worn`.
 - `src/client/grips.js` says how each gun is held and where its barrel ends. Holding, firing and reloading all read it.
 - `src/client/sight.js` works out how far right click looks ahead with each gun. `look` in `src/defs.js` sets the numbers, and `node test/sight.mjs` checks it.

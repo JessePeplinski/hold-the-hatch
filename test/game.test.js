@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
+import { W, T, MID, SIZE, BUILD, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, FINDS, cleanLook, lookFor } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
@@ -781,7 +781,8 @@ test("records keep the best for each crew size, once per game, and survive nonse
 
 // A quiet world with one person in it, and robots that only do what a test asks.
 const quiet = (role, seed = 5) => { const g = new World(seed), p = g.addPlayer("a", "A", role); g.phase = "wave"; g.wave = 1; g.queue = [{ k: "scuttler", at: 1e9 }]; return [g, p]; };
-const cast = (g, p) => { g.fx = []; g.command(p, ["q"]); return g.fx.some((f) => f[0] === "skill"); };
+// Q takes the item out and a click uses it. With nowhere given, things are thrown where they aim and the rest go down at their feet.
+const cast = (g, p, x = ["digger", "farmer", "sparky"].includes(p.role) ? p.inp.ax : p.x, y = ["digger", "farmer", "sparky"].includes(p.role) ? p.inp.ay : p.y) => { g.fx = []; g.command(p, ["q", 1]); if (p.kit) g.command(p, ["u", x, y]); return g.fx.some((f) => f[0] === "skill"); };
 
 test("every job has an ability that waits its turn, and none works while you are down", () => {
   for (const role of Object.keys(ROLES)) {
@@ -800,7 +801,7 @@ test("every job has an ability that waits its turn, and none works while you are
 test("patch-up mends what is close, only a little of The Hatch, and never wrecks", () => {
   const [g, p] = quiet("builder"); put(g, p, 0, MID + 3, MID);
   const near = g.addStruct("wall", 0, MID + 4, MID, true), far = g.addStruct("wall", 0, MID + 12, MID, true), frame = g.addStruct("wall", 0, MID + 4, MID + 1, true);
-  near.hp = 1; far.hp = 1; g.hurtStruct(frame, 1e9, 0); g.main.hp = g.main.max * 0.5; cast(g, p);
+  near.hp = 1; far.hp = 1; g.hurtStruct(frame, 1e9, 0); g.main.hp = g.main.max * 0.5; assert.ok(cast(g, p)); run(g, 2.5); assert.ok(near.hp < near.max * 0.2, "a bit at a time"); put(g, p, 0, MID + 14, MID + 8); run(g, 9); assert.equal(g.zones.length, 0);
   assert.ok(near.hp > near.max * 0.4 && near.hp < near.max * 0.5); assert.equal(far.hp, 1); assert.equal(frame.done, 0); assert.ok(Math.abs(g.main.hp / g.main.max - 0.55) < 0.001);
 });
 
@@ -824,7 +825,7 @@ test("a cave-in hurts and stuns robots, fills the tunnel, and never buries peopl
 });
 
 test("brambles slow and cut robots on foot, but bosses walk through", () => {
-  const walk = (thorns, k, big) => { const [g, p] = quiet("farmer"); g.terr[0].fill(0); g.computeFlow(0); put(g, p, 0, MID + 9, MID); p.inp.ax = (MID + 13.5) * T; p.inp.ay = (MID + 0.5) * T; const e = g.spawnRobot(k, 0, (MID + 14) * T, (MID + 0.5) * T, big); e.hunt = e.raid = false; const x = e.x, hp = e.hp; if (thorns) assert.ok(cast(g, p)); run(g, 1); return [Math.hypot(e.x - x, e.y - (MID + 0.5) * T), hp - e.hp]; };
+  const walk = (thorns, k, big) => { const [g, p] = quiet("farmer"); g.terr[0].fill(0); g.computeFlow(0); put(g, p, 0, MID + 9, MID); p.inp.ax = (MID + 13.5) * T; p.inp.ay = (MID + 0.5) * T; const e = g.spawnRobot(k, 0, (MID + 14) * T, (MID + 0.5) * T, big); e.hunt = e.raid = false; if (thorns) assert.ok(cast(g, p)); run(g, 0.4); const x = e.x, hp = e.hp; run(g, 1); return [Math.hypot(e.x - x, e.y - (MID + 0.5) * T), hp - e.hp]; };
   const [free] = walk(false, "brute"), [held, cut] = walk(true, "brute"); assert.ok(held < free * 0.55, `${held} of ${free}`); assert.ok(cut > 15 && cut < 25);
   const [a] = walk(false, "boss"), [b, sting] = walk(true, "boss"); assert.ok(Math.abs(a - b) < 1 && sting > 15); assert.equal(walk(true, "drone")[1], 0, "fliers are above it");
 });
@@ -834,10 +835,68 @@ test("overcharge drives a gun with no power, past a jammer, then it goes dark ag
   run(g, 1); assert.ok(s.off); assert.equal(e.hp, 1e6); assert.ok(cast(g, p), "it reaches up from below"); run(g, 2); assert.ok(!s.off && e.hp < 1e6); assert.ok(g.packStruct(s)[9] & 32); run(g, 9); assert.ok(s.off); assert.ok(!(g.packStruct(s)[9] & 32)); const hp = e.hp; run(g, 1); assert.equal(e.hp, hp);
 });
 
-test("healing zone, hot loads and dinner bell help the right people", () => {
-  { const [g, p] = quiet("medic"), q = g.addPlayer("b", "B", "gunner"), r = g.addPlayer("c", "C", "gunner"); put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, r, 0, MID + 6, MID); r.hp = 0; r.down = 20; q.hp = 20; cast(g, p); put(g, p, 0, MID + 14, MID); run(g, 3); assert.ok(q.hp > 50, "it heals after the medic walks off"); run(g, 1.5); assert.equal(r.down, 0); assert.equal(p.stats.revived, 1); run(g, 5); assert.equal(g.zones.length, 0); assert.equal(g.delta().Z, undefined); }
-  { const [g, p] = quiet("armorer"), q = g.addPlayer("b", "B", "gunner"), far = g.addPlayer("c", "C", "gunner"); for (const z of [q, far]) { g.arm(z, "rifle"); z.mag.rifle = 1; } g.ammo = 0; put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, far, 0, MID + 20, MID); const was = g.power(q); cast(g, p); assert.equal(q.mag.rifle, WEAPONS.rifle.mag); assert.equal(far.mag.rifle, 1); assert.ok(Math.abs(g.power(q) / was - SKILL.hot.dmg) < 0.001); assert.equal(g.ammo, 0); run(g, 8.2); assert.ok(Math.abs(g.power(q) - was) < 0.001); }
-  { const [g, p] = quiet("cook"), q = g.addPlayer("b", "B", "gunner"); put(g, p, 1, MID + 3, MID); put(g, q, 0, MID + 20, MID); q.hp = 50; cast(g, p); g.hurtPlayer(q, 20); assert.equal(q.hp, 40, "half damage, a layer away"); run(g, 2); assert.ok(q.hp > 55); run(g, 7); const hp = q.hp; g.hurtPlayer(q, 20); assert.equal(Math.round(hp - q.hp), 20); }
+test("a med bag heals whoever comes by until it runs out", () => {
+  const [g, p] = quiet("medic"), q = g.addPlayer("b", "B", "gunner"), r = g.addPlayer("c", "C", "gunner"); put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, r, 0, MID + 6, MID); p.fed = q.fed = r.fed = false; q.hp = 20; r.hp = 0; r.down = 20;
+  assert.ok(cast(g, p)); assert.equal(p.rest, SKILLS.medic.cd); put(g, p, 0, MID + 14, MID); run(g, 3); assert.ok(q.hp > 45, "it heals after the medic walks off"); run(g, 1.5); assert.equal(r.down, 0); assert.equal(p.stats.revived, 1);
+  const z = g.zones[0], full = SKILL.heal.supply(3); assert.equal(z.full, full); run(g, 12); const left = z.left; run(g, 5); assert.equal(z.left, left, "healthy people use none of it"); assert.deepEqual(JSON.parse(JSON.stringify(g.delta())).Z[0][6], Math.ceil((left / full) * 100));
+  let healed = 0; for (let k = 0; k < 20 && g.zones.length; k++) { q.hp = 40; run(g, 1); healed += q.hp - 40; } assert.ok(healed <= left + 0.01 && healed > left - 1, `${healed} of ${left}`); assert.equal(g.zones.length, 0, "an empty bag is gone"); assert.equal(g.delta().Z, undefined);
+  const [h, m] = quiet("medic"); put(h, m, 0, MID + 5, MID); cast(h, m); run(h, SKILL.heal.time - 1); assert.equal(h.zones.length, 1); run(h, 1.2); assert.equal(h.zones.length, 0, "or it times out");
+});
+
+test("a medic can treat one friend by hand, for a shorter wait", () => {
+  const [g, p] = quiet("medic"), q = g.addPlayer("b", "B", "gunner"), far = g.addPlayer("c", "C", "gunner"); put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, far, 0, MID + 12, MID); q.max = 150; q.hp = 20; far.hp = 20;
+  cast(g, p, q.x + 5, q.y); assert.equal(q.hp, 20 + SKILL.heal.give); assert.equal(p.rest, SKILL.kit.cd); assert.equal(g.zones.length, 0); assert.ok(SKILL.kit.cd < SKILLS.medic.cd);
+  p.rest = 0; q.hp = 0; q.down = 20; cast(g, p, q.x, q.y); assert.equal(q.down, 0); assert.equal(q.hp, SKILL.heal.stand); assert.equal(p.stats.revived, 1);
+  p.rest = 0; q.hp = q.max; cast(g, p, q.x, q.y); assert.equal(g.zones.length, 1, "nothing wrong with them, so it goes on the ground"); assert.equal(p.rest, SKILLS.medic.cd);
+  p.rest = 0; cast(g, p, far.x, far.y); assert.equal(far.hp, 20, "out of reach"); assert.ok(Math.hypot(g.zones[1].x - p.x, g.zones[1].y - p.y) <= SKILL.kit.drop + 0.01);
+});
+
+test("an ammo crate only adds damage, and only close to it", () => {
+  const [g, p] = quiet("armorer"), q = g.addPlayer("b", "B", "gunner"), far = g.addPlayer("c", "C", "gunner"); for (const z of [q, far]) { g.arm(z, "rifle"); z.mag.rifle = 5; } g.ammo = 0; put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, far, 0, MID + 20, MID);
+  const was = g.power(q), up = (z) => Math.round((g.power(z) / was) * 100) / 100; cast(g, p); run(g, 0.1); assert.equal(up(q), SKILL.hot.dmg); assert.equal(up(far), 1); assert.equal(q.mag.rifle, 5, "no ammo in it"); assert.equal(g.ammo, 0);
+  run(g, 10); assert.equal(up(q), SKILL.hot.dmg, "it keeps going"); put(g, q, 0, MID + 14, MID); run(g, 0.5); assert.equal(up(q), 1, "but not once you leave"); put(g, q, 0, MID + 6, MID); run(g, SKILL.hot.stay); assert.equal(g.zones.length, 0); assert.equal(up(q), 1);
+  p.rest = 0; cast(g, p, q.x, q.y); assert.equal(p.rest, SKILL.kit.cd); assert.equal(g.zones.length, 0); put(g, q, 0, MID + 14, MID); run(g, SKILL.hot.gift - 1); assert.equal(up(q), SKILL.hot.dmg, "a friend takes it along"); assert.equal(q.mag.rifle, 5); run(g, 1.2); assert.equal(up(q), 1);
+});
+
+test("a medic standing by heals far slower than their bag", () => {
+  const [g, p] = quiet("medic"), q = g.addPlayer("b", "B", "gunner"); put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); q.fed = false; q.hp = 20; run(g, 5); assert.ok(Math.abs(q.hp - 20 - SKILL.heal.aura * 5) < 0.2, String(q.hp)); assert.ok(SKILL.heal.aura * 4 < SKILL.heal.hps);
+});
+
+test("both hands are full while holding an item, and putting it away is free", () => {
+  const [g, p] = quiet("medic"); g.arm(p, "rifle"); p.mag.rifle = 5; g.ammo = 100; put(g, p, 0, MID + 5, MID); const flag = () => JSON.parse(JSON.stringify(g.delta())).P[0][6] & 256;
+  g.command(p, ["q", 1]); assert.ok(p.kit && flag()); g.command(p, ["q", 1]); assert.ok(p.kit, "asking twice still holds it");
+  aim(g, p, p.x + 100, p.y, 1); run(g, 1); assert.equal(p.mag.rifle, 5, "no shooting"); aim(g, p, p.x + 100, p.y); g.command(p, ["q", 0]); assert.ok(!p.kit && !flag()); assert.equal(p.rest, 0);
+  for (const m of [["w", "rifle"], ["n"], ["h"], ["l"], ["b", "wall", 2, 2, 0]]) { g.command(p, ["q", 1]); g.command(p, m); assert.ok(!p.kit, m[0]); }
+  g.command(p, ["q", 1]); aim(g, p, p.x + 20, p.y, 2); run(g, 0.1); assert.ok(!p.kit, "working puts it away"); aim(g, p, p.x + 20, p.y);
+  g.command(p, ["u", p.x, p.y]); assert.equal(g.zones.length, 0, "nothing in hand, nothing to use"); g.command(p, ["q", 1]); for (const m of [["u"], ["u", NaN, 1], ["u", "a", {}]]) g.command(p, m); assert.equal(g.zones.length, 0); assert.ok(p.kit);
+  p.role = "gunner"; run(g, 0.1); assert.ok(!p.kit, "a new job drops the old item"); p.role = "medic"; g.command(p, ["q", 1]); g.hurtPlayer(p, 1e4); run(g, 0.1); assert.ok(p.down && !p.kit);
+});
+
+test("an item never ends up inside a wall or the dirt", () => {
+  const [g, p] = quiet("medic"); put(g, p, 1, MID + 3, MID); for (const q of [[SIZE, p.y], [p.x, -SIZE], [p.x + 80, p.y + 80]]) { p.rest = 0; cast(g, p, ...q); const z = g.zones.at(-1); assert.ok(!g.terr[1][at(z.x, z.y)], "dirt"); }
+  put(g, p, 0, MID + 5, MID); g.setTerr(0, MID * W + MID + 7, 0); wall(g, 0, MID + 7, MID); p.rest = 0; cast(g, p, mid(MID + 7), mid(MID)); const z = g.zones.at(-1); assert.notEqual(at(z.x, z.y), MID * W + MID + 7);
+});
+
+test("a stew pot gives one bowl to each person who comes by", () => {
+  const [g, p] = quiet("cook"), q = g.addPlayer("b", "B", "gunner"), far = g.addPlayer("c", "C", "gunner"), low = g.addPlayer("d", "D", "gunner"); put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 6, MID); put(g, far, 0, MID + 16, MID); put(g, low, 1, MID + 2, MID); for (const z of [p, q, far, low]) z.fed = false;
+  q.hp = far.hp = low.hp = 30; assert.ok(cast(g, p)); assert.equal(p.rest, SKILLS.cook.cd); run(g, 0.1); const hit = (z) => { const was = z.hp; g.hurtPlayer(z, 10); const lost = was - z.hp; z.hp = was; z.hurtAt = 0; return Math.round(lost); }; assert.equal(hit(q), 5); assert.equal(hit(far), 10, "too far away"); assert.equal(hit(low), 10, "not a layer away");
+  run(g, SKILL.stew.time + 0.2); assert.ok(q.hp > 60 && q.hp < 80, String(q.hp)); assert.equal(hit(q), 10, "one bowl each"); put(g, far, 0, MID + 6, MID); run(g, 0.1); assert.equal(hit(far), 5, "but still one for whoever comes later"); run(g, SKILL.stew.stay); assert.equal(g.zones.length, 0);
+  p.rest = 0; assert.ok(cast(g, p, q.x, q.y)); assert.equal(g.zones.length, 0); assert.equal(p.rest, SKILL.kit.cd); assert.equal(hit(q), 5, "or by hand");
+});
+
+test("a builder can mend one thing by hand, and never wastes the toolbox", () => {
+  const [g, p] = quiet("builder"); put(g, p, 0, MID + 5, MID); const wall = g.addStruct("wall", 0, MID + 7, MID, true), far = g.addStruct("wall", 0, MID + 14, MID, true); assert.ok(!cast(g, p, wall.x, wall.y)); assert.ok(p.kit && !p.rest, "nothing to mend, so it stays in their hands");
+  wall.hp = far.hp = 1; assert.ok(cast(g, p, wall.x, wall.y)); assert.ok(Math.abs(wall.hp - 1 - wall.max * SKILL.patch.one) < 0.01); assert.equal(p.rest, SKILL.kit.cd); assert.equal(g.zones.length, 0); p.rest = 0; wall.hp = wall.max; assert.ok(!cast(g, p, far.x, far.y)); assert.equal(far.hp, 1, "out of reach");
+});
+
+test("a gunner loads a friend they click, or else themselves", () => {
+  const [g, p] = quiet("gunner"), q = g.addPlayer("b", "B", "medic"); for (const z of [p, q]) { g.arm(z, "rifle"); z.mag.rifle = 3; } put(g, p, 0, MID + 5, MID); put(g, q, 0, MID + 7, MID);
+  assert.ok(cast(g, p, q.x, q.y)); assert.ok(q.buff.rapid > g.t && !(p.buff.rapid > g.t)); assert.equal(q.mag.rifle, WEAPONS.rifle.mag); assert.equal(p.mag.rifle, 3); assert.equal(p.rest, SKILLS.gunner.cd); p.rest = 0; assert.ok(cast(g, p, p.x - 200, p.y)); assert.ok(p.buff.rapid > g.t);
+});
+
+test("everybody's hands are full while they hold their item, and helpers put theirs to use", () => {
+  for (const role of Object.keys(ROLES)) { const [g, p] = quiet(role); g.arm(p, "rifle"); p.mag.rifle = 5; put(g, p, 0, MID + 5, MID); g.command(p, ["q", 1]); assert.ok(p.kit, role); aim(g, p, p.x + 100, p.y, 1); run(g, 0.5); assert.equal(p.mag.rifle, 5, role); g.command(p, ["q", 0]); assert.ok(!p.kit && !p.rest, role); }
+  for (const role of ["digger", "farmer", "gunner"]) { const [g, p] = quiet(role); p.bot = true; g.arm(p, "rifle"); put(g, p, 0, MID + 6, MID); for (let k = 0; k < 6; k++) { const e = g.spawnRobot("brute", 0, p.x + 120 + k * 4, p.y); e.hp = e.max = 1e5; e.stun = 1e9; } for (let k = 0; k < 40 && !p.rest; k++) { run(g, 0.25); p.hp = p.max; } assert.ok(p.rest > 0, role); }
 });
 
 test("helper bots use every ability in real games", () => {

@@ -92,13 +92,24 @@ function useSkill(g, p, foe) {
     digger: () => pack && dist(foe.x, foe.y, p.x, p.y) < SKILL.cave.reach,
     farmer: () => pack && dist(foe.x, foe.y, p.x, p.y) < SKILL.bramble.reach,
     sparky: () => count(g.robots.values(), (e) => e.l === 0 && dist(e.x, e.y, C, C) < 10 * T) >= 6,
-    medic: () => crew.some((q) => q.down && near(q, SKILL.heal.r)) || count(crew, (q) => !q.down && q.hp < q.max * 0.6 && near(q, SKILL.heal.r)) >= 2,
-    armorer: () => foe && count(crew, (q) => !q.down && near(q, SKILL.hot.near)) >= Math.min(2, crew.length),
-    cook: () => count(crew, (q) => !q.down && q.hp < q.max * 0.55) >= Math.max(1, crew.length / 4),
+    medic: () => crew.some((q) => q.down && near(q, SKILL.heal.r)) || count(crew, (q) => !q.down && q.hp < q.max * 0.6 && near(q, SKILL.heal.r)) >= 2 || crew.some((q) => q !== p && !q.down && q.hp < q.max * 0.35 && near(q, SKILL.kit.reach)),
+    armorer: () => foe && count(crew, (q) => !q.down && near(q, SKILL.hot.r)) >= Math.min(2, crew.length),
+    cook: () => count(crew, (q) => !q.down && q.hp < q.max * 0.55 && near(q, SKILL.stew.r)) >= 1,
   }[p.role];
   if (!ask()) return;
-  if (foe) { p.inp.ax = foe.x; p.inp.ay = foe.y; }
-  g.skill(p);
+  g.skill(p, true); p.brain.useAt = g.t + 0.4; p.brain.useOn = foe; // long enough for people to see it
+}
+
+// Holding their item: thrown things go to the robot, a Medic or Cook sees to one friend by hand, and the rest goes down where they stand.
+function handOver(g, p) {
+  let to = p;
+  const foe = p.brain.useOn;
+  if (["digger", "farmer", "sparky"].includes(p.role)) to = foe || p;
+  else if (p.role === "medic" || p.role === "cook") {
+    const sore = [...g.players.values()].filter((q) => q !== p && !q.away && q.l === p.l && dist(q.x, q.y, p.x, p.y) < SKILL.kit.reach && (q.down ? p.role === "medic" : q.hp < q.max * 0.6));
+    if (sore.length === 1 && p.hp > p.max * 0.6) to = sore[0];
+  }
+  if (!g.useKit(p, to.x, to.y)) p.kit = false;
 }
 
 export function think(g, p, dt) {
@@ -106,6 +117,7 @@ export function think(g, p, dt) {
   const inp = p.inp;
   inp.fire = inp.work = false;
   inp.x = p.x; inp.y = p.y;
+  if (p.kit) { if (g.t >= (b.useAt || 0)) handOver(g, p); return; }
   if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
   // Bandages are the only quick way to heal, so a bot in real trouble uses one at once.
   if (p.hp < 60 && p.heal <= 0 && p.band && (p.hp < 40 || g.rand() < dt)) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }

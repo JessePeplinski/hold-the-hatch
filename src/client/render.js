@@ -23,6 +23,9 @@ const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [
 const BONES = { arm: [6.6, 6.2], leg: [6.3, 6.2] }, HIP = -5.8, STRIDE = 6.4, PLANT = 0.35; // bone lengths, hip height, how far a foot lands ahead, and the share of a step it stays down
 const TWIST = { pistol: -0.2, rocket: -0.6, fists: -0.25 }; // how far the chest turns to bring the left hand forward. Long guns: -0.6
 const CLOTH = { builder: "#8b7a5c", gunner: "#5b6147", digger: "#6f665f", farmer: "#77694c", sparky: "#4e5b68", medic: "#6c7672", armorer: "#5d5350", cook: "#847a6c" }, DENIM = "#46505c";
+// Which job set it down.
+const SET_DOWN = { heal: "medic", crate: "armorer", tools: "builder", stew: "cook" };
+const zoneColor = (k) => (k === "heal" ? "#7dffa6" : SET_DOWN[k] ? ROLES[SET_DOWN[k]].color : "#8fce5a");
 const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 // Each gun's muzzle: how big the flash is, how many puffs of smoke, and how thick they are.
 const BLAST = { pistol: [0.8, 2, 0.75], rifle: [0.9, 2, 0.85], shotgun: [1.5, 7, 1.2], smg: [0.7, 1, 0.8], sniper: [1.4, 5, 1.1], rocket: [1.6, 5, 1.3] };
@@ -472,6 +475,7 @@ export class Renderer {
     else if (k === "sw") { const p = v.players.get(f[5]); if (p && f[5] !== meId) { p.swungAt = now; this.swing(l, x, y, 16 + ground(v, l, x, y), f[4]); } }
     else if (k === "rk") { const p = v.players.get(f[7]), [mx, my, h] = p ? this.gunfire(p, "rocket", p.aim) : [x, y, 17], a = Math.hypot(f[4] - mx, f[5] - my) > 12 ? Math.atan2(f[5] - my, f[4] - mx) : Math.atan2(f[5] - y, f[4] - x); this.flying.push({ k: "missile", l, x: mx, y: my, x1: f[4], y1: f[5], h, h1: 6, arc: 0, t: 0, life: Math.max(0.05, f[6]), a }); }
     else if (k === "nade") this.flying.push({ k: "nade", l, x, y, x1: f[4], y1: f[5], h: 16 + ground(v, l, x, y), h1: 3, arc: 62, t: 0, life: f[6] });
+    else if (k === "toss") this.flying.push({ k: SKILLS[f[7]].hold, l, x, y, x1: f[4], y1: f[5], h: 16 + ground(v, l, x, y), h1: 3, arc: 44, t: 0, life: f[6] });
     else if (k === "lob") { this.flying.push({ k: "shell", l, x, y, x1: f[4], y1: f[5], h: 34, h1: 4, arc: 150, t: 0, life: f[6] }); this.rings.push({ l, x: f[4], y: f[5], r: f[7], t: f[6], life: f[6], color: "#ff3a28", warn: true }); this.puff(l, x, y, 4, "#8f877c", 20, 0.6, 12, 34); }
     else if (k === "bul") this.flying.push({ k: "bullet", id: f[7], l, x, y, vx: f[4], vy: f[5], t: 0, life: f[6] + 0.1 });
     else if (k === "bx") { this.flying = this.flying.filter((o) => o.id !== f[4]); this.spray(l, x, y, 5, "#ff6a8a", 80, 0.25, 4, 14, 30); }
@@ -503,7 +507,6 @@ export class Renderer {
     else if (k === "skill") {
       const c = ROLES[f[5]].color; this.ringAt(l, x, y, 90, c, 0.6); this.ringAt(l, x, y, 46, c, 0.45); this.spray(l, x, y, 22, c, 130, 0.7, 5, 14, 130);
       this.text.push({ l, x, y, h: 58, s: SKILLS[f[5]].name + "!", t: 1.5, color: c });
-      if (f[5] === "cook") for (const q of v.players.values()) this.ringAt(q.l, q.rx, q.ry, 40, c, 0.6);
     }
     else if (k === "shake") { this.rings.push({ l, x, y, r: f[4], t: f[5], life: f[5], color: "#f0b35a", warn: true }); this.puff(l, x, y, 8, l ? "#7d5f45" : "#a89778", f[4] * 0.7, 0.8, 16); }
     else if (k === "warn") this.rings.push({ l, x, y, r: f[4], t: 1.2, life: 1.2, color: "#ff3a28", warn: true });
@@ -593,7 +596,7 @@ export class Renderer {
     for (let i = 0; i < W * W; i++) { const t = v.terr[L][i]; if (t && (L ? t !== 1 && t !== 3 : true)) { const x = ((i % W) + 0.5) * T, y = (Math.floor(i / W) + 0.5) * T; if (vis(x, y)) this.prop(t, i, x, y); } }
     for (const s of v.structs.values()) if ((s.l === 2 || s.l === L) && vis(s.x, s.y)) this.struct(s, v, L, dt);
     for (const o of v.strays) if (o.l === L && vis(o.x, o.y)) this.stray(o, v);
-    for (const z of v.zones) if (z.l === L && vis(z.x, z.y)) this.zone(z, now, dt);
+    for (const z of v.zones) if (z.l === L && vis(z.x, z.y)) this.zone(z, now, dt, v);
     for (const [id, p] of this.pings) {
       const age = (now - p.born) / 1000;
       if (age > PING_LIFE) this.pings.delete(id);
@@ -603,6 +606,7 @@ export class Renderer {
     for (const e of v.robots.values()) if (e.l === L && (vis(e.rx, e.ry) || (e.big && Math.abs(e.rx - this.cam.x) < far + 260 && Math.abs(e.ry - this.cam.y) < far + 360))) { this.swell = e.big ? e : null; this.robot(e, dt, v); if (e.big) e.lift *= TITAN.size; this.swell = null; }
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
     if (ui.ghost && me) this.ghost(ui.ghost, v, L);
+    if (ui.kit && me) { const o = ui.kit, q = o.who, c = o.no ? "#9aa0a6" : ROLES[me.role].color, k = ui.calm ? 0.8 : 0.7 + 0.25 * Math.sin(now / 130); if (q) { const x = q.rx ?? q.x, y = q.ry ?? q.y; if (q.l === L || q.l === 2) { this.flat("ring", x, y, (q.floor || 0) + 2.2, 24, c, 1.2 * k); this.light(x, y, 40, 90, c, 0.8); } } else if (o.r) { this.flat("ring", o.x, o.y, 2, o.r, c, 0.55); this.flat("disc", o.x, o.y, 1.6, o.r, c, 0.07); this.ghosting = true; this.put(SKILLS[me.role].hold, M(null, o.x, ground(v, L, o.x, o.y), o.y, -1.2, 0, 0, 1.35)); this.ghosting = false; } }
     if (!L) { this.town.frame(v, me, dt, ui.calm); if (me && this.town.inside) this.light(me.rx, me.ry, 60, 150, "#ffdca6", 0.7); }
     this.weather(v, L);
     this.runEffects(L, dt, now);
@@ -840,14 +844,15 @@ export class Renderer {
     this.flat("ring", x, y, base + 2, 22 + Math.sin(now / 60) * 2, "#8fe8ff", 1.2); this.light(x, y, base + 40, 170, "#8fe8ff", 1.3);
     if (Math.random() < dt * 22) this.spray(l, x + rnd(8), y + rnd(8), 2, "#8fe8ff", 100, 0.3, 4, base + 26, 90);
   }
-  // Healing zones and brambles. Both fade in their last second. Never red: that means danger to you.
-  zone(z, now, dt) {
-    const k = Math.min(1, z.t), heal = z.k === "heal", c = heal ? "#7dffa6" : "#8fce5a";
-    this.flat("disc", z.x, z.y, 1.5, z.r, c, (heal ? 0.2 + 0.05 * Math.sin(now / 260) : 0.14) * k); this.flat("ring", z.x, z.y, 1.8, z.r, c, 0.8 * k);
-    if (heal) {
-      this.put("chunk", M(null, z.x, 2.4, z.y, 0, 0, 0, 30 * k, 2, 9 * k), "#eafff0", "#7dffa6", 0.9); this.put("chunk", M(null, z.x, 2.4, z.y, 0, 0, 0, 9 * k, 2, 30 * k), "#eafff0", "#7dffa6", 0.9);
-      this.light(z.x, z.y, 40, z.r * 1.8, c, 0.8 * k);
-      if (Math.random() < dt * 16) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * z.r; this.bit({ l: z.l, x: z.x + Math.cos(a) * d, y: z.y + Math.sin(a) * d, h: 4, vx: 0, vy: 0, vh: 34, t: 0.9, c: C3(c), size: 5, add: true, k: 1.5 }); }
+  // Everything set down on Q, and brambles. All fade in their last second. Never red: that means danger to you.
+  zone(z, now, dt, v) {
+    const k = Math.min(1, z.t), heal = z.k === "heal", job = SET_DOWN[z.k], c = zoneColor(z.k);
+    this.flat("disc", z.x, z.y, 1.5, z.r, c, (heal ? 0.13 + 0.04 * Math.sin(now / 260) : job ? 0.08 : 0.14) * k); this.flat("ring", z.x, z.y, 1.8, z.r, c, 0.8 * k);
+    if (job) {
+      this.put(SKILLS[job].hold, M(null, z.x, ground(v, z.l, z.x, z.y), z.y, -1.2, 0, 0, 1.35 * k));
+      this.light(z.x, z.y, 40, z.r * (heal ? 1.8 : 1.3), c, (heal ? 0.8 : 0.5) * k);
+      if (heal && Math.random() < dt * 16) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * z.r; this.bit({ l: z.l, x: z.x + Math.cos(a) * d, y: z.y + Math.sin(a) * d, h: 4, vx: 0, vy: 0, vh: 34, t: 0.9, c: C3(c), size: 5, add: true, k: 1.5 }); }
+      if (z.k === "stew" && Math.random() < dt * 5) this.puff(z.l, z.x, z.y, 1, "#efe6da", 6, 1.1, 9, 16, 30);
       return;
     }
     for (let i = 0; i < 19; i++) { const a = i * 2.4, d = Math.sqrt((i + 0.5) / 19) * z.r * 0.92; this.put("tree", M(null, z.x + Math.cos(a) * d, -3, z.y + Math.sin(a) * d, i * 1.7, 0, Math.sin(now / 300 + i) * 0.06, (0.42 + (i % 4) * 0.06) * k), "#86c255"); }
@@ -866,15 +871,21 @@ export class Renderer {
     const g = (p.gait ||= { x, y, turn: 0, twist: 0, air: 0, back: false, sigh: rnd(3) }), mx = x - g.x, my = y - g.y; g.x = x; g.y = y;
     if (run > 0.2 && Math.hypot(mx, my) > 0.05) { let way = wrap(a - Math.atan2(my, mx)); if (Math.abs(way) > (g.back ? 1.4 : 1.9)) { g.back = true; way = wrap(way + Math.PI); } else g.back = false; g.way = way; }
     g.turn += wrap((run > 0.2 ? g.way || 0 : 0) - g.turn) * ease; g.air += (air - g.air) * ease;
-    g.twist += ((p.busy ? (p.role === "digger" || p.l ? -0.35 : 0.1) : TWIST[p.gun || "fists"] ?? -0.6) - g.twist) * ease;
+    g.twist += ((p.kit ? 0 : p.busy ? (p.role === "digger" || p.l ? -0.35 : 0.1) : TWIST[p.gun || "fists"] ?? -0.6) - g.twist) * ease;
     const b = M(null, x, h + POSE.up + bob, y, -a, 0, -POSE.lean * run, POSE.size);
     if (p.away) { this.ghosting = true; this.wash = "#cfd3d8"; }
     this.dress(b, p, 1, g.twist + step * 0.1, Math.sin(now / 620 + g.sigh) * (1 - run));
     this.legs(M(null, x, h + POSE.up, y, -a + g.turn, 0, 0, POSE.size), g.back ? -phase : phase, run, g.air, bob / POSE.size);
     // The other gun hangs across their back, where everybody can see it.
-    const spare = p.own?.find((k) => k !== p.gun && k !== "fists");
-    if (spare) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
-    if (p.busy) {
+    // With their job's item in their hands, both guns are back there, crossed.
+    for (const [i, spare] of (p.own || []).filter((k) => (p.kit || k !== p.gun) && k !== "fists").entries()) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, i ? M(this.chest, -13.5, 2.5 - Math.sin(a) * mid, -Math.cos(a) * mid, Math.PI / 2, 0, Math.PI - a) : M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
+    if (!p.kit) p.kitAt = 0;
+    if (p.kit) {
+      // Out in front, a hand on each side. It comes up from the hip.
+      const up = 1 - Math.min(1, (now - (p.kitAt ||= now)) / 140), y = -3.5 - up * up * 6;
+      this.put(SKILLS[p.role].hold, M(b, 12.5 - up * 3, y, 0, 0, 0, 0, 0.8));
+      for (const s of [1, -1]) this.grasp(b, s, 12 - up * 3, y + 3.5, s * 6.2, tint);
+    } else if (p.busy) {
       this.work(b, p.role === "digger" || p.l ? "pick" : "hammer", tint, 0.75 - 1.5 * Math.max(0, Math.sin(now / 75)) ** 2, step);
     } else {
       if (!p.gun || p.gun === "fists") {
@@ -892,7 +903,7 @@ export class Renderer {
     if (cool > 0.12 && cool < 1 && !p.busy && !p.rl && GRIP[p.gun] && Math.random() < dt * 22 * (1 - cool)) this.gunsmoke(p.l, ...muzzleOf(p, p.gun, x, y, a), 0, 0, 0.7, 3, 9, 0.3);
     this.ghosting = false; this.wash = null; this.hot = 1;
     if (mine) this.flat("ring", x, y, p.floor + 1.8, 15, "#ffffff", 0.75);
-    // Job abilities at work: orange for rapid fire, pink for hot loads, blue for the dinner bell.
+    // Job abilities at work: orange for rapid fire, pink for hot loads, blue for stew.
     for (const [b, r] of [["rapid", 19], ["hot", 22], ["tough", 25]]) if (p.buff?.[b]) { const c = ROLES[{ rapid: "gunner", hot: "armorer", tough: "cook" }[b]].color; this.flat("ring", x, y, p.floor + 1.6, r + Math.sin(now / 90) * 1.5, c, 1); if (Math.random() < dt * 9) this.bit({ l: p.l, x: x + rnd(10), y: y + rnd(10), h: h + 6, vx: 0, vy: 0, vh: 46, t: 0.6, c: C3(c), size: 4, add: true, k: 1.6 }); }
     if (p.heal && Math.random() < dt * 14) this.bit({ l: p.l, x: x + rnd(9), y: y + rnd(9), h: h + 8, vx: 0, vy: 0, vh: 40, t: 0.7, c: C3("#7dffa6"), size: 5, add: true, k: 1.6 });
     if (run > 0.5 && !air && Math.random() < dt * 5) this.puff(p.l, x, y, 1, p.l ? "#7d6a58" : "#b8a684", 5, 0.45, 7, p.floor + 2, 7);
@@ -978,6 +989,7 @@ export class Renderer {
     shoot("nade", () => this.put("nade", M(null, 0, -1, 0, 0, 0, 0.2)), 5.5, 0); shoot("band", () => this.put("band", M(null, 0, -4, 0, 0.4)), 11, 0);
     for (const k of ["hammer", "pick", "wrench"]) shoot(k, () => this.put(k, M(null, -6, -5, 0, 0.5, 0, 0.75)), 9.5, 0);
     shoot("pan", () => this.put("pan", M(null, -8.5, -5, 0, 0.7, 0, 0.55)), 11.5, 0);
+    for (const k of ["toolkit", "drum", "dynamite", "seedbag", "battery", "stewpot"]) shoot(k, () => this.put(k, M(null, 0, -5.5, 0, 0.4)), 11, 0);
     shoot("ammobox", () => this.put("ammobox", M(null, 0, -5, 0, 0.4)), 11.5, 0);
     shoot("basket", () => this.put("basket", M(null, 0, 0, 0)), 9, 1);
     shoot("meat", () => { this.put("chunk", M(null, 0, 0, 0, 0.5, 0, 0.1, 15, 8, 11), "#c9433a"); this.put("chunk", M(null, 0, 4.4, 0, 0.5, 0, 0.1, 13, 1.4, 9), "#f0b8a0"); this.put("chunk", M(null, -9, 0, 4.4, 0.5, 0, 0.1, 9, 3, 3), "#f5edd8"); }, 9, 0);
@@ -1010,6 +1022,8 @@ export class Renderer {
       if (s.k === "breach") { if (s.done < 1) this.bar(x, y, 32 * z, 1 - s.done, "#4fb7a8"); } else if (s.done < 1) this.bar(x, y, 28 * z, s.done, "#f7c12d");
       else this.bar(x, y - (main ? 14 : 4), (main ? 96 : 28) * z, f, f < 0.35 ? "#e5483a" : main ? "#a6e06b" : "#f3e7c9", main ? 7 : 4);
     }
+    // How much is left in a med bag, or how long anything else that was set down has left.
+    for (const o of v.zones) if (o.left !== undefined && o.l === L && vis(o.x, o.y)) { const [x, y] = this.screen(o.x, o.y, ground(v, L, o.x, o.y) + 26); this.bar(x, y, 30 * z, o.left, zoneColor(o.k), 5); }
     for (const e of v.robots.values()) if (e.l === L && e.stun && vis(e.rx, e.ry)) {
       const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r * 2.2 + 6);
       c.fillStyle = "#ffe08a"; for (let i = 0; i < 3; i++) { const a = now / 180 + i * 2.094; c.beginPath(); c.arc(x + Math.cos(a) * 11 * z, y + Math.sin(a) * 4 * z, 2.8 * z, 0, TAU); c.fill(); }
@@ -1039,7 +1053,7 @@ export class Renderer {
       if (say) { if (say.t < now) this.says.delete(p.id); else { c.font = `700 ${14 * z}px "Barlow Semi Condensed"`; const w = Math.max(...say.lines.map((s) => c.measureText(s).width)) + 18, gap = 17 * z, up = (say.lines.length - 1) * gap; c.fillStyle = "#f3e7c9"; c.beginPath(); c.roundRect(x - w / 2, y - 48 - up, w, 24 + up, 6); c.moveTo(x - 5, y - 25); c.lineTo(x, y - 18); c.lineTo(x + 5, y - 25); c.fill(); c.fillStyle = "#1a1612"; say.lines.forEach((s, n) => c.fillText(s, x, y - 31 - up + n * gap)); } }
     }
     this.text = this.text.filter((t) => { t.t -= dt; t.h += dt * 30; if (t.l === L && t.t > 0) { const [x, y] = this.screen(t.x, t.y, t.h); c.globalAlpha = Math.min(1, t.t * 2); label(t.s, x, y, t.color, 16); c.globalAlpha = 1; } return t.t > 0; });
-    if (ui.hint) { const [x, y] = this.screen(ui.hint.x, ui.hint.y); label(ui.hint.s, x, y + 8, "#fff3d0", 15); }
+    if (ui.hint) { const [x, y] = this.screen(ui.hint.x, ui.hint.y); c.font = `700 ${15 * z}px "Barlow Semi Condensed"`; const half = Math.min(this.w / 2, c.measureText(ui.hint.s).width / 2 + 6); label(ui.hint.s, Math.max(half, Math.min(this.w - half, x)), y + 8, "#fff3d0", 15); }
     if (me && !L && v.phase !== "over") this.arrows(v, now);
     if (!me) return;
     if (ui.mark) this.pointer(ui.mark.x, ui.mark.y, ui.mark.s, "#f7c12d", now, 1, 0, ui.calm);
