@@ -12,7 +12,7 @@ export class View {
     this.animals = new Map();
     this.players = new Map();
     this.robots = new Map();
-    this.main = null; this.map = "field"; this.bridges = []; this.won = false;
+    this.main = null; this.map = "field"; this.bridges = []; this.places = []; this.won = false;
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.ammo = 0; this.ammoMax = 0; this.meat = 0; this.meal = [0, 2, 0, 0]; // cooked, needed, eaten for this wave, well fed this wave
     this.supply = 0; this.demand = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
     this.scores = []; // leaderboard rows: id, then one number per SCORES
@@ -23,7 +23,7 @@ export class View {
   full(m) {
     const { players } = this;
     this.reset();
-    this.players = players; this.scores = m.L || []; this.map = m.mp; this.bridges = m.br;
+    this.players = players; this.scores = m.L || []; this.map = m.mp; this.bridges = m.br; this.places = m.pl || [];
     m.terr.forEach((s, l) => { for (let i = 0; i < s.length; i++) this.terr[l][i] = s.charCodeAt(i) - 48; });
     for (const s of m.S) this.struct(s);
     this.live = true;

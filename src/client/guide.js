@@ -14,7 +14,7 @@ export const CARDS = [
   { title: "Find yourself a gun", pics: ["pistol", "rifle", "rack"], look: (V) => V.rackUp() || V.main,
     text: (touch) => `You start with only your fists. ${touch ? "Hold Work" : "Hold E"} by a glowing gun to take it, or build a weapon rack for ${BUILD.rack.cost} scrap. Every gun but the pistol reloads from the crew's shared ammo.` },
   { title: "Power and food", pics: ["gen", "tesla", "garden"], look: (V) => kind(V, "garden") || kind(V, "gen"),
-    text: () => `Turrets and tesla coils need generators, and those go underground. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing.` },
+    text: () => `Turrets and tesla coils need generators, and those go underground. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing and search the town for more.` },
   { title: "Stick together", pics: ["band", "nade", "medbay"], look: (V) => V.main,
     text: (touch, role) => `You're the ${ROLES[role].name}. Your ability is ${SKILLS[role].name}${touch ? "" : ", on Q"}. Your tasks are at the top left. ${touch ? "Tap Ping, then the ground," : "Point and press V"} to show the crew something, and ${touch ? "hold Work" : "hold E"} to help up anyone who is down.` },
 ];

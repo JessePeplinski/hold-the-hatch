@@ -23,7 +23,7 @@ async function play(name, o) {
   // The overview.
   await hit("#enter"); await p.waitForSelector("#tour:not([hidden])"); check([...r.seats.values()][0].tour, `${name}: the overview opens, and the room knows`);
   for (let n = 0; n < 6; n++) {
-    await p.waitForTimeout(n % 2 ? 250 : 900); if (n < 2 || n === 4) await snap("card" + (n + 1)); check((await inside(".tourCard")) && (await p.evaluate(() => { const c = document.querySelector(".tourCard"); return c.scrollHeight <= c.clientHeight + 1; })), `${name}: card ${n + 1} fits`);
+    await p.waitForTimeout(n % 2 ? 250 : 900); if (n < 2 || n === 4) await snap("card" + (n + 1)); check((await inside(".tourCard")) && (await p.evaluate(() => { const c = document.querySelector(".tourCard"); const edge = c.getBoundingClientRect().right - parseFloat(getComputedStyle(c).paddingRight) + 1; return c.scrollHeight <= c.clientHeight + 1 && c.scrollWidth <= c.clientWidth && [...c.querySelectorAll("*")].every((n) => n.getBoundingClientRect().right <= edge); })), `${name}: card ${n + 1} fits`);
     if (n === 1) check(await p.evaluate(() => window.__hatch().R.cam.l === 1), `${name}: the second card shows underground`);
     await hit("#tourNext");
   }
@@ -44,8 +44,11 @@ async function play(name, o) {
   await p.waitForTimeout(300); await snap("gun"); g.arm(me, "pistol"); await next("Build something"); go(0, 8, 0); g.setTerr(0, MID * W + MID + 10, 0); await p.waitForTimeout(500);
   if (touch) { await p.tap("#buildBtn"); await p.tap("#build [data-k=wall]"); } else { await p.keyboard.press("b"); await p.click("#build [data-k=wall]"); }
   const spot = (x, y) => p.evaluate(([a, c]) => window.__hatch().R.screen(a, c, 0), [x, y]);
-  if (!touch) for (let n = 0; n < 3; n++) { await p.mouse.move(...(await spot(mid(MID + 10), mid(MID)))); await p.waitForTimeout(300); }
-  const at = await spot(mid(MID + 10), mid(MID)); await (touch ? p.touchscreen.tap(...at) : p.mouse.click(...at)); await p.waitForFunction(() => /blueprint/.test(document.querySelector("#stepList .now").textContent)); check(true, `${name}: placing one says to finish it`);
+  // Open ground in reach that no button covers, well clear of their edges.
+  let put = null; for (const [x, y] of [[2, 0], [0, 2], [1, 2], [-1, 2], [2, 1], [0, -2], [1, -2], [2, -1], [0, 3], [1, 3]]) { const q = await spot(mid(MID + 8 + x), mid(MID + y)); if (await p.evaluate(([a, c]) => [[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([i, j]) => document.elementFromPoint(a + i, c + j)?.id === "view"), q)) { put = [mid(MID + 8 + x), mid(MID + y)]; g.setTerr(0, (MID + y) * W + MID + 8 + x, 0); break; } }
+  check(put, `${name}: there is open ground to build on`); await p.waitForTimeout(250);
+  if (!touch) for (let n = 0; n < 3; n++) { await p.mouse.move(...(await spot(...put))); await p.waitForTimeout(300); }
+  const at = await spot(...put); await (touch ? p.touchscreen.tap(...at) : p.mouse.click(...at)); await p.waitForFunction(() => /blueprint/.test(document.querySelector("#stepList .now").textContent)); check(true, `${name}: placing one says to finish it`);
   await hit("#build .shut"); me.stats.built++; await next("Go underground"); await snap("down"); go(1, 0, 3); await next("Dig up some scrap"); await p.waitForTimeout(500); await snap("dig"); me.stats.dug += 3; await next("Ping the map"); if (name === "short") check(!hits(await box("#steps"), await box("#moveStick")), `${name}: and the longer steps stay off the stick too`); check(true, `${name}: the steps move on as you do them`);
   go(0, 8, 0); await p.waitForTimeout(700);
   // Pings, seen by a friend.

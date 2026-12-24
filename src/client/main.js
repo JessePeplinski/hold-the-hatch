@@ -4,6 +4,7 @@ import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
+import { PLACES, SUPPLIES } from "../town.js";
 import { CARDS, CARD_TIME, NAMES, stepsFor, help } from "./guide.js";
 import * as records from "./records.js";
 import { drawCard, headline } from "./card.js";
@@ -450,6 +451,13 @@ function feed(s) {
   setTimeout(() => li.remove(), 9000);
   while ($("feed").children.length > 5) $("feed").firstChild.remove();
 }
+// The first time you walk into a building, it says what it is good for.
+function arrive(m) {
+  if (!m || m.l) return;
+  const cx = Math.floor(body.x / T), cy = Math.floor(body.y / T), n = V.places.findIndex(([, x, y, w, h]) => cx >= x && cy >= y && cx < x + w && cy < y + h), seen = (V.visited ||= new Set());
+  if (n < 0 || seen.has(n)) return;
+  seen.add(n); const d = PLACES[V.places[n][0]]; feed(`${d.name}. Search it for ${d.find}`);
+}
 let bannerTimer = 0;
 function banner(title, text, bad) {
   const b = $("banner");
@@ -498,7 +506,7 @@ function hud() {
   }
   show("self", !!m); show("build", !!m && buildOpen); $("buildBtn").classList.toggle("nudge", !everBuilt && V.wave === 0);
   setText($("where"), R.cam.l ? "Underground" : "Surface");
-  raid(m); drawSteps(m); drawBoard(); lockJobs();
+  raid(m); drawSteps(m); arrive(m); drawBoard(); lockJobs();
   if (tipOf) itemTip(tipOf); // scrap and power change while it is up
   bossBar();
   markBar();
@@ -693,6 +701,7 @@ function jobs(eaters, goal) {
   if (cooked + V.meat + packed < need && V.phase !== "wave" && V.animals.size) add("hunt", 0, `Hunt for the crew meal, ${cooked + V.meat} of ${need} meat`);
   else if (hungry && !packed && V.phase !== "wave" && V.animals.size) add("hunt", 0, "Hunt deer for food");
   if (V.scrap < 30) { if (!out.some((o) => o.key === "dig")) add("dig", 1, "Dig up more scrap"); add("salvage", 0, "Salvage wrecks for scrap"); }
+  if (V.phase !== "wave" && V.terr[0].some((t) => SUPPLIES.includes(t))) add("town", 0, "Search the town for supplies");
   if (!gens && !out.some((o) => o.key === "gen")) add("gen", 1, "Build a generator to power turrets"); else if (gens && !guns) add("guns", 0, "Wire up some turrets");
   for (let i = 0; i < W * W; i++) if (V.terr[0][i] === 9) { add("drop", 0, "Grab the supply drop"); break; }
   const crewNow = [...V.players.values()].filter((p) => !p.down && !p.away);
@@ -810,7 +819,7 @@ function guess(x, y) {
   if (V.strays.some((g) => g.l === l && by(g, T))) return "gun";
   const i = Math.floor(y / T) * W + Math.floor(x / T), s = V.structs.get(V.over[l][i]) || V.structs.get(V.grid[l][i]);
   if (s) return s.k === "breach" || s.spark || s.ruin || (s.done >= 1 && s.hp < s.max * 0.9) ? "fix" : s.done < 1 ? "build" : "look";
-  return [2, 4, 5, 8, 9].includes(V.terr[l][i]) ? "scrap" : "look";
+  return [2, 4, 5, 8, 9, 21, ...SUPPLIES].includes(V.terr[l][i]) ? "scrap" : "look";
 }
 function ping(x, y, kind) {
   const now = performance.now();
@@ -1103,7 +1112,7 @@ function hint(m, job, work) {
   if (job) {
     const s = job.s, name = s && BUILD[s.k].name.toLowerCase();
     const buried = job.i !== undefined && V.strays.some((o) => o.l === m.l && o.i === job.i);
-    const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : V.terr[m.l][job.i] === 7 ? "break up the rock" : V.terr[m.l][job.i] === 11 ? "knock down the wall" : `take the ${TERR[V.terr[m.l][job.i]].name}`)
+    const verb = job.swap ? `swap your ${WEAPONS[m.gun].name.toLowerCase()} for the ${WEAPONS[job.g.k].name.toLowerCase()}` : job.g ? `pick up the ${WEAPONS[job.g.k].name.toLowerCase()}` : buried ? "dig out the gun" : job.q ? `help ${job.q.name}` : job.a ? (m.meat >= MEAT_MAX ? "nothing, your pack is full of meat" : `butcher the ${ANIMALS[job.a.k].name}`) : !s ? (TERR[V.terr[m.l][job.i]].name === "dirt" ? "dig" : V.terr[m.l][job.i] === 6 ? "chop" : V.terr[m.l][job.i] === 7 ? "break up the rock" : [11, 12, 20].includes(V.terr[m.l][job.i]) ? `knock down the ${V.terr[m.l][job.i] === 20 ? "fence" : "wall"}` : V.terr[m.l][job.i] >= 13 && V.terr[m.l][job.i] <= 16 ? `search the ${TERR[V.terr[m.l][job.i]].name}` : V.terr[m.l][job.i] >= 17 ? `take apart the ${TERR[V.terr[m.l][job.i]].name}` : `take the ${TERR[V.terr[m.l][job.i]].name}`)
       : job.up ? `upgrade to a ${BUILD[NEXT[s.k]].name.toLowerCase()} for ${BUILD[NEXT[s.k]].cost} scrap` : s.k === "breach" ? "seal the breach" : s.spark ? "fix it" : s.ruin ? `rebuild for ${Math.ceil(worth(s.k) / 2)} scrap` : s.done < 1 ? "build" : s.up ? `finish the ${BUILD[NEXT[s.k]].name.toLowerCase()}` : s.hp < s.max ? "repair" : s.k === "stove" ? `cook ${V.meat} raw meat` : s.k === "press" ? "speed up the ammo press" : s.grow >= 1 ? "harvest" : "tend the plants";
     const x = job.g ? job.g.x : job.q ? job.q.rx : job.a ? job.a.rx : s ? s.x : ((job.i % W) + 0.5) * T, y = job.g ? job.g.y : job.q ? job.q.ry : job.a ? job.a.ry : s ? s.y : (Math.floor(job.i / W) + 0.5) * T;
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
@@ -1127,7 +1136,8 @@ function loop(now) {
     const lead = isTouch ? [0, 0] : [(mouse.x - innerWidth / 2) * 0.13, (mouse.y - innerHeight / 2) * 0.13], k = R.cam.l !== m.l ? 1 : Math.min(1, dt * 9);
     R.cam.l = m.l;
     R.cam.x += (body.x + lead[0] - R.cam.x) * k; R.cam.y += (body.y + lead[1] - R.cam.y) * k;
-    const edge = (v, half) => (SIZE + 120 < half * 2 ? SIZE / 2 : Math.max(half - 60, Math.min(SIZE + 60 - half, v)));
+    const PAST = 280; // how far past the map the view may go, so you are never stuck behind the panels out there
+    const edge = (v, half) => (SIZE + PAST * 2 < half * 2 ? SIZE / 2 : Math.max(half - PAST, Math.min(SIZE + PAST - half, v)));
     R.cam.x = edge(R.cam.x, R.w / R.zoom / 2); R.cam.y = edge(R.cam.y, R.h / R.zoom / 2);
     ui.ghost = null;
     if (!building) toolTip = null;

@@ -12,7 +12,7 @@ export const SUITS = {
   gen: WIRES, spark: ["sparky", "builder", "farmer"], guns: WIRES,
   press: ["armorer", "builder", "sparky"], ammo: ["armorer", "sparky", "medic"],
   beds: ["farmer", "cook", "medic"], harvest: ["farmer", "cook", "medic"], grow: ["farmer", "cook", "medic"], cook: ["cook", "farmer", "medic"], hunt: ["gunner", "cook", "medic", "armorer"],
-  dig: ["digger", "farmer", "sparky"], salvage: ["digger", "gunner", "armorer", "medic"], drop: ["gunner", "armorer", "medic"],
+  dig: ["digger", "farmer", "sparky"], town: ["gunner", "medic", "armorer"], salvage: ["digger", "gunner", "armorer", "medic"], drop: ["gunner", "armorer", "medic"],
   breach: ["digger", "builder", "farmer"], tunnels: ["gunner", "digger", "armorer"], down0: ["medic", "armorer", "gunner"], down1: ["medic", "farmer", "digger"],
 };
 // What each job does when nothing else needs it, so nobody is ever without a task. Everyone in the job can share it.

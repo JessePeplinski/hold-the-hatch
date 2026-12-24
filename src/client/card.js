@@ -14,7 +14,7 @@ export function drawCard(m, link) {
   c.restore();
   say("Hold the Hatch", 60, 92, `400 36px ${BIG}`, "#b9b19c");
   say(headline(m), 60, 182, `400 72px ${BIG}`, "#f7c12d", 1080);
-  say(`${MAPS[m.map]?.name || "Open field"}, ${m.kills} robots scrapped`, 60, 234, `500 32px ${TEXT}`, "#f3e7c9", 1080);
+  say(`${MAPS[m.map]?.name || MAPS.field.name}, ${m.kills} robots scrapped`, 60, 234, `500 32px ${TEXT}`, "#f3e7c9", 1080);
   // Real people first. Up to sixteen fit, in two columns.
   const crew = [...m.rows].sort((a, b) => !!a.bot - !!b.bot || b.kills - a.kills), people = crew.filter((r) => !r.bot).length, two = people > 6, helpers = crew.length - people, step = two ? 34 : 42;
   say("Crew", 60, 296, `700 26px ${TEXT}`, "#b9b19c");

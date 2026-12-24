@@ -8,14 +8,16 @@ A top-down co-op bunker defense game for 1 to 16 players, in the browser. You ge
 
 The title screen asks one thing: host a game, or join one with a four-letter code. Hosting opens the lobby, where you can share the link or the code. People can join before or during a game, on a computer or a phone, with no account or download. If all 16 seats are taken, new arrivals watch and get the next free one. Helper bots fill empty seats up to a number the host picks, and make room when real people show up.
 
-The host picks a map in the lobby, or leaves it on Surprise me. Every map is the same field with The Hatch in the middle, plus one thing on top:
+The host picks a map in the lobby, or leaves it on Surprise me. Every map has The Hatch in the middle and an abandoned town around it, laid out differently each game, plus one thing on top:
 
 | Map | What it adds |
 | --- | --- |
-| Open field | Nothing. Open ground on every side |
+| Crossroads | Nothing. Just the town and its roads |
 | River | A river past one side. Robots on foot can only cross at three bridges, and you can build on them |
 | Ruins | Four broken buildings with wrecks inside. Everyone has to go around the walls, or knock them down for scrap |
 | Second hatch | A working escape hatch out past your walls, over a small room with rich scrap around it |
+
+The town has 10 to 16 buildings, a water tower and street lamps. You can walk into every building, and striped awnings mark the doors. The ceiling stays on while you are inside, and you see through the part around you. What you find depends on the building: food in the diner, market and houses, ammo and sometimes a gun at the police station, bandages at the clinic, and scrap in the hardware store and garage. The old ruins and the second hatch's bunker have ceilings and supplies too. Each thing can be searched once. Walls can be knocked down for scrap, robots have to go around them, and shots pass over them. Helper bots leave the town to people.
 
 There are two layers stacked on top of each other. The surface is what you fortify. Underground is where scrap, food and power come from. Everyone starts on the surface. Gunners, Builders, Medics and Armorers mostly work up there, and Diggers, Farmers, Sparkies and Cooks head below. Everyone can move between the two.
 
@@ -151,7 +153,7 @@ npm test           # rules, rooms and state sync
 npm run balance    # bots play full games and report how far they get
 ```
 
-With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/hud.mjs` checks the gear row and build menu on desktop and three phone shapes, and needs no server. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. `node test/guide.mjs` plays as a newcomer through the overview, first steps and pings on desktop and three phone shapes, also with no server. Every other check starts as somebody who has seen them, through `test/chrome.mjs`. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
+With the server running, `node test/browser.mjs` plays through a room in two real Chrome windows, and `node test/load.mjs` fills a room with 16 connections. `node test/hud.mjs` checks the gear row and build menu on desktop and three phone shapes, and needs no server. `node test/tiers.mjs` takes a wall, a turret, a tesla coil and a guard tower through all three tiers on desktop and two phones, and needs no server. `node test/slash.mjs` checks invite links with and without a trailing slash, and `node test/hatch.mjs` checks that F works the moment you reach The Hatch. `node test/looks.mjs` checks the title screen and customizer at seven screen sizes, and `node test/lobby.mjs` checks the crew lineup from 1 to 16 people that look changes reach everyone, and that people who join mid-game get set up first. `node test/win.mjs` checks the maps, winning, endless mode, records and the share picture. It needs `npm run build` but no server, because it runs the real room code itself. `node test/skills.mjs` does the same for every job's ability. `node test/edge.mjs` checks the edges of the map the same way. `node test/town.mjs` walks through the town on desktop and a phone, also with no server. `node test/guide.mjs` plays as a newcomer through the overview, first steps and pings on desktop and three phone shapes, also with no server. Every other check starts as somebody who has seen them, through `test/chrome.mjs`. The others accept a URL to test a deployment. `node test/og.mjs` regenerates the share image.
 
 `npm run deploy` publishes to Cloudflare. The game is also served at https://games.peptech.dev/hold-the-hatch/, where the `peptech-games` Worker strips the prefix and forwards to this one. Keep asset and API URLs relative to the base path so both addresses work.
 
@@ -160,6 +162,7 @@ With the server running, `node test/browser.mjs` plays through a room in two rea
 - `src/sim.js` holds all the rules. It runs on the server, behind the title screen, and in tests.
 - Abilities are `SKILLS` (names, waits, text) and `SKILL` (numbers) in `src/defs.js`, and one `skill_<job>` method each in `src/sim.js`. `useSkill` in `src/bots.js` decides when a helper bot presses Q.
 - The maps are `MAPS` in `src/defs.js`, built by `addRiver`, `addRuins` and `addOutpost` in `src/sim.js`. They never touch the ground within 7 tiles of The Hatch.
+- `src/town.js` lays out the town from the seed, with its own dice, so the ground by The Hatch never changes. `src/client/town.js` draws its floors and roofs.
 - `src/client/guide.js` has the words and targets for the overview and first steps. `src/client/main.js` runs them.
 - Pings are `PINGS` in `src/defs.js`. The room passes them on without touching the rules, and helper bots ignore them.
 - `src/client/records.js` keeps the records and `src/client/card.js` draws the share picture.

@@ -9,11 +9,11 @@ export const REST_TIME = 45;
 export const VOTE_TIME = 18;
 export const WIN_WAVE = 10; // hold through this one, Titan and all, and the crew has won. After that it is endless.
 
-// Every game is the same field with The Hatch in the middle. A map adds one thing on top of it.
+// Every game is the same field with The Hatch in the middle and an abandoned town around it (town.js). A map adds one thing on top.
 export const MAPS = {
-  field: { name: "Open field", text: "Open ground on every side." },
+  field: { name: "Crossroads", text: "An abandoned town stands around the shelter. Search the buildings for supplies." },
   river: { name: "River", text: "A river cuts off one side. Robots on foot can only cross at the three bridges." },
-  ruins: { name: "Ruins", text: "Old buildings stand around the shelter, with wrecks inside. Robots have to go around the walls." },
+  ruins: { name: "Ruins", text: "The oldest part of town, with four broken buildings close to the shelter. Robots have to go around the walls." },
   outpost: { name: "Second hatch", text: "An old escape hatch still works, out past your walls, with rich scrap under it." },
 };
 export const MAP_IDS = Object.keys(MAPS);
@@ -148,6 +148,17 @@ export const TERR = {
   8: { name: "wreck", time: 2.6, scrap: 14 },
   10: { name: "water" },
   11: { name: "ruin wall", time: 2.4, scrap: 3 },
+  // The town
+  12: { name: "wall", time: 2.4, scrap: 3 },
+  13: { name: "shelves", time: 1.2, scrap: 2, food: 4 },
+  14: { name: "ammo locker", time: 1.6, scrap: 4, ammo: 25 },
+  15: { name: "medicine cabinet", time: 1.2, scrap: 2, band: 1 },
+  16: { name: "tool chest", time: 1.6, scrap: 16 },
+  17: { name: "old furniture", time: 0.9, scrap: 4 },
+  18: { name: "water tower", time: 5, scrap: 30 },
+  19: { name: "street lamp", time: 1, scrap: 4 },
+  20: { name: "fence", time: 0.6, scrap: 2 },
+  21: { name: "fuel pump", time: 1.6, scrap: 10 },
   9: { name: "supply drop", time: 1.2, scrap: 60, food: 10, ammo: 40 },
 };
 
@@ -252,7 +263,7 @@ export const LOOT = { per: 2, min: 4, better: 3, out: [[9, 15], [7, 10]] };
 const BASIC = ["rifle", "shotgun", "smg", "sniper"], FANCY = [...BASIC, "flamer", "rocket"];
 export const LOOT_GUNS = BASIC;
 // Guns hidden in the world, by terrain code: how likely, and which ones.
-export const FINDS = { 5: { odds: 0.35, guns: FANCY }, 8: { odds: 0.15, guns: BASIC }, 9: { odds: 0.5, guns: FANCY } };
+export const FINDS = { 5: { odds: 0.35, guns: FANCY }, 8: { odds: 0.15, guns: BASIC }, 9: { odds: 0.5, guns: FANCY }, 14: { odds: 0.35, guns: BASIC } };
 export const GEAR = {
   nade: { name: "Grenade", cost: 12, max: 6, tip: "Throw with G." },
   band: { name: "Bandage", cost: 8, max: 6, free: 2, tip: "Heal with H, or speed up a revive." },

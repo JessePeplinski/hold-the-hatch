@@ -6,8 +6,10 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { STREET } from "../town.js";
 import { W, T, MID, SIZE, ROLES, SKILLS, BUILD, NEXT, rootOf, isWall, BOTS, BOT_KINDS, TITAN, CALLOUTS, PINGS, PING_LIFE, JUMP, GUNS, WEAPONS, LOOK, LOOK_KEYS, lookFor } from "../defs.js";
 import { model, hash } from "./models.js";
+import { Town } from "./town.js";
 const TAU = Math.PI * 2, C = (MID + 0.5) * T, TILT = 1.02, FOV = 26;
 const canvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
@@ -27,6 +29,8 @@ const GRIP = {
 };
 const HAFT = { hammer: 3, pick: 5, wrench: 2, pan: 3 }; // how far up the handle a tool is held
 const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y / T) * W + Math.floor(x / T)]); return !s || s.done < 1 ? 0 : TOP[s.k] || (BUILD[s.k].solid === 2 && s.k !== "main" ? 22 : 0); };
+
+const OUT = 800, FADE = 64, DEEP = 9, WOODS = "#5d5238"; // how far the land goes on past the map, how wide the blend is, tiles of solid earth below, and the shade under the trees
 
 // Matrices are reused every frame, so nothing is thrown away while playing.
 const pool = []; let used = 0;
@@ -199,32 +203,44 @@ export class Renderer {
     this.levels = [new THREE.Group(), new THREE.Group()];
     this.tex = this.floor.map((c, l) => {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, transparent: !l }));
+      if (!l) m.renderOrder = -2; // its rim fades into the land beyond
       m.position.set(SIZE / 2, 0, SIZE / 2); m.receiveShadow = true; this.levels[l].add(m);
-      const far = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 4, SIZE * 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: l ? "#0c0806" : "#8a7552", roughness: 1 }));
-      far.position.set(SIZE / 2, -1.2, SIZE / 2); far.receiveShadow = true; this.levels[l].add(far);
+      const far = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 4, SIZE * 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: l ? "#0c0806" : WOODS, roughness: 1 }));
+      far.position.set(SIZE / 2, l ? -1.2 : -3, SIZE / 2); far.receiveShadow = true; this.levels[l].add(far);
       return t;
     });
-    this.scene.add(...this.levels);
-    const kept = {}, still = (name, n, f, l = 0) => { for (const [k, g] of Object.entries(model(name))) { const b = (kept[name + k] ||= new Batch(g, this.mats[k], this.levels[l], name !== "tuft" && name !== "pebble")); for (let i = 0; i < n; i++) f(b, i); b.end(); if (b.mesh) b.mesh.receiveShadow = true; } };
+    // The land beyond the map: the same ground, carrying on until the woods close over it.
+    const wide = SIZE + OUT * 2, rim = canvas(this.phone ? 1024 : 2048, this.phone ? 1024 : 2048); this.rim = rim.getContext("2d"); this.rim.scale(rim.width / wide, rim.width / wide); this.rim.translate(OUT, OUT);
+    this.rimTex = new THREE.CanvasTexture(rim); this.rimTex.colorSpace = THREE.SRGBColorSpace; this.rimTex.anisotropy = 8;
+    const beyond = new THREE.Mesh(new THREE.PlaneGeometry(wide, wide).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: this.rimTex, roughness: 0.95 })); beyond.position.set(SIZE / 2, -0.6, SIZE / 2); beyond.receiveShadow = true; this.levels[0].add(beyond);
+    this.scene.add(...this.levels); this.town = new Town(this.levels[0]);
+    const kept = {}, still = (name, n, f, l = 0, tag = "") => { for (const [k, g] of Object.entries(model(name))) { const b = (kept[name + k + tag] ||= new Batch(g, this.mats[k], this.levels[l], name !== "tuft" && name !== "pebble")); for (let i = 0; i < n; i++) f(b, i); b.end(); if (b.mesh) b.mesh.receiveShadow = true; } };
     const clearOf = (x, y) => Math.max(Math.abs(x - C), Math.abs(y - C)) > 170;
-    const scatter = still, dry = (x, y) => !this.wet?.has(Math.floor(y / T) * W + Math.floor(x / T));
+    const scatter = still, dry = (x, y) => { const i = Math.floor(y / T) * W + Math.floor(x / T); return !this.wet?.has(i) && !this.town.floor.has(i); };
     // Grass and pebbles are laid again when a river takes their place.
     this.litter = () => {
     scatter("tuft", 1500, (b, i) => { const x = hash(i, 1) * SIZE, y = hash(i, 2) * SIZE; if (dry(x, y) && clearOf(x, y) && Math.abs(x - C) > 50 && Math.abs(y - C) > 50) b.put(M(null, x, 0, y, i, 0, 0, 0.6 + hash(i, 3) * 0.7), _c.setHSL(0.13 + hash(i, 4) * 0.09, 0.5, 0.5 + hash(i, 5) * 0.2)); });
     scatter("pebble", 700, (b, i) => { const x = hash(i, 6) * SIZE, y = hash(i, 7) * SIZE; if (dry(x, y) && clearOf(x, y)) b.put(M(null, x, 0, y, i, 0, 0, 0.4 + hash(i, 8) * 1.1), C3(["#8f8778", "#6e685f", "#a59a85"][i % 3])); });
+    // Dead woods close in beyond the edge, thicker the further out, and leave the roads and the river open.
+    const edge = (i, near, deep) => { const d = near + Math.sqrt(hash(i, 9)) * deep, along = hash(i, 10) * (SIZE + 1200) - 600; return [[along, -d], [along, SIZE + d], [-d, along], [SIZE + d, along]][i % 4]; };
+    const free = (x, y, d) => { const out = Math.max(-x, -y, x - SIZE, y - SIZE); if (out < 0) return false; const lane = (q) => Math.abs(q - C) < 62 || Math.abs(Math.abs(q - C) - STREET * T) < 44; if (out < 430 && (y < 0 || y > SIZE ? lane(x) : lane(y))) return false; return !this.flow?.some((f) => f.some(([a, c]) => Math.hypot(a - x, c - y) < 70 + d)); };
+    still("tree", 620, (b, i) => { const [x, y] = edge(i, 30, 560); if (free(x, y, 0)) b.put(M(null, x, 0, y, i, 0, 0, 0.9 + hash(i, 11) * 0.9), WHITE); });
+    // A thicker line of trees right at the edge shows where the map stops, and wrecks block the roads there.
+    still("tree", 420, (b, i) => { const [x, y] = edge(i + 6000, 26, 74); if (free(x, y, 0)) b.put(M(null, x, 0, y, i, 0, 0, 0.75 + hash(i, 13) * 0.7), WHITE); }, 0, "line");
+    still("wreck", 16, (b, i) => { const n = i >> 2, lane = n < 4 ? C + (n % 2 ? 1 : -1) * 26 * (n < 2 ? 1 : 0) + (n < 2 ? 0 : (n % 2 ? 1 : -1) * STREET * T) : null; if (lane === null) return; const d = 44 + hash(i, 14) * 22, [x, y] = [[lane, -d], [lane, SIZE + d], [-d, lane], [SIZE + d, lane]][i % 4]; b.put(M(null, x, 0, y, (i % 4 < 2 ? 0 : Math.PI / 2) + (hash(i, 15) - 0.5) * 0.9), C3(["#5f8d86", "#a8893f", "#7d6a8c", "#a3563a"][Math.floor(hash(i, 16) * 4)])); });
+    still("boulder", 170, (b, i) => { const [x, y] = edge(i + 1000, 34, 480); if (free(x, y, 10)) b.put(M(null, x, -3, y, i, 0, 0, 0.8 + hash(i, 12) * 1.8), WHITE); });
+    const out = (i) => { const [x, y] = edge(i + 3000, -20, 300); return Math.max(-x, -y, x - SIZE, y - SIZE) < 0 ? null : [x, y, 1 - Math.max(-x, -y, x - SIZE, y - SIZE) / 420]; };
+    still("tuft", 700, (b, i) => { const p = out(i); if (p && free(p[0], p[1], -20)) b.put(M(null, p[0], 0, p[1], i, 0, 0, 0.6 + hash(i, 3) * 0.7), _c.setHSL(0.13 + hash(i, 4) * 0.09, 0.5, (0.5 + hash(i, 5) * 0.2) * p[2])); }, 0, "far");
+    still("pebble", 320, (b, i) => { const p = out(i + 900); if (p && free(p[0], p[1], -20)) b.put(M(null, p[0], 0, p[1], i, 0, 0, 0.4 + hash(i, 8) * 1.1), C3(["#8f8778", "#6e685f", "#a59a85"][i % 3])); }, 0, "far");
     };
     this.litter();
-    // Dead woods and rocks close in around the edge of the map.
-    const edge = (i) => { const d = 26 + hash(i, 9) * 420, along = hash(i, 10) * (SIZE + 800) - 400; return [[along, -d], [along, SIZE + d], [-d, along], [SIZE + d, along]][i % 4]; };
-    still("tree", 330, (b, i) => { const [x, y] = edge(i); b.put(M(null, x, 0, y, i, 0, 0, 0.9 + hash(i, 11) * 0.9), WHITE); });
-    still("boulder", 150, (b, i) => { const [x, y] = edge(i + 1000); b.put(M(null, x, -3, y, i, 0, 0, 0.8 + hash(i, 12) * 1.8), WHITE); });
     this.rock = Object.entries(model("dirt")).map(([k, g]) => new Batch(g, this.mats[k], this.levels[1], true))[0];
     used = 0;
   }
   paint(v) {
     if (!v.redraw) return;
-    if (v.redraw === "all") { const river = v.bridges.join(); if (this.river !== river) { this.river = river; this.wet = new Set(v.bridges); if (river) v.terr[0].forEach((t, i) => t === 10 && this.wet.add(i)); this.drawn = false; used = 0; this.litter(); used = 0; } if (!this.drawn || this.font !== document.fonts?.check('40px "Saira Stencil One"')) { this.font = document.fonts?.check('40px "Saira Stencil One"'); this.paintTop(v); this.tex[0].needsUpdate = true; this.drawn = true; } for (let i = 0; i < W * W; i++) this.lowTile(v, i); }
+    if (v.redraw === "all") { const river = v.bridges.join() + "|" + v.places.join(); if (this.river !== river) { this.river = river; this.wet = new Set(v.bridges); this.town.build(v.places); if (v.bridges.length) v.terr[0].forEach((t, i) => t === 10 && this.wet.add(i)); this.flow = this.flows(v); this.drawn = false; used = 0; this.litter(); used = 0; } if (!this.drawn || this.font !== document.fonts?.check('40px "Saira Stencil One"')) { this.font = document.fonts?.check('40px "Saira Stencil One"'); this.paintTop(v); this.paintRim(); this.tex[0].needsUpdate = this.rimTex.needsUpdate = true; this.drawn = true; } for (let i = 0; i < W * W; i++) this.lowTile(v, i); }
     else {
       if (!v.redraw.some(([l]) => l === 1)) { v.redraw = null; return; }
       for (const [l, i] of v.redraw) if (l === 1) this.lowTile(v, i);
@@ -239,8 +255,45 @@ export class Renderer {
       _c.set(rock ? "#7b7f88" : hash(i, 5) > 0.5 ? "#8a6446" : "#7d5a3e"); if (!open) _c.multiplyScalar(0.42); else _c.multiplyScalar(0.88 + hash(i, 7) * 0.24);
       this.rock.put(M(null, (cx + 0.5) * T, 0, (cy + 0.5) * T, Math.floor(hash(i, 4) * 4) * (Math.PI / 2), 0, 0, 1.02, h, 1.02), _c);
     }
+    // Solid earth goes on past the last tile you can dig, and sinks into the dark.
+    for (let cy = -DEEP; cy < W + DEEP; cy++) for (let cx = -DEEP; cx < W + DEEP; cx++) {
+      const d = Math.max(-cx, -cy, cx - W + 1, cy - W + 1); if (d <= 0) continue;
+      const i = (cy + DEEP) * 97 + cx + DEEP; _c.set(hash(i, 6) > d / 3 ? "#7b7f88" : hash(i, 5) > 0.5 ? "#8a6446" : "#7d5a3e").multiplyScalar(0.42 * (1 - d / (DEEP + 1)) ** 1.5);
+      this.rock.put(M(null, (cx + 0.5) * T, 0, (cy + 0.5) * T, Math.floor(hash(i, 4) * 4) * (Math.PI / 2), 0, 0, 1.02, 1.1 + hash(i, 3) * 0.2, 1.02), _c);
+    }
     this.rock.end();
     v.redraw = null;
+  }
+  // Where the river leaves the map, and the way it winds from there.
+  flows(v) {
+    const ends = [], wet = (a, side) => v.terr[0][side === 0 ? a : side === 1 ? (W - 1) * W + a : side === 2 ? a * W : a * W + W - 1] === 10;
+    for (let side = 0; side < 4; side++) {
+      const at = []; for (let a = 0; a < W; a++) if (wet(a, side)) at.push(a); if (!at.length) continue;
+      const mid = (at.reduce((n, a) => n + a, 0) / at.length + 0.5) * T, line = [];
+      for (let d = -T; d <= OUT; d += 24) { const p = mid + Math.sin(Math.max(0, d) / 130) * Math.min(1, Math.max(0, d) / 200) * 46, far = side % 2 ? SIZE + d : -d; line.push(side < 2 ? [p, far] : [far, p]); }
+      ends.push(line);
+    }
+    return ends;
+  }
+  // The ground outside the map. The roads and the river run on, and the woods' shade takes over bit by bit.
+  paintRim() {
+    const g = this.rim, a0 = -OUT, all = SIZE + OUT * 2, at = (k, n) => a0 + hash(k, n) * all;
+    g.fillStyle = "#8a7552"; g.fillRect(a0, a0, all, all);
+    for (let k = 0; k < 2600; k++) { g.fillStyle = ["rgba(110,90,58,.16)", "rgba(166,142,98,.15)", "rgba(88,92,62,.17)"][k % 3]; g.beginPath(); g.ellipse(at(k, 61), at(k, 62), 18 + hash(k, 63) * 66, 12 + hash(k, 64) * 38, hash(k, 65) * 3, 0, TAU); g.fill(); }
+    // Each road thins out to bare earth on the way.
+    const strip = (p, half, color) => { for (const up of [0, 1]) { const f = up ? g.createLinearGradient(0, a0, 0, a0 + all) : g.createLinearGradient(a0, 0, a0 + all, 0), e = OUT / all; f.addColorStop(e * 0.3, color + "00"); f.addColorStop(e, color); f.addColorStop(1 - e, color); f.addColorStop(1 - e * 0.3, color + "00"); g.fillStyle = f; up ? g.fillRect(p - half, a0, half * 2, all) : g.fillRect(a0, p - half, all, half * 2); } };
+    for (const s of [-1, 1]) strip(C + s * STREET * T, 30, "#625d55"); strip(C, 46, "#55524d");
+    g.fillStyle = "rgba(230,196,96,.6)"; for (let k = 54; k < 260; k += 54) for (const p of [-k, SIZE + k - 28]) if (hash(k, 66) > 0.35) { g.fillRect(p, C - 3, 28, 5); g.fillRect(C - 3, p, 5, 28); }
+    // Dirt drifts over them, more of it further out.
+    for (let k = 0; k < 1500; k++) { const d = Math.sqrt(hash(k, 71)) * OUT * 0.8, u = k % 2 ? -d : SIZE + d, lane = k % 3, w = lane ? 34 : 52, p = C + (lane ? (lane - 1.5) * 2 * STREET * T : 0) - w + hash(k, 72) * w * 2, r = 4 + hash(k, 73) * (8 + d / 22); g.fillStyle = k % 7 ? "rgba(138,117,82,.7)" : "rgba(40,38,36,.4)"; g.beginPath(); k % 4 < 2 ? g.ellipse(u, p, r, r * 0.6, u, 0, TAU) : g.ellipse(p, u, r * 0.6, r, u, 0, TAU); g.fill(); }
+    g.lineCap = g.lineJoin = "round";
+    for (const line of this.flow || []) for (const [r, color] of [[55, "#6b5638"], [51, "#4a4a38"], [48.5, "#2f6673"], [17, "#285764"]]) { g.strokeStyle = color; g.lineWidth = r * 2; g.beginPath(); line.forEach(([x, y], n) => (n ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); }
+    for (let k = 0; k < 5000; k++) { g.fillStyle = hash(k, 83) > 0.5 ? "rgba(60,48,32,.35)" : k % 2 ? "rgba(92,98,56,.6)" : "rgba(205,184,140,.35)"; g.fillRect(at(k, 81), at(k, 82), 2 + hash(k, 84) * 3, 2.5); }
+    // Shade, laid on in rings that grow from the edge.
+    const steps = 40; g.fillStyle = WOODS; g.globalAlpha = 0.075;
+    for (let n = 1; n <= steps; n++) { const d = (n / steps) ** 1.1 * OUT * 0.94, wob = (k) => (hash(n, k) - 0.5) * 26; g.beginPath(); g.rect(a0, a0, all, all); g.roundRect(-d + wob(1), -d + wob(2), SIZE + d * 2 + wob(3), SIZE + d * 2 + wob(4), d * 0.9 + 60); g.fill("evenodd"); }
+    g.globalAlpha = 1;
+    const f = (x, y, x1, y1) => { const q = g.createLinearGradient(x, y, x1, y1); q.addColorStop(0, WOODS); q.addColorStop(1, WOODS + "00"); g.fillStyle = q; g.fillRect(a0, a0, all, all); }, b = a0 + all; f(a0, 0, a0 + 260, 0); f(b, 0, b - 260, 0); f(0, a0, 0, a0 + 260); f(0, b, 0, b - 260);
   }
   // The river, over the painted ground. What you see is what you can't walk on, near enough to the pixel.
   paintRiver(v) {
@@ -267,6 +320,9 @@ export class Renderer {
     // An old road runs past the shelter.
     const road = (x, y, w, h) => { g.fillStyle = "#55524d"; g.fillRect(x, y, w, h); };
     g.save();
+    // Narrower streets run round the town.
+    g.fillStyle = "#625d55"; for (const s of [-1, 1]) { const at = C + s * STREET * T - 30; g.fillRect(0, at, SIZE, 60); g.fillRect(at, 0, 60, SIZE); }
+    g.fillStyle = "rgba(138,117,82,.75)"; for (let k = 0; k < 420; k++) { const a = hash(k, 51) * SIZE, b = C + (k % 4 < 2 ? 1 : -1) * STREET * T - 34 + hash(k, 52) * 68, r = 3 + hash(k, 53) * 11; g.beginPath(); k % 2 ? g.ellipse(a, b, r, r * 0.6, a, 0, TAU) : g.ellipse(b, a, r * 0.6, r, a, 0, TAU); g.fill(); }
     road(0, C - 46, SIZE, 92); road(C - 46, 0, 92, SIZE);
     g.fillStyle = "rgba(230,196,96,.6)";
     for (let k = 0; k < SIZE; k += 54) { if (hash(k, 9) > 0.2) g.fillRect(k, C - 3, 28, 5); if (hash(k, 8) > 0.2) g.fillRect(C - 3, k, 5, 28); }
@@ -282,6 +338,7 @@ export class Renderer {
       else { g.strokeStyle = "rgba(92,98,56,.75)"; g.lineWidth = 1.4; g.beginPath(); for (let j = -1; j < 2; j++) { g.moveTo(x, y); g.lineTo(x + j * 4, y - 6 - hash(k, j) * 4); } g.stroke(); }
     }
     if (v.bridges.length) this.paintRiver(v);
+    this.town.paint(g, v.places);
     // Concrete apron with the hazard ring.
     g.fillStyle = "#a39c8c"; g.beginPath(); g.roundRect(C - 150, C - 150, 300, 300, 26); g.fill();
     g.strokeStyle = "rgba(70,64,54,.45)"; g.lineWidth = 2;
@@ -294,6 +351,10 @@ export class Renderer {
     g.fillText("SHELTER 16", C, C + 128);
     g.font = '120px "Saira Stencil One"'; g.fillStyle = "rgba(240,220,170,.13)";
     g.fillText("N", C + 130, 190); g.fillText("S", C + 130, SIZE - 110); g.fillText("W", 130, C - 80); g.fillText("E", SIZE - 130, C - 80);
+    // The last stretch lets the land beyond show through, so there is no line where one picture ends.
+    g.save(); g.globalCompositeOperation = "destination-out";
+    for (const [x, y, x1, y1] of [[0, 0, FADE, 0], [SIZE, 0, SIZE - FADE, 0], [0, 0, 0, FADE], [0, SIZE, 0, SIZE - FADE]]) { const q = g.createLinearGradient(x, y, x1, y1); q.addColorStop(0, "#000"); q.addColorStop(0.5, "rgba(0,0,0,.5)"); q.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = q; g.fillRect(0, 0, SIZE, SIZE); }
+    g.restore();
   }
   lowTile(v, i) {
     const g = this.gc[1], cx = i % W, cy = (i / W) | 0, x = cx * T, y = cy * T;
@@ -501,7 +562,7 @@ export class Renderer {
   frame(v, me, ui, now, dt) {
     used = 0; this.lights = []; this.now = now;
     this.pace(dt);
-    this.paint(v);
+    this.paint(v); this.seenView = v;
     const L = this.cam.l;
     let back = 1;
     for (const e of v.robots.values()) if (e.big && e.l === L && Math.hypot(e.rx - this.cam.x, e.ry - this.cam.y) < 26 * T) back = 1.35;
@@ -524,6 +585,7 @@ export class Renderer {
     for (const e of v.robots.values()) if (e.l === L && (vis(e.rx, e.ry) || (e.big && Math.abs(e.rx - this.cam.x) < far + 260 && Math.abs(e.ry - this.cam.y) < far + 360))) { this.swell = e.big ? e : null; this.robot(e, dt, v); if (e.big) e.lift *= TITAN.size; this.swell = null; }
     if (!L) for (const a of v.animals.values()) if (vis(a.rx, a.ry)) this.animal(a);
     if (ui.ghost && me) this.ghost(ui.ghost, v, L);
+    if (!L) { this.town.frame(v, me, dt, ui.calm); if (me && this.town.inside) this.light(me.rx, me.ry, 60, 150, "#ffdca6", 0.7); }
     this.weather(v, L);
     this.runEffects(L, dt, now);
     this.shine(me);
@@ -583,11 +645,21 @@ export class Renderer {
   swing(l, x, y, h, a) {
     for (let k = -3; k <= 3; k++) { const b = a + k * 0.26; this.bit({ l, x: x + Math.cos(b) * 30, y: y + Math.sin(b) * 30, h, vx: Math.cos(b) * 60, vy: Math.sin(b) * 60, vh: 0, t: 0.14, c: C3("#f4f0e4"), size: 7, add: true, k: 0.8 }); }
   }
+  townProp(t, i, x, y) {
+    const v = this.seenView, lot = this.town.tile.get(i), quarter = Math.floor(hash(i) * 4) * (Math.PI / 2);
+    if (t === 12) this.put(lot?.glass.has(i) ? "window" : "wallblock", M(null, x, 0, y, lot?.turn.get(i) || 0), lot?.wall || "#b3a78f");
+    else if (t === 20) this.put("fence", M(null, x, 0, y, v.terr[0][i + W] === 20 || v.terr[0][i - W] === 20 ? Math.PI / 2 : 0));
+    else if (t === 19) { const s = i % W > MID ? Math.PI : 0; this.put("streetlamp", M(null, x, 0, y, s, 0, (hash(i, 4) - 0.5) * 0.1)); if (hash(i, 5) > 0.3) { this.light(x + 14 * Math.cos(s), y, 58, 120, "#ffcf87", 0.55); this.put("bulb", M(null, x + 14 * Math.cos(s), 60, y)); } }
+    else if (t === 18) this.put("watertower", M(null, x, 0, y, 0.3));
+    else if (t === 17) this.put(hash(i, 6) > 0.5 ? "sofa" : "table", M(null, x, 0, y, quarter));
+    else { if (t < 17) this.flat("pool", x, y, 2, 26 + 5 * Math.sin(this.now / 420 + i), { 13: "#b6f07b", 14: "#ffcf6b", 15: "#ff9d92", 16: "#ffcf6b" }[t], 0.5); this.put({ 13: "shelves", 14: "locker", 15: "cabinet", 16: "chest", 21: "pump" }[t], M(null, x, 0, y, t === 21 ? 0 : lot?.back.get(i) ?? quarter)); }
+  }
   prop(t, i, x, y) {
     const now = this.now;
     if (t === 6) this.put("tree", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.9 + hash(i, 2) * 0.4));
     else if (t === 10) { const k = Math.sin(now / 900 + hash(i) * 40); if (k > 0.55) this.flat("pool", x + (hash(i, 2) - 0.5) * 18, y + (hash(i, 3) - 0.5) * 18, 1, 5 + k * 5, "#9fdbe0", (k - 0.55) * 0.6); }
-    else if (t === 11) this.put("ruin", M(null, x, 0, y, Math.floor(hash(i) * 4) * (Math.PI / 2), 0, 0, 1, 0.72 + hash(i, 2) * 0.55, 1));
+    else if (t === 11) this.put("ruin", M(null, x, 0, y, Math.floor(hash(i) * 4) * (Math.PI / 2), 0, 0, 1, 0.78 + hash(i, 2) * 0.2, 1)); // low enough for a roof
+    else if (t >= 12) this.townProp(t, i, x, y);
     else if (t === 7) this.put("boulder", M(null, x, 0, y, hash(i) * 6, 0, 0, 0.95 + hash(i, 2) * 0.25));
     else if (t === 8) this.put("wreck", M(null, x, 0, y, hash(i) * 6, 0, rnd(0) + (hash(i, 3) - 0.5) * 0.12), ["#b0573d", "#5f908c", "#c0a65a", "#8a7290"][Math.floor(hash(i, 2) * 4)]);
     else if (t === 9) { this.put("crate", M(null, x, 0, y, 0.4)); this.beam([x, 24, y], [x, 330, y], 15, "#3fd8c0", 0.18 + 0.06 * Math.sin(now / 260)); this.flat("ring", x, y, 1.5, 26 + (now / 40) % 24, "#4fe0c8", 0.7); this.light(x, y, 40, 140, "#4fe0c8", 1); }
@@ -932,7 +1004,8 @@ export class Renderer {
   minimap(el, v, me) {
     const c = el.getContext("2d"), L = me ? me.l : this.cam.l, s = el.width / W;
     c.fillStyle = L ? "#1c1410" : "#55492f"; c.fillRect(0, 0, el.width, el.height);
-    const colors = L ? { 0: "#8a6a4c", 2: "#c57f4b", 3: "#3b4252", 4: "#ffd75e", 5: "#5fe0c8" } : { 6: "#3d3026", 7: "#77726a", 8: "#a0604a", 9: "#5fe0c8", 10: "#3f8496", 11: "#b3a78f" };
+    const colors = L ? { 0: "#8a6a4c", 2: "#c57f4b", 3: "#3b4252", 4: "#ffd75e", 5: "#5fe0c8" } : { 6: "#3d3026", 7: "#77726a", 8: "#a0604a", 9: "#5fe0c8", 10: "#3f8496", 11: "#b3a78f", 12: "#d9ccb0", 13: "#b6e07b", 14: "#ffcf6b", 15: "#ff9d92", 16: "#ffcf6b", 18: "#8fc3d6", 20: "#6d5a40" };
+    if (!L) { c.fillStyle = "#6a645a"; for (const [x, y, w, h] of [[0, MID - 1, W, 3], [MID - 1, 0, 3, W], ...[-1, 1].flatMap((q) => [[0, MID + 0.5 + q * STREET - 1, W, 2], [MID + 0.5 + q * STREET - 1, 0, 2, W]])]) c.fillRect(x * s, y * s, w * s, h * s); c.fillStyle = "#7d705a"; for (const [, x, y, w, h] of v.places) c.fillRect(x * s, y * s, w * s, h * s); }
     for (let i = 0; i < W * W; i++) { const k = colors[v.terr[L][i]]; if (k) { c.fillStyle = k; c.fillRect((i % W) * s, ((i / W) | 0) * s, s + 0.3, s + 0.3); } }
     for (const q of v.structs.values()) if (q.l === 2 || q.l === L) { const b = q.k === "main" ? 3 : 1; c.fillStyle = q.done < 1 ? "#a08a50" : q.k === "breach" ? "#ff5a4a" : q.k === "main" ? "#f7c12d" : isWall(q.k) ? "#e8dcc0" : q.k === "rack" ? "#ffd24a" : "#8fe8ff"; c.fillRect((q.cx - (b - 1) / 2) * s, (q.cy - (b - 1) / 2) * s, b * s, b * s); }
     if (!L) { c.fillStyle = "#e8c48a"; for (const a of v.animals.values()) c.fillRect((a.rx / T) * s - 1.6, (a.ry / T) * s - 1.6, 3.2, 3.2); }

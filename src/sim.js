@@ -1,3 +1,4 @@
+import { addTown, SUPPLIES } from "./town.js";
 import {
   W, T, MID, SIZE, ROLES, SKILLS, SKILL, ZONES, BUFFS, BUILD, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
   SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, RACK, HANDS, LOOT, LOOT_GUNS, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
@@ -28,6 +29,7 @@ export class World {
     this.rand = rng(seed);
     this.seed = seed;
     this.map = Object.hasOwn(MAPS, map) ? map : "field";
+    this.places = []; // the town: [kind, x, y, w, h, walls it started with, then its doors]
     this.bridges = []; // tiles where the river can be crossed
     this.won = false; // the crew held through WIN_WAVE
     this.peak = 0; // the most real people here at once
@@ -123,6 +125,11 @@ export class World {
     if (this.map === "river") this.addRiver();
     else if (this.map === "ruins") this.addRuins();
     else if (this.map === "outpost") this.addOutpost();
+    this.places.push(...addTown(this, rng(this.seed ^ 0x70747))); // its own dice
+  }
+  addPlace(k, x0, y0, w, h, doors) {
+    let walls = 0; for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (this.terr[0][y * W + x] === 11) walls++;
+    this.places.push([k, x0, y0, w, h, walls, ...doors]);
   }
   // Three tiles wide, winding past one side of the shelter, always outside a normal ring of walls.
   addRiver() {
@@ -147,6 +154,11 @@ export class World {
         top[(y0 + y) * W + x0 + x] = side && !door && (corner || this.rand() > 0.22) ? 11 : 0;
       }
       for (const [x, y] of [[-1, 1], [1, -1]]) top[(y0 + y) * W + x0 + x] = 8;
+      // Whole walls by the corners, so nothing found there seals off a gap.
+      for (const a of [-1, 1]) for (const b of [-1, 1]) top[(y0 + b * (h - 1)) * W + x0 + a * w] = top[(y0 + b * h) * W + x0 + a * (w - 1)] = 11;
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]], turn = Math.floor(this.rand() * 4);
+      [13, 14, 16].forEach((code, n) => { const [x, y] = corners[(n + turn) % 4]; top[(y0 + y * (h - 1)) * W + x0 + x * (w - 1)] = code; });
+      this.addPlace("ruin", x0 - w, y0 - h, w * 2 + 1, h * 2 + 1, [x0 - 0.5, y0 - sy * h, x0 - sx * w, y0 - 0.5]);
     }
   }
   // A working escape hatch in the corner of a broken building, over a small room dug into rich ground.
@@ -155,11 +167,14 @@ export class World {
     const x0 = MID + sx * (11 + Math.floor(this.rand() * 4)), y0 = MID + sy * (11 + Math.floor(this.rand() * 4));
     for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) {
       const i = (y0 + y) * W + x0 + x, far = Math.max(Math.abs(x), Math.abs(y));
-      top[i] = far === 3 && (x === 3 * sx || y === 3 * sy) && (x + y) % 4 ? 11 : 0;
+      const door = (Math.abs(x) <= 1 && y === -3 * sy) || (Math.abs(y) <= 1 && x === -3 * sx);
+      top[i] = far === 3 && !door ? 11 : 0;
       low[i] = far <= 1 ? 0 : far === 2 ? ((x * 2 + y * 3) % 3 ? 2 : 4) : 1;
     }
     low[(y0 + 3 * sy) * W + x0] = 5;
+    top[(y0 + 2 * sy) * W + x0 + 2 * sx] = 14; top[(y0 + 2 * sy) * W + x0 - 2 * sx] = 16;
     this.addStruct("ladder", 2, x0, y0, true);
+    this.addPlace("bunker", x0 - 3, y0 - 3, 7, 7, [x0 - 0.5, y0 - 3 * sy, x0 - 3 * sx, y0 - 0.5]);
   }
 
   setTerr(l, i, v) {
@@ -680,7 +695,10 @@ export class World {
           const off = dist(ax, ay, s.x, s.y);
           if (this.phase !== "wave" || off <= T) consider({ s, up: true }, s.x, s.y, REACH, off < T / 2 ? 5 : 15);
         }
-      } else if (TERR[this.terr[p.l][i]]?.time) consider({ i }, mid(cx), mid(cy), REACH, 5);
+      } else if (TERR[this.terr[p.l][i]]?.time) {
+        const t = this.terr[p.l][i], plain = t === 12 || t === 19 || t === 20; // walls, lamps and fences, only if you point right at them
+        if (!plain || dist(ax, ay, mid(cx), mid(cy)) < T * 0.8) consider({ i }, mid(cx), mid(cy), REACH, plain ? 30 : SUPPLIES.includes(t) ? -20 : 5);
+      }
     }
     return best;
   }
@@ -751,6 +769,9 @@ export class World {
       p.stats.dug += got;
       if (def.food) this.food += def.food;
       if (def.ammo) this.ammo += def.ammo;
+      if (def.band) p.band = Math.min(GEAR.band.max, p.band + def.band);
+      const extra = code < 12 ? "" : def.food ? `+${def.food} food` : def.ammo ? `+${def.ammo} ammo` : def.band ? "+1 bandage" : "";
+      if (extra) this.fx.push(["+", p.l, p.act[0], p.act[1] - 14, extra, def.food ? "food" : def.band ? "heal" : "scrap"]);
       this.fx.push(["dig", p.l, p.act[0], p.act[1], code]);
       if (code === 5) this.news.push(`${p.name} dug up an old-world cache! +${got} scrap, +${def.food} food, +${def.ammo} ammo`);
       if (code === 9) this.news.push(`${p.name} grabbed the supply drop! +${got} scrap, +${def.food} food, +${def.ammo} ammo`);
@@ -1603,7 +1624,7 @@ export class World {
   // Everybody's numbers for the leaderboard.
   scores() { return [...this.players.values()].map((p) => [p.id, ...SCORES.map(([k]) => Math.round(p.stats[k]))]); }
   full() {
-    return { mp: this.map, br: this.bridges, L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
+    return { mp: this.map, br: this.bridges, pl: this.places, L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
   }
   // Everything that changed since the last call. One string serves the whole room.
   delta() {

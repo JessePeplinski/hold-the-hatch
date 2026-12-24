@@ -701,6 +701,32 @@ test("every map keeps the base field near The Hatch, and robots can reach it fro
   assert.equal(new World(1, "constructor").map, "field");
 });
 
+test("every map has a town you can walk all the way into, that keeps off the roads, water and your building ground", () => {
+  for (const seed of seeds) for (const id of MAP_IDS) {
+    const g = new World(seed, id), open = reachable(g), kinds = new Set(g.places.map((p) => p[0])), at = `${id} ${seed}`;
+    assert.ok(g.places.length >= 7, `${at} has only ${g.places.length} buildings`); assert.ok(["police", "clinic", "diner"].filter((k) => kinds.has(k)).length >= 2, at);
+    if (id === "ruins") assert.equal(g.places.filter((p) => p[0] === "ruin").length, 4); if (id === "outpost") assert.ok(kinds.has("bunker"));
+    for (const [k, x0, y0, w, h, walls] of g.places) {
+      let n = 0; const old = k === "ruin" || k === "bunker"; if (old) assert.ok([...Array(w * h).keys()].filter((q) => [13, 14, 16].includes(g.terr[0][(y0 + Math.floor(q / w)) * W + x0 + (q % w)])).length >= 2, `${at} ${k} has something to find`);
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+        const i = y * W + x, t = g.terr[0][i]; assert.ok(Math.max(Math.abs(x - MID), Math.abs(y - MID)) > (old ? 7 : 10) && Math.abs(x - MID) > 1 && Math.abs(y - MID) > 1, `${at} ${k} is in the way`);
+        if (t === (old ? 11 : 12)) n++; else if (!t && !g.grid[0][i]) assert.ok(open.has(i), `${at} ${k} has a corner nobody can reach`); else if (t && t !== 11) assert.ok([i + 1, i - 1, i + W, i - W].some((j) => open.has(j)), `${at} ${k} has something nobody can reach`);
+      }
+      assert.equal(n, walls);
+    }
+    for (let d = 8; d < MID - 1; d++) for (let s = -1; s <= 1; s++) for (const i of [(MID + d) * W + MID + s, (MID - d) * W + MID + s, (MID + s) * W + MID + d, (MID + s) * W + MID - d]) assert.ok(g.terr[0][i] < 11, `${at} the main roads are open`);
+    assert.deepEqual([...new World(seed, id).terr[0]], [...g.terr[0]], "the same seed makes the same town");
+  }
+});
+
+test("searching the town gives what each thing holds, and only once", () => {
+  for (const [code, what] of [[13, "food"], [14, "ammo"], [15, "band"], [16, "scrap"]]) {
+    const g = new World(2), p = g.addPlayer("a", "A", "gunner"); g.begin(); g.phase = "build"; g.timer = 1e4; const cx = MID + 9, cy = MID + 9; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) g.terr[0][(cy + y) * W + cx + x] = 0; g.setTerr(0, cy * W + cx, code); put(g, p, 0, cx - 1, cy); p.band = 0; p.inp.aim = 0;
+    const had = { food: g.food, ammo: g.ammo, scrap: g.scrap, band: 0 }, now = () => ({ food: g.food, ammo: g.ammo, scrap: g.scrap, band: p.band })[what]; p.inp.work = true; for (let n = 0; n < 80 && g.terr[0][cy * W + cx]; n++) g.step(0.05);
+    assert.equal(g.terr[0][cy * W + cx], 0); assert.ok(now() >= had[what] + (TERR[code][what] || 1), what);
+  }
+});
+
 test("the river can only be crossed at its three bridges, and nothing lands on them", () => {
   for (const seed of seeds) {
     const g = new World(seed, "river"), open = reachable(g).size;
