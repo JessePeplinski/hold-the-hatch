@@ -49,7 +49,7 @@ Anyone can do any job. The role only makes you better at it. The top left lists 
 | Medic | Anyone who is down | Healing whoever is hurt, or standing by a med bay |
 | Armorer | Building and running the ammo press | More ammo, better guns, standing by the shooters in a wave |
 
-If a job is missing from the crew, the next best one gets its tasks. Helper bots never search the town, so that goes to a person if anyone suited to it is playing. A helper Cook hunts when there is no helper Gunner. These are only suggestions. The table lives in `src/tasks.js`.
+If a job is missing from the crew, the next best one gets its tasks. Helper bots never search the town, so that goes to a person if anyone suited to it is playing. A helper Cook hunts when the crew meal is short of meat, or when there is no helper Gunner. These are only suggestions. The table lives in `src/tasks.js`.
 
 You pick your name, job and look (hat, face, pack, color, skin and hair) in the lobby while you wait. If you join a game that has already started, you get the same screen first, with a Jump in button. Your look is only for show, everybody sees it, and your browser remembers it. Your job always sets your shirt color. In the lobby the whole crew stands together, with the helper bots that will join you.
 

@@ -1089,3 +1089,8 @@ test("a helper cook goes hunting when there is no gunner to do it", () => {
   const g = new World(9); ["cook", "farmer"].forEach((r, i) => g.addPlayer("b" + i, r, r, true)); g.begin(); g.scrap = 400; let cooked = 0, last = 0;
   for (let i = 0; i < 170 * 20; i++) { g.step(0.05); if (g.meat < last) cooked += last - g.meat; last = g.meat; } assert.ok(cooked > 0);
 });
+
+test("a helper cook hunts beside a gunner while the crew meal is short, and hands it all over", () => {
+  const g = new World(9); ["gunner", "cook", "farmer", "builder", "digger", "sparky"].forEach((r, i) => g.addPlayer("b" + i, r, r, true)); g.begin(); const c = g.players.get("b1"); let most = 0, before = 0;
+  while (g.phase !== "wave" && g.t < 400) { g.step(0.05); most = Math.max(most, c.meat); if (g.phase !== "wave") before = c.meat; } assert.ok(most > 0, "the cook got meat"); assert.equal(before, 0, "none left in the pack");
+});
