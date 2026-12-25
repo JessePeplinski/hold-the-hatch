@@ -71,6 +71,8 @@ export class World {
     this.wave = 0;
     this.kills = 0;
     this.wrecked = 0;
+    this.foes = {}; // damage to The Hatch since the last wave began, by who did it
+    this.foe = null; // the robot acting right now
     this.queue = [];
     this.dirs = [];
     this.event = null;
@@ -1064,7 +1066,7 @@ export class World {
     s.hp -= dmg;
     this.dirtyS.add(s);
     this.fx.push(["hit", l, s.x, s.y]);
-    if (s === this.main) { this.mainHurt = 3; if (s.hp <= 0) { s.hp = 0; this.finish(); } return; }
+    if (s === this.main) { this.mainHurt = 3; if (this.foe) this.foes[this.foe] = (this.foes[this.foe] || 0) + dmg; if (s.hp <= 0) { s.hp = 0; this.finish(); } return; }
     if (s.hp > 0) return;
     this.fx.push(["x", l, s.x, s.y, 26]);
     this.flowDirty = true;
@@ -1273,12 +1275,13 @@ export class World {
   }
   // Slow glowing bullets that can be sidestepped or jumped.
   fire(l, x, y, a, speed, dmg, life = 4) {
-    const b = { id: this.nextId++, l, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, dmg, t: life };
+    const b = { id: this.nextId++, l, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, dmg, t: life, by: this.foe };
     this.bullets.push(b);
     this.fx.push(["bul", l, r1(x), r1(y), r1(b.vx), r1(b.vy), life, b.id]);
   }
   updateBullets(dt) {
     this.bullets = this.bullets.filter((b) => {
+      this.foe = b.by;
       b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt;
       let hit = b.t <= 0;
       if (!hit) for (const p of this.players.values()) if (p.l === b.l && !p.down && p.air <= 0 && dist(p.x, p.y, b.x, b.y) < 14) { this.hurtPlayer(p, b.dmg); hit = true; break; }
@@ -1292,7 +1295,8 @@ export class World {
   // A shell that lands where the red ring is.
   lob(l, x0, y0, x, y, time, r, dmg) {
     this.fx.push(["lob", l, r1(x0), r1(y0), r1(x), r1(y), time, r]);
-    this.later.push({ t: time, go: () => this.blast(l, x, y, r, dmg) });
+    const by = this.foe;
+    this.later.push({ t: time, go: () => { this.foe = by; this.blast(l, x, y, r, dmg); } });
   }
 
   // ---------- wildlife ----------
@@ -1353,6 +1357,7 @@ export class World {
   }
   updateRobot(e, dt) {
     const def = BOTS[e.k];
+    this.foe = e.big ? `titan ${e.k}` : e.k;
     if (e.stun > this.t) return;
     e.cd -= dt;
     if (e.big && def.boss) this.stage(e);
@@ -1528,6 +1533,7 @@ export class World {
   }
   startWave() {
     this.wave++;
+    this.foes = {};
     const n = this.wave;
     this.closeVote();
     this.fielded = Math.max(1, this.crew);

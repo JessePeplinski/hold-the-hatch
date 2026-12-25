@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
+import { oopsNote, device } from "../src/notes.js";
 import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, GUNNER, FINDS, cleanLook, lookFor, LOOT, GEAR, GUN_POOLS, BETTER } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
@@ -1135,4 +1136,40 @@ test("a helper cook goes hunting when there is no gunner to do it", () => {
 test("a helper cook hunts beside a gunner while the crew meal is short, and hands it all over", () => {
   const g = new World(9); ["gunner", "cook", "farmer", "builder", "digger", "sparky"].forEach((r, i) => g.addPlayer("b" + i, r, r, true)); g.begin(); const c = g.players.get("b1"); let most = 0, before = 0;
   while (g.phase !== "wave" && g.t < 400) { g.step(0.05); most = Math.max(most, c.meat); if (g.phase !== "wave") before = c.meat; } assert.ok(most > 0, "the cook got meat"); assert.equal(before, 0, "none left in the pack");
+});
+
+test("every finished game leaves one note, with what broke The Hatch and nothing about who played", () => {
+  const r = new Room("QXZV", 5, () => 0), notes = []; r.note = (n) => notes.push(n); r.target = 3;
+  const a = join(r, 1, "medic"); r.message(a, '["name","Zebulon"]'); r.message(a, '["start"]');
+  const g = r.world; g.startWave(); g.queue = [{ k: "scuttler", at: 1e9 }]; g.main.hp = 1; g.players.forEach((p) => (p.l = 1));
+  const e = g.spawnRobot("scuttler", 0, g.main.x, g.main.y - 2 * T); e.hp = e.max = 1e9;
+  for (let k = 0; k < 400 && r.state === "play"; k++) r.tick(0.05);
+  for (let k = 0; k < 10; k++) r.tick(0.05);
+  assert.equal(r.state, "over"); assert.equal(notes.length, 1);
+  const n = notes[0]; assert.equal(n.how, "fell"); assert.equal(n.killer, "scuttler"); assert.equal(n.wave, 1); assert.equal(n.people, 1); assert.equal(n.helpers, 2); assert.deepEqual(n.jobs, { medic: 1 });
+  assert.doesNotMatch(JSON.stringify(n), /Zebulon|QXZV|token/);
+  r.close(a); assert.equal(notes.length, 1, "leaving the end screen is not leaving a game");
+});
+
+test("shells and bullets that hit The Hatch are put down to whoever fired them", () => {
+  const g = new World(5); g.addPlayer("a", "A", "builder"); g.startWave(); g.players.get("a").l = 1;
+  g.foe = "titan boss"; g.lob(0, 0, 0, g.main.x, g.main.y, 0.1, 60, 50); g.foe = "queen"; g.lob(0, 0, 0, g.main.x, g.main.y, 0.1, 60, 20); g.foe = null;
+  run(g, 0.3); assert.ok(g.foes["titan boss"] > g.foes.queen && g.foes.queen > 0);
+  g.startWave(); assert.deepEqual(g.foes, {}, "each wave starts a new count");
+});
+
+test("a win and the end after it are both noted, and dropping out is noted once a wave", () => {
+  const r = new Room("TEST", 5, () => 0), notes = []; r.note = (n) => notes.push(n);
+  let a = join(r, 1); r.message(a, '["start"]'); const g = r.world;
+  r.close(a); a = join(r, 1); r.close(a); assert.deepEqual(notes.map((n) => n.how), ["left"]); assert.equal(notes[0].phase, "build");
+  a = join(r, 1); g.phase = "won"; g.won = true; r.tick(0.05); r.message(a, '["more"]'); g.finish(); r.tick(0.05);
+  assert.deepEqual(notes.map((n) => [n.how, n.dawn]), [["left", false], ["won", true], ["fell", true]]); assert.equal(new Set(notes.map((n) => n.run)).size, 1);
+});
+
+test("error reports are cut to known fields, and the browser to a name and number", () => {
+  const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
+  const n = oopsNote(JSON.stringify({ kind: "error", message: "x".repeat(900), stack: "s".repeat(9000), wave: 3, map: "river", screen: "<b>", name: "Ann", touch: 1 }), phone);
+  assert.equal(n.device, "Safari 19 on iPhone"); assert.equal(n.message.length, 300); assert.equal(n.stack.length, 1500); assert.equal(n.wave, 3); assert.equal(n.map, "river"); assert.equal(n.screen, undefined); assert.equal(n.touch, false); assert.ok(!("name" in n));
+  for (const bad of ["", "nope", "null", "[]", '{"kind":"other"}']) assert.equal(oopsNote(bad, phone), null);
+  assert.equal(device("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36"), "Chrome 143 on Android"); assert.equal(device(""), "other on other");
 });

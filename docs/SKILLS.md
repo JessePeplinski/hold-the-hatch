@@ -19,6 +19,7 @@
 | Menus and HUD | `opengame-front-end`, `opengame-mobile` | Screenshots at desktop and phone sizes |
 | Overview, first steps and pings | `opengame-front-end`, `opengame-mobile`, `opengame-multiplayer` | The ping and first steps tests in `test/game.test.js`, `node test/guide.mjs` |
 | Sound | `opengame-audio` | `node test/music.mjs`, `node test/mute.mjs`, and a person listening |
+| Logs and error reports | `opengame-stability`, `workers-best-practices` | The note and error report tests in `test/game.test.js`, `node test/report.mjs` |
 | Proving a change | `opengame-verification` | The changed player path in a real browser |
 | Finished game | `opengame-quality-bar` | Whole-game review, with gaps listed |
 

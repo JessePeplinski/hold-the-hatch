@@ -1,6 +1,7 @@
 // One shelter: seats, lobby, host controls and the game loop. No Cloudflare code in here,
 // so tests can drive a full 16-player room in plain Node.
 import { World } from "./sim.js";
+import { gameNote } from "./notes.js";
 import { MAX_PLAYERS, MAPS, MAP_IDS, ROLES, ROLE_IDS, CALLOUTS, PINGS, SIZE, CHAT_MAX, AMMO, cleanLook, lookFor } from "./defs.js";
 
 const HELPERS = ["Rusty", "Dot", "Gizmo", "Pickles", "Hank", "Olive", "Sprocket", "Biscuit", "Mabel", "Fuse", "Clementine", "Duke", "Penny", "Moss", "Walt", "Beans"];
@@ -30,6 +31,8 @@ export class Room {
     this.world = null;
     this.next = 1;
     this.beat = 0;
+    this.note = () => {}; // the server listens here for how each game went
+    this.leftOn = null; // so people dropping in and out don't count as leaving over and over
   }
 
   // conn: { send(string), close(reason) }
@@ -53,6 +56,7 @@ export class Room {
       this.pickHost();
       this.seatWatchers();
     }
+    if (seat && this.state === "play" && ![...this.seats.values()].some((s) => s.conn) && this.leftOn !== this.world.wave) { this.leftOn = this.world.wave; this.note(gameNote(this.world, "left")); }
     this.syncRoom();
   }
 
@@ -229,6 +233,7 @@ export class Room {
     this.world = new World(this.seed, this.map === "any" ? MAP_IDS[Math.floor((this.seed / 2 ** 32) * MAP_IDS.length)] : this.map);
     this.state = "play";
     this.endedAt = 0;
+    this.leftOn = null;
     for (const s of this.seats.values()) this.world.addPlayer(s.id, s.name, s.role);
     for (const b of bots) this.world.addPlayer("b" + this.next++, b.name, b.role, true);
     this.world.begin();
@@ -270,6 +275,7 @@ export class Room {
     }
     if (w.phase === "over" || w.phase === "won") {
       this.state = w.phase;
+      this.note(gameNote(w, w.phase === "won" ? "won" : "fell"));
       this.broadcast(JSON.stringify({ k: "over", ...w.results() }));
       this.syncRoom();
     }

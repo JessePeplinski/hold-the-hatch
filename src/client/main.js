@@ -1,3 +1,4 @@
+import { report, watch } from "./report.js"; // first, so it hears errors from everything below
 import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, SOLAR, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
@@ -24,6 +25,7 @@ const canvasEl = $("view");
 let R;
 try { R = new Renderer(canvasEl, $("over")); }
 catch (e) { $("err").textContent = "This game needs WebGL, which this browser has turned off. Try another browser or turn on hardware acceleration."; $("enter").disabled = true; throw e; }
+canvasEl.addEventListener("webglcontextlost", () => report("graphics", "The graphics context was lost"));
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isTouch = matchMedia("(pointer: coarse)").matches;
 document.body.classList.toggle("touch", isTouch);
@@ -41,6 +43,7 @@ if (!token) { token = crypto.randomUUID(); try { sessionStorage.setItem("hatch-t
 const send = (...m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 const me = () => V.players.get(room?.you);
 const playing = () => screen === "play";
+watch(() => ({ screen, ...(demo ? {} : { map: V.map, wave: V.wave, layer: me()?.l }) }), () => code);
 
 // ---------- title screen demo: the real game, played by helper bots ----------
 let demo = null;
@@ -97,7 +100,7 @@ function open() {
   sock.onclose = () => {
     if (ws !== sock || dead) return;
     if (!room && retry > 2) return leave("Couldn't reach that shelter. Try again in a moment.");
-    if (retry > 14) return leave("Lost the connection to that shelter.");
+    if (retry > 14) { report("lost", "Gave up reconnecting"); return leave("Lost the connection to that shelter."); }
     show("lost", !!room);
     retryTimer = setTimeout(open, Math.min(5000, 400 * 1.6 ** retry++));
   };

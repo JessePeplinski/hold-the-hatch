@@ -13,5 +13,6 @@
   },
   "durable_objects": { "bindings": [{ "name": "SHELTER", "class_name": "Shelter" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shelter"] }],
-  "observability": { "enabled": true, "head_sampling_rate": 0.05 }
+  // Keep every line the game writes. Cloudflare's own line per request stays off: there would be one for every visitor.
+  "observability": { "enabled": true, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } }
 }
