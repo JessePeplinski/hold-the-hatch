@@ -144,13 +144,15 @@ function receive(m) {
   else if (m.k === "over") finish(m);
 }
 
-const GUNSHOT = ["shot", "shotgun", "smg", "sniper", "flame", "rocket", "pistol", "swing"];
+// What each gun sounds like, and how hard firing it shakes your view.
+const GUNSHOT = { rifle: ["shot", 1.6], shotgun: ["shotgun", 5], smg: ["smg", 1.2], sniper: ["sniper", 5], flamer: ["flame", 1], rocket: ["rocket", 6], pistol: ["pistol", 1.4], fists: ["swing", 1.4], revolver: ["revolver", 3.2], nailer: ["nail", 0.9], lmg: ["lmg", 1.7], launcher: ["thump", 3], arc: ["arc", 1.4] };
 function sound([k, l, x, y, a, b, c]) {
   const m = me(), near = (px, py) => (m && l === R.cam.l ? Math.max(0, 1 - Math.hypot(px - R.cam.x, py - R.cam.y) / 720) : 0);
-  if (k === "s") { if (c !== room?.you) play(GUNSHOT[arguments[0][8]] || "shot", near(x, y) * 0.5); }
+  if (k === "s") { if (c !== room?.you) play(GUNSHOT[GUNS[arguments[0][8]]]?.[0] || "shot", near(x, y) * 0.5); }
   else if (k === "fl") { if (b !== room?.you) play("flame", near(x, y) * 0.6); }
   else if (k === "sw") { if (b !== room?.you) play("swing", near(x, y) * 0.6); }
-  else if (k === "rk") play("rocket", near(x, y));
+  else if (k === "rk") play(GUNSHOT[GUNS[arguments[0][8]]]?.[0] || "rocket", near(x, y));
+  else if (k === "az") { if (b !== room?.you) play("arc", near(x, y) * 0.6); }
   else if (k === "nade" || k === "jump" || k === "toss") play(k === "toss" ? "nade" : k, near(x, y) * 0.7);
   else if (k === "skill") { play("skill", a === room?.you ? 1 : near(x, y) * 0.7); if (b === "cook" && near(x, y) > 0.2) play("bell"); }
   else if (k === "shake") play("dig", near(x, y));
@@ -615,7 +617,7 @@ function gear(m) {
     gunSeen = held;
     $("guns").replaceChildren(...m.own.map((k, i) => {
       const cv = el("canvas", { width: 72, height: 72 }); cv.getContext("2d").drawImage(R.pics[k], 0, 0, 72, 72);
-      const b = el("button", { type: "button", title: WEAPONS[k].tip, onclick: () => { me()?.gun === k ? reload() : (equip(k), play("ui")); } }, el("u", { textContent: i + 1 }), cv, el("span", { textContent: { flamer: "Flamer", rocket: "Rockets" }[k] || WEAPONS[k].name }), ...(m.gun === k && max ? [el("b")] : []));
+      const b = el("button", { type: "button", title: WEAPONS[k].tip, onclick: () => { me()?.gun === k ? reload() : (equip(k), play("ui")); } }, el("u", { textContent: i + 1 }), cv, el("span", { textContent: { flamer: "Flamer", rocket: "Rockets", launcher: "Launcher" }[k] || WEAPONS[k].name }), ...(m.gun === k && max ? [el("b")] : []));
       b.setAttribute("aria-pressed", m.gun === k);
       return b;
     }));
@@ -1104,7 +1106,7 @@ function control(dt, now) {
   if (isTouch) [dx, dy] = sticks.move;
   const d = Math.hypot(dx, dy);
   if (d > 0.12 && V.phase !== "over" && V.phase !== "won") {
-    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
+    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : m.kit ? 1 : WEAPONS[m.gun].walk || 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
     slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R, false, !m.down && (body.air > 0 || onTop(V, body)));
   }
   m.rx = body.x; m.ry = body.y; m.walk += (d > 0.12 ? 1 : 0) * dt * 14; m.moving = d > 0.12 ? 150 : 0;
@@ -1142,7 +1144,7 @@ function control(dt, now) {
   if (now - sentAt > 48) { sentAt = now; send("i", Math.round(body.x * 10) / 10, Math.round(body.y * 10) / 10, Math.round(ax), Math.round(ay), (fire ? 1 : 0) | (work ? 2 : 0)); }
   const club = dry(m), gun = club ? "fists" : m.gun, w = WEAPONS[gun];
   if (fire && !work && !m.down && !m.load && !(m.asked && m.rl) && (!w.mag || m.mag > 0) && now - shotAt > w.cd * (m.buff.rapid ? SKILL.rapid.cd : 1) * 1000 && V.phase !== "over" && V.phase !== "won") {
-    shotAt = now; if (gun !== "rocket") play(GUNSHOT[GUNS.indexOf(gun)], 0.8); shoot(m, ax, ay, gun);
+    shotAt = now; if (!w.blast) play(GUNSHOT[gun][0], 0.8); shoot(m, ax, ay, gun);
     if (w.mag && !m.buff.rapid) m.mag--; // the server's count replaces this in a moment
     if (club && now - dryAt > 5000) { dryAt = now; play("empty"); flashTip("Out of ammo! Speed up the ammo press underground"); }
   }
@@ -1153,11 +1155,11 @@ function shoot(m, ax, ay, gun) {
   // Tracer only. The server decides what was hit.
   const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), up = !!s && !!BUILD[s.k].post && s.done >= 1;
   const a = Math.atan2(ay - body.y, ax - body.x), ux = Math.cos(a), uy = Math.sin(a);
-  const w = WEAPONS[gun], kind = GUNS.indexOf(gun);
-  if (!calm) R.shake = Math.max(R.shake, [1.6, 5, 1.2, 5, 1, 6, 1.4, 1.4][kind]);
+  const w = WEAPONS[gun];
+  if (!calm) R.shake = Math.max(R.shake, GUNSHOT[gun][1]);
   if (w.blast) return;
   if (w.melee) { m.swungAt = performance.now(); return R.swing(m.l, body.x, body.y, 16 + (m.lift || 0), a); }
-  if (w.cone) return void R.gunfire(m, gun, a, body.x, body.y);
+  if (w.cone || w.chain) return void R.gunfire(m, gun, a, body.x, body.y);
   if (w.pellets) { for (let n = 0; n < w.pellets; n++) { const b = a + (n / (w.pellets - 1) - 0.5) * w.spread, far = w.range * T * (up ? BUILD[s.k].post.reach : 1) * (0.8 + Math.random() * 0.2); R.shot(m, gun, a, body.x + Math.cos(b) * far, body.y + Math.sin(b) * far, body.x, body.y); } return; }
   let reach = w.range * T * (up ? BUILD[s.k].post.reach : 1);
   if (m.l) for (let d = 12; d < reach; d += 12) if (V.terr[1][Math.floor((body.y + uy * d) / T) * W + Math.floor((body.x + ux * d) / T)]) { reach = d; break; }

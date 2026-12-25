@@ -25,7 +25,7 @@ async function play(name, o) {
   for (let y = -5; y <= 5; y++) for (let x = 5; x <= 17; x++) g.setTerr(0, (MID + y) * W + MID + x, 0);
   g.addStruct("gen", 1, MID - 3, MID - 3, true); g.addStruct("gen", 1, MID + 3, MID + 3, true);
   for (let x = 8; x <= 13; x++) g.addStruct(["wall", "steel"][x % 2], 0, MID + x, MID + 3, true); const gun = g.addStruct("turret", 0, MID + 11, MID + 2, true, null, 1);
-  g.arm(me, "shotgun"); g.arm(me, "smg"); const go = (l, x, y) => { me.l = l; me.x = me.inp.x = mid(MID + x); me.y = me.inp.y = mid(MID + y); me.warp++; }; go(0, 11, 0);
+  g.arm(me, "shotgun"); g.arm(me, "lmg"); const go = (l, x, y) => { me.l = l; me.x = me.inp.x = mid(MID + x); me.y = me.inp.y = mid(MID + y); me.warp++; }; go(0, 11, 0);
   const box = (s) => p.evaluate((q) => { const n = document.querySelector(q), b = n?.getBoundingClientRect(); return b && b.width ? { x: b.x, y: b.y, r: b.right, b: b.bottom, h: b.height } : null; }, s), hits = (a, b) => a && b && a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1;
   const clear = async (s) => { const t = await box("#tip"); for (const q of s) check(!hits(t, await box(q)), `${name}: the card stays off ${q}`); };
   await p.waitForTimeout(4200); await snap("play");

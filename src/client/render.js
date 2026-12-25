@@ -21,14 +21,14 @@ const GUN = { turret: "gun", turret2: "gun2", turret3: "gun3" }; // the part of 
 const TOP = { wall: 22, steel: 26, blast: 31, tower: 46, tower2: 46, tower3: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], charm: ["bag", "scarf", "charm"] }; // [as it is, in your colour, anything small as it is]
 const BONES = { arm: [6.6, 6.2], leg: [6.3, 6.2] }, HIP = -5.8, STRIDE = 6.4, PLANT = 0.35; // bone lengths, hip height, how far a foot lands ahead, and the share of a step it stays down
-const TWIST = { pistol: -0.2, rocket: -0.6, fists: -0.25 }; // how far the chest turns to bring the left hand forward. Long guns: -0.6
+const TWIST = { pistol: -0.2, revolver: -0.2, rocket: -0.6, fists: -0.25 }; // how far the chest turns to bring the left hand forward. Long guns: -0.6
 const CLOTH = { builder: "#8b7a5c", gunner: "#5b6147", digger: "#6f665f", farmer: "#77694c", sparky: "#4e5b68", medic: "#6c7672", armorer: "#5d5350", cook: "#847a6c" }, DENIM = "#46505c";
 // Which job set it down.
 const SET_DOWN = { heal: "medic", crate: "armorer", tools: "builder", stew: "cook" };
 const zoneColor = (k) => (k === "heal" ? "#7dffa6" : SET_DOWN[k] ? ROLES[SET_DOWN[k]].color : "#8fce5a");
 const HELD = { builder: "hammer", gunner: "rifle", digger: "pick", farmer: "basket", sparky: "wrench", medic: "band", armorer: "ammobox", cook: "pan" };
 // Each gun's muzzle: how big the flash is, how many puffs of smoke, and how thick they are.
-const BLAST = { pistol: [0.8, 2, 0.75], rifle: [0.9, 2, 0.85], shotgun: [1.5, 7, 1.2], smg: [0.7, 1, 0.8], sniper: [1.4, 5, 1.1], rocket: [1.6, 5, 1.3] };
+const BLAST = { pistol: [0.8, 2, 0.75], rifle: [0.9, 2, 0.85], shotgun: [1.5, 7, 1.2], smg: [0.7, 1, 0.8], sniper: [1.4, 5, 1.1], rocket: [1.6, 5, 1.3], revolver: [1.25, 4, 1], nailer: [0.35, 2, 0.6], lmg: [0.95, 1, 0.9], launcher: [0.9, 6, 1.1], arc: [0.7, 1, 0.5] };
 const HAFT = { hammer: 3, pick: 5, wrench: 2, pan: 3 }; // how far up the handle a tool is held
 const ground = (v, l, x, y) => { const s = v.structs.get(v.grid[l][Math.floor(y / T) * W + Math.floor(x / T)]); return !s || s.done < 1 ? 0 : TOP[s.k] || (BUILD[s.k].solid === 2 && s.k !== "main" ? 22 : 0); };
 
@@ -429,23 +429,24 @@ export class Renderer {
     p.firedAt = now; const l = p.l;
     if (k === "flamer") { this.spew(l, mx, my, h, a); return [mx, my, h]; }
     const [big, puffs, wide] = BLAST[k];
-    this.lines.push({ l, flash: true, x: mx, y: my, r: 105 * big, t: 0.06, life: 0.06 });
+    const [inner, outer] = k === "arc" ? ["#e6fbff", "#7fdcff"] : ["#ffe2a0", "#ffb04a"];
+    this.lines.push({ l, flash: true, x: mx, y: my, r: 105 * big, t: 0.06, life: 0.06, c: k === "arc" ? outer : undefined });
     // A tongue of flame, widest just off the barrel.
-    for (let i = 0; i < 5; i++) { const out = (1 + i * 4.2) * big, v = 40 + i * 14; this.bit({ l, x: mx + Math.cos(a) * out, y: my + Math.sin(a) * out, h, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0, t: 0.05 + Math.random() * 0.03, c: C3(i < 2 ? "#ffe2a0" : "#ffb04a"), size: [7, 9.5, 8, 6, 4][i] * big, grow: -30, add: true, k: 2 }); }
+    for (let i = 0; i < 5; i++) { const out = (1 + i * 4.2) * big, v = 40 + i * 14; this.bit({ l, x: mx + Math.cos(a) * out, y: my + Math.sin(a) * out, h, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0, t: 0.05 + Math.random() * 0.03, c: C3(i < 2 ? inner : outer), size: [7, 9.5, 8, 6, 4][i] * big, grow: -30, add: true, k: 2 }); }
     for (let i = 0; i < puffs; i++) { const v = (12 + (i / puffs) * 80 + Math.random() * 20) * wide, b = a + rnd(0.22); this.gunsmoke(l, mx + Math.cos(a) * 2, my + Math.sin(a) * 2, h, Math.cos(b) * v, Math.sin(b) * v, 0.45 + Math.random() * 0.35, 5 * wide, 15 * wide, 0.42); }
     if (k === "rocket") { const [bx, by, bh] = onGun(p, k, x, y, a, -10, 2.4); for (let i = 0; i < 8; i++) { const b = a + Math.PI + rnd(0.4), v = 60 + Math.random() * 130; this.gunsmoke(l, bx, by, bh, Math.cos(b) * v, Math.sin(b) * v, 0.6 + Math.random() * 0.4, 8, 24, 0.45); } }
     return [mx, my, h];
   }
   gunsmoke(l, x, y, h, vx, vy, t, size, grow, a) { this.bit({ l, x, y, h, vx, vy, vh: 9 + Math.random() * 12, t, c: C3("#d8d3c8"), size, grow, drag: 3.2, a }); }
-  tracer(l, x, y, h, x1, y1, h1, kind = 0) {
-    const far = kind === 3, life = far ? 0.11 : 0.075; // the long rifle: one short, quick round, and the thin trail it leaves in the air
-    this.lines.push({ l, a: [x, h, y], b: [x1, h1, y1], fast: true, len: far ? 0.16 : 0.42, t: life, life, c: "#ffe2a0", w: kind === 1 || kind === 2 ? 1 : 1.3 });
+  tracer(l, x, y, h, x1, y1, h1, gun) {
+    const far = gun === "sniper", life = far ? 0.11 : 0.075; // the long rifle: one short, quick round, and the thin trail it leaves in the air
+    this.lines.push({ l, a: [x, h, y], b: [x1, h1, y1], fast: true, len: far ? 0.16 : 0.42, t: life, life, c: gun === "nailer" ? "#dfe6ea" : "#ffe2a0", w: { shotgun: 1, smg: 1, nailer: 1, revolver: 1.7 }[gun] || 1.3 });
     if (!far) return;
     const d = Math.hypot(x1 - x, y1 - y);
     for (let s = 6; s < d; s += 9) { const q = s / d; this.bit({ l, x: x + (x1 - x) * q, y: y + (y1 - y) * q, h: h + (h1 - h) * q, vx: rnd(5), vy: rnd(5), vh: 3 + Math.random() * 3, t: 0.3 + Math.random() * 0.25, c: C3("#d8d3c8"), size: 3, grow: 8, drag: 1, a: 0.34 }); }
   }
   // A shot's streak, from the end of the barrel. Something right up against the shooter has no room for one.
-  shot(p, k, a, x1, y1, x = p.rx, y = p.ry) { const [mx, my, h] = this.gunfire(p, k, a, x, y); const b = Math.atan2(y1 - y, x1 - x); if ((x1 - mx) * Math.cos(b) + (y1 - my) * Math.sin(b) > 6) this.tracer(p.l, mx, my, h, x1, y1, 12, GUNS.indexOf(k)); }
+  shot(p, k, a, x1, y1, x = p.rx, y = p.ry) { const [mx, my, h] = this.gunfire(p, k, a, x, y); const b = Math.atan2(y1 - y, x1 - x); if ((x1 - mx) * Math.cos(b) + (y1 - my) * Math.sin(b) > 6) this.tracer(p.l, mx, my, h, x1, y1, 12, k); }
   spew(l, x, y, h, a) {
     // Spread along the first stretch, so bursts join into one jet that starts at the nozzle.
     for (let k = 0; k < 8; k++) { const b = a + rnd(0.26), v = 210 + Math.random() * 130, on = (k / 8) * 0.1, q = on * v; this.bit({ l, x: x + Math.cos(b) * q, y: y + Math.sin(b) * q, h, vx: Math.cos(b) * v, vy: Math.sin(b) * v, vh: rnd(14) - 4, t: 0.3 + Math.random() * 0.22 - on, c: C3(["#ff8a1f", "#ffb83a", "#ff7414"][k % 3]), size: 6 + on * 40, grow: 44, drag: 1.4, add: true, k: 1.1 }); }
@@ -473,7 +474,7 @@ export class Renderer {
       if (f[7]) this.spray(l, f[4], f[5], 5, "#ffc86a", 130, 0.25, 4, 12, 60);
     } else if (k === "fl") { const p = v.players.get(f[5]); if (p && f[5] !== meId) this.gunfire(p, "flamer", p.aim); }
     else if (k === "sw") { const p = v.players.get(f[5]); if (p && f[5] !== meId) { p.swungAt = now; this.swing(l, x, y, 16 + ground(v, l, x, y), f[4]); } }
-    else if (k === "rk") { const p = v.players.get(f[7]), [mx, my, h] = p ? this.gunfire(p, "rocket", p.aim) : [x, y, 17], a = Math.hypot(f[4] - mx, f[5] - my) > 12 ? Math.atan2(f[5] - my, f[4] - mx) : Math.atan2(f[5] - y, f[4] - x); this.flying.push({ k: "missile", l, x: mx, y: my, x1: f[4], y1: f[5], h, h1: 6, arc: 0, t: 0, life: Math.max(0.05, f[6]), a }); }
+    else if (k === "rk") { const p = v.players.get(f[7]), gun = GUNS[f[8]] || "rocket", lob = WEAPONS[gun].lob, [mx, my, h] = p ? this.gunfire(p, gun, p.aim) : [x, y, 17], a = Math.hypot(f[4] - mx, f[5] - my) > 12 ? Math.atan2(f[5] - my, f[4] - mx) : Math.atan2(f[5] - y, f[4] - x); this.flying.push({ k: lob ? "nadeshell" : "missile", l, x: mx, y: my, x1: f[4], y1: f[5], h, h1: 6, arc: lob ? Math.hypot(f[4] - mx, f[5] - my) * 0.14 : 0, t: 0, life: Math.max(0.05, f[6]), a }); }
     else if (k === "nade") this.flying.push({ k: "nade", l, x, y, x1: f[4], y1: f[5], h: 16 + ground(v, l, x, y), h1: 3, arc: 62, t: 0, life: f[6] });
     else if (k === "toss") this.flying.push({ k: SKILLS[f[7]].hold, l, x, y, x1: f[4], y1: f[5], h: 16 + ground(v, l, x, y), h1: 3, arc: 44, t: 0, life: f[6] });
     else if (k === "lob") { this.flying.push({ k: "shell", l, x, y, x1: f[4], y1: f[5], h: 34, h1: 4, arc: 150, t: 0, life: f[6] }); this.rings.push({ l, x: f[4], y: f[5], r: f[7], t: f[6], life: f[6], color: "#ff3a28", warn: true }); this.puff(l, x, y, 4, "#8f877c", 20, 0.6, 12, 34); }
@@ -486,6 +487,11 @@ export class Renderer {
       this.lines.push({ l, flash: true, x: x + Math.cos(a) * 26, y: y + Math.sin(a) * 26, r: 90, t: 0.06, life: 0.06, c: "#8fe8ff" });
       if (Math.random() < 0.5) this.spray(l, f[4], f[5], 2, "#8fe8ff", 90, 0.2, 3.5);
     } else if (k === "g") { this.lines.push({ l, a: [x, 16, y], b: [f[4], 12, f[5]], t: 0.16, life: 0.16, c: "#9dff4a", w: 3.4 }); this.spray(l, f[4], f[5], 8, "#8fe83a", 80, 0.4, 6); this.puff(l, f[4], f[5], 2, "#7fae3a", 14, 0.7, 12); }
+    else if (k === "az") { // a Tesla gun's bolt, from the end of its barrel to each robot in turn
+      const p = v.players.get(f[5]), path = [...f[4]]; let h = 17;
+      if (p) { const at = f[5] === meId ? muzzleOf(p, "arc", p.rx, p.ry, p.aim) : this.gunfire(p, "arc", p.aim); [path[0], path[1], h] = at; }
+      this.lines.push({ l, path, h, w: 1.4, t: 0.16, life: 0.16 }); if (f[6]) for (let i = 2; i < path.length; i += 2) this.spray(l, path[i], path[i + 1], 3, "#8fe8ff", 100, 0.22, 3);
+    }
     else if (k === "z") { const s = v.structs.get(v.over[0][Math.floor(x[1] / T) * W + Math.floor(x[0] / T)]); this.lines.push({ l, path: x, h: s ? 60 : 34, t: 0.2, life: 0.2 }); for (let i = 2; i < x.length; i += 2) this.spray(l, x[i], x[i + 1], 4, "#8fe8ff", 110, 0.25, 4); }
     else if (k === "x") this.boom(l, x, y, f[4]);
     else if (k === "die") {
@@ -547,7 +553,7 @@ export class Renderer {
       const q = o.t / o.life;
       if (o.k === "bullet") { const x = o.x + o.vx * o.t, y = o.y + o.vy * o.t; this.put("bullet", M(null, x, 14 + Math.sin(now / 60 + o.id), y), WHITE, WHITE, 1.2); this.flat("pool", x, y, 1.4, 24, "#ff3a6a", 0.6); return true; }
       const x = o.x + (o.x1 - o.x) * q, y = o.y + (o.y1 - o.y) * q, h = o.h + (o.h1 - o.h) * q + o.arc * 4 * q * (1 - q), a = Math.atan2(o.y1 - o.y, o.x1 - o.x);
-      this.put(o.k, M(null, x, h, y, o.k === "missile" ? -a : o.t * 9, 0, o.k === "missile" ? 0 : o.t * 11));
+      this.put(o.k, M(null, x, h, y, o.k === "missile" ? -a : o.t * 9, 0, o.k === "missile" ? 0 : o.t * 11, o.k === "nadeshell" ? 1.7 : 1));
       if (o.k === "missile") { this.flame(L, x, y, h, 2, 8, 2, -Math.cos(a) * 60, -Math.sin(a) * 60, 0.2); if (Math.random() < 0.7) this.puff(L, x, y, 1, "#a8a097", 8, 0.7, 9, h, 6); this.light(x, y, h, 130, "#ff9d3c", 0.8); }
       else if (Math.random() < 0.6) this.puff(L, x, y, 1, "#8f877c", 4, 0.35, 6, h, 4);
       return true;
@@ -567,7 +573,7 @@ export class Renderer {
         if (s.flash) this.light(s.x, s.y, 26, s.r, s.c || "#ffb45a", 0.4 + 1.6 * q);
         else if (s.path) for (let i = 0; i + 3 < s.path.length; i += 2) {
           let a = [s.path[i], i ? 14 : s.h, s.path[i + 1]]; const b = [s.path[i + 2], 14, s.path[i + 3]], from = a;
-          for (let j = 1; j <= 7; j++) { const w = j < 7 ? 9 : 0, n = [0, 1, 2].map((d) => from[d] + ((b[d] - from[d]) * j) / 7 + rnd(w)); this.beam(a, n, 1.9, "#9fefff", 2 * q + 0.4); a = n; }
+          for (let j = 1; j <= 7; j++) { const w = j < 7 ? 9 : 0, n = [0, 1, 2].map((d) => from[d] + ((b[d] - from[d]) * j) / 7 + rnd(w)); this.beam(a, n, s.w || 1.9, "#9fefff", 2 * q + 0.4); a = n; }
           this.light(b[0], b[2], 20, 110, "#7fdcff", q * 1.6);
         } else if (s.fast) { // a streak racing along the path, not a laser
           const at = (k) => s.a.map((n, i) => n + (s.b[i] - n) * Math.min(1, k)), p = 1 - q;
@@ -875,7 +881,7 @@ export class Renderer {
     this.legs(M(null, x, h + POSE.up, y, -a + g.turn, 0, 0, POSE.size), g.back ? -phase : phase, run, g.air, bob / POSE.size);
     // The other gun hangs across their back, where everybody can see it.
     // With their job's item in their hands, both guns are back there, crossed.
-    for (const [i, spare] of (p.own || []).filter((k) => (p.kit || k !== p.gun)).entries()) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5 }[spare] ?? 9, a = 0.75; this.put(spare, i ? M(this.chest, -13.5, 2.5 - Math.sin(a) * mid, -Math.cos(a) * mid, Math.PI / 2, 0, Math.PI - a) : M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
+    for (const [i, spare] of (p.own || []).filter((k) => (p.kit || k !== p.gun)).entries()) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5, revolver: 6, nailer: 7, lmg: 11, launcher: 7, arc: 8 }[spare] ?? 9, a = 0.75; this.put(spare, i ? M(this.chest, -13.5, 2.5 - Math.sin(a) * mid, -Math.cos(a) * mid, Math.PI / 2, 0, Math.PI - a) : M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
     if (!p.kit) p.kitAt = 0;
     if (p.kit) {
       // Out in front, a hand on each side. It comes up from the hip.

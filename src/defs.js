@@ -262,6 +262,9 @@ export const bossName = (k, titan) => (titan ? BOTS[k].name.replace("The ", "Tit
 // Alone it stops at idle rounds a person and never takes the last floor scrap. A person can fill it to cap each.
 export const AMMO = { start: 25, scrap: 4, make: 30, auto: 8, time: 2, idle: 50, floor: 40, cap: 100, late: 25 };
 // look: how many tiles right click slides the view, and how much it zooms in.
+// pierce: robots one shot goes through. chill: seconds a hit slows a robot for, bosses aside. walk: your speed with it in your hands.
+// chain: how many robots one bolt can jump between, and how many tiles each jump reaches. It ignores shields.
+// blast: how wide it explodes. lob: thrown in an arc, at this speed.
 // mag: shots before a reload. use: pool ammo each shot costs. load: seconds to reload.
 export const WEAPONS = {
   rifle: { name: "Rifle", dmg: 16, cd: 0.22, mag: 24, use: 1, load: 1.5, range: 9, look: [4, 1.15], tip: "Reliable at any range." },
@@ -270,20 +273,25 @@ export const WEAPONS = {
   sniper: { name: "Long rifle", dmg: 92, cd: 1, mag: 5, use: 3, load: 2.2, range: 15, look: [9, 1.25], pierce: 4, tip: "Punches through a line of robots." },
   flamer: { name: "Flamethrower", dmg: 7, cd: 0.1, mag: 60, use: 1, load: 2.4, range: 4.2, look: [1, 1.1], cone: 0.38, tip: "Burns everything in front of you." },
   rocket: { name: "Rocket tube", dmg: 120, cd: 1.6, mag: 1, use: 10, load: 2, range: 11, look: [5, 1], blast: 64, tip: "Slow, loud, solves problems." },
+  revolver: { name: "Revolver", dmg: 44, cd: 0.55, mag: 6, use: 2, load: 1.9, range: 8.5, look: [3.5, 1.15], pierce: 2, tip: "Six heavy shots. Each goes through two robots." },
+  nailer: { name: "Nail gun", dmg: 9, cd: 0.14, mag: 30, use: 1, load: 1.5, range: 6.5, look: [2, 1.1], spread: 0.06, chill: 1.2, tip: "Nails robots' feet down. Every hit slows them." },
+  lmg: { name: "Machine gun", dmg: 14, cd: 0.11, mag: 100, use: 1, load: 3.6, range: 9, look: [4, 1.1], spread: 0.14, walk: 0.85, tip: "A hundred rounds. Heavy, so you walk slower." },
+  launcher: { name: "Grenade launcher", dmg: 60, cd: 0.7, mag: 6, use: 4, load: 2.8, range: 9, look: [4, 1.05], blast: 50, lob: 330, tip: "Six small blasts, one after another." },
+  arc: { name: "Tesla gun", dmg: 13, cd: 0.28, mag: 24, use: 2, load: 2, range: 6.5, look: [2, 1.1], chain: [4, 2.6], tip: "Lightning jumps between robots and ignores shields." },
   // Everyone starts with a pistol, and hits things by hand when their gun is out of ammo.
   pistol: { name: "Pistol", dmg: 13, cd: 0.32, mag: 12, use: 1, load: 1.1, range: 7.5, look: [2.5, 1.1], tip: "Everybody starts with one." },
   fists: { name: "Fists", dmg: 9, cd: 0.4, range: 1.5, cone: 0.8, melee: true, tip: "All you have when the ammo runs out." },
 };
 export const GUNS = Object.keys(WEAPONS);
 // Better guns can only be found. Heavy ones are rarer.
-const BASIC = ["rifle", "shotgun", "smg", "sniper"], HEAVY = ["flamer", "rocket"];
+const BASIC = ["rifle", "shotgun", "smg", "sniper", "revolver", "nailer"], HEAVY = ["flamer", "rocket", "lmg", "launcher", "arc"];
 export const BETTER = [...BASIC, ...HEAVY];
 export const SLOTS = ["pistol", ...BETTER]; // the order they sit in your hands
 export const HANDS = 2; // guns one person can carry: one in hand, one on their back
 // Better guns lying about when the game starts, one for every `per` people and at least `min`. Every second one is in a town
 // building. The rest are close by, on the surface or buried around the shelter, `out` tiles away.
 // wait: seconds a gun lies there before a helper bot may take it. max: how many can lie about at once.
-export const LOOT = { per: 1, min: 4, out: [[9, 15], [7, 10]], near: ["rifle", "shotgun", "smg"], town: ["sniper", "smg", "flamer", "rocket"], wait: 30, max: 40 };
+export const LOOT = { per: 1, min: 4, out: [[9, 15], [7, 10]], near: ["rifle", "shotgun", "smg", "revolver", "nailer"], town: ["sniper", "smg", "revolver", "nailer", "flamer", "rocket", "lmg", "launcher", "arc"], wait: 30, max: 40 };
 // Guns hidden in the world, by terrain code: how likely, whether it can be a heavy one, and one for every `per` people.
 export const FINDS = { 5: { odds: 0.35, heavy: true }, 8: { odds: 0.15 }, 9: { odds: 1, heavy: true, per: 4 }, 14: { odds: 0.35 } };
 export const GUN_POOLS = { basic: BASIC, heavy: HEAVY };

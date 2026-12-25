@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
-import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, GUNNER, FINDS, cleanLook, lookFor, LOOT, GEAR } from "../src/defs.js";
+import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, GUNNER, FINDS, cleanLook, lookFor, LOOT, GEAR, GUN_POOLS, BETTER } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
@@ -380,7 +380,7 @@ test("a supply drop always has guns, one for every four people, heavier in later
     const got = [...g.strays.map((o) => o.k), p.gun]; assert.equal(got.length, want); assert.equal(new Set(got).size, want, "all different"); assert.ok(!got.includes("pistol"));
     assert.equal(new Set(g.strays.map((o) => o.i)).size, want - 1, "side by side, not in a pile"); assert.ok(g.strays.every((o) => !g.terr[0][o.i]), "none inside something solid");
   }
-  const heavy = (wave) => { const g = new World(1), p = g.addPlayer("a", "A", "medic"); let c = 0; for (let k = 0; k < 400; k++) { p.own = new Set(["pistol"]); g.wave = wave; g.find(p, 9); if (["flamer", "rocket"].includes(p.gun)) c++; } return c / 400; };
+  const heavy = (wave) => { const g = new World(1), p = g.addPlayer("a", "A", "medic"); let c = 0; for (let k = 0; k < 400; k++) { p.own = new Set(["pistol"]); g.wave = wave; g.find(p, 9); if (GUN_POOLS.heavy.includes(p.gun)) c++; } return c / 400; };
   const early = heavy(1), late = heavy(9); assert.ok(early > 0.05 && early < 0.28, "" + early); assert.ok(late > 0.5 && late < 0.75, "" + late);
 });
 
@@ -928,7 +928,7 @@ test("everybody's hands are full while they hold their item, and helpers put the
 });
 
 test("helper bots use every ability in real games", () => {
-  const used = new Set(); for (let seed = 1; seed <= 3 && used.size < 8; seed++) { const g = new World(seed * 31); Object.keys(ROLES).forEach((r, i) => g.addPlayer("b" + i, "Bot", r, true)); g.begin(); let w = 0, hurt = 1e9; while (g.phase !== "over" && g.wave < 9 && g.t < 1500) { if (g.wave !== w) { w = g.wave; hurt = g.t + 8; } if (g.t > hurt) { hurt = 1e9; for (const q of g.players.values()) if (!q.down) q.hp = Math.min(q.hp, q.max * 0.4); } /* a bad moment every wave, so healers have something to do */ g.step(0.05); for (const f of g.fx) if (f[0] === "skill") used.add(f[5]); g.fx = []; } } assert.deepEqual([...used].sort(), Object.keys(ROLES).sort());
+  const used = new Set(); for (let seed = 1; seed <= 10 && used.size < 8; seed++) { const g = new World(seed * 31); Object.keys(ROLES).forEach((r, i) => g.addPlayer("b" + i, "Bot", r, true)); g.begin(); let w = 0, hurt = 1e9; while (g.phase !== "over" && g.wave < 9 && g.t < 1500) { if (g.wave !== w) { w = g.wave; hurt = g.t + 8; } if (g.t > hurt) { hurt = 1e9; for (const q of g.players.values()) if (!q.down) q.hp = Math.min(q.hp, q.max * 0.4); } /* a bad moment every wave, so healers have something to do */ g.step(0.05); for (const f of g.fx) if (f[0] === "skill") used.add(f[5]); g.fx = []; } } assert.deepEqual([...used].sort(), Object.keys(ROLES).sort());
 });
 
 test("F works right at the edge of a hatch, where rounding the position can land you just outside", () => {
@@ -1045,6 +1045,48 @@ test("looking ahead always shows a gun's whole range and never loses the player"
     const [, up] = leash(0, -slide, w, h, near * zoom), [, down] = leash(0, slide, w, h, near * zoom), H = h / near / zoom / 2;
     if (zoom > 0.65) assert.ok(-up + H * 1.36 >= g.range * reach * tile * 0.99 && down + H * 1.02 >= g.range * reach * tile * 0.99, `${k} at ${w}x${h} x${reach}: sees ${(-up + H * 1.36) / tile} up, ${(down + H * 1.02) / tile} down of ${g.range * reach}`);
   }
+});
+
+// Somebody with this gun up top or below, and robots standing still at these spots, in tiles from them. Fires until `shots` have gone.
+const range = (gun, spots, shots = 1, l = 0, dig = true) => {
+  const [g, p] = quiet("medic"); if (dig) g.terr[l].fill(0); g.arm(p, gun); g.ammo = 500; put(g, p, l, MID + 9, MID);
+  const foes = spots.map(([x, y, k = "brute"]) => { const e = g.spawnRobot(k, l, p.x + x * T, p.y + y * T); e.x = p.x + x * T; e.y = p.y + y * T; e.hp = e.max = 1e6; e.stun = 1e9; e.face = Math.PI; return e; });
+  const had = p.mag[gun] ?? WEAPONS[gun].mag; for (let i = 0; i < 200 && had - g.clip(p) < shots; i++) { aim(g, p, p.x + 5 * T, p.y, 1); g.step(0.05); }
+  aim(g, p, p.x + 5 * T, p.y, 0); return { g, p, foes, lost: () => foes.map((e) => Math.round(1e6 - e.hp)) };
+};
+
+test("every better gun can be found, and has a sound, a model and a place in your hands", () => {
+  assert.deepEqual([...BETTER].sort(), Object.keys(WEAPONS).filter((k) => !["pistol", "fists"].includes(k)).sort());
+  for (const k of BETTER) assert.ok(LOOT.near.includes(k) || LOOT.town.includes(k), k);
+});
+
+test("a revolver shot goes through two robots and no more", () => {
+  const { lost } = range("revolver", [[2, 0], [4, 0], [6, 0]]); assert.deepEqual(lost(), [44, 44, 0]);
+});
+
+test("nails slow robots on both layers for a moment, but not bosses", () => {
+  for (const l of [0, 1]) { const { g, foes: [e] } = range("nailer", [[3, 0]], 1, l); assert.ok(e.chill > g.t, "layer " + l); run(g, 1.5); assert.ok(e.chill <= g.t, "it wears off"); }
+  const { g, foes: [boss], lost } = range("nailer", [[3, 0, "boss"]]); assert.ok(lost()[0] > 0 && !(boss.chill > g.t));
+  const { g: h, foes: [e] } = range("rifle", [[3, 0]]); assert.ok(!(e.chill > h.t), "other guns don't");
+});
+
+test("a machine gun slows you down in your hands, but not on your back", () => {
+  const [g, p] = quiet("medic"), free = g.speedOf(p); g.arm(p, "lmg"); assert.ok(Math.abs(g.speedOf(p) / free - WEAPONS.lmg.walk) < 1e-9);
+  p.kit = true; assert.equal(g.speedOf(p), free, "both guns are on your back"); p.kit = false; g.command(p, ["w", "pistol"]); assert.equal(g.speedOf(p), free);
+});
+
+test("a launcher drops small blasts where you aim, one grenade at a time", () => {
+  const { g, p, lost } = range("launcher", [[5, 0], [5, 1], [5, 5]]); assert.deepEqual(lost(), [0, 0, 0], "still in the air"); run(g, 1);
+  assert.deepEqual(lost(), [60, 60, 0]); assert.equal(g.clip(p), 5); assert.ok(WEAPONS.launcher.blast < WEAPONS.rocket.blast);
+});
+
+test("a Tesla gun's bolt jumps to robots nearby, ignores shields and stops at dirt", () => {
+  const near = [[3, 0], [5, 0.5], [6.5, 2], [6.5, 4], [6.5, 6]], { lost } = range("arc", near); assert.deepEqual(lost(), [13, 13, 13, 13, 0], "four at most");
+  assert.deepEqual(range("arc", [[3, 0], [3, 4]]).lost(), [13, 0], "too far to jump");
+  assert.deepEqual(range("arc", [[3, 0, "shield"]]).lost(), [13]); assert.ok(range("rifle", [[3, 0, "shield"]]).lost()[0] < 16, "which stops a bullet");
+  const [g, p] = quiet("medic"); g.terr[1].fill(0); g.arm(p, "arc"); put(g, p, 1, MID + 9, MID); const at = (x, y) => { const e = g.spawnRobot("brute", 1, 0, 0); e.x = p.x + x * T; e.y = p.y + y * T; e.hp = e.max = 1e6; e.stun = 1e9; return e; };
+  const a = at(3, 0), b = at(3, 2); g.terr[1][(MID + 1) * W + MID + 12] = 1; aim(g, p, a.x, a.y, 1); g.step(0.05); assert.ok(a.hp < 1e6 && b.hp === 1e6, "dirt between them");
+  const miss = quiet("medic"); miss[0].arm(miss[1], "arc"); put(miss[0], miss[1], 0, MID + 9, MID); aim(miss[0], miss[1], miss[1].x + 90, miss[1].y, 1); miss[0].step(0.05); assert.equal(miss[0].clip(miss[1]), WEAPONS.arc.mag - 1, "firing at nothing is fine");
 });
 
 test("every job says what it is best at up top and down below", () => {

@@ -27,6 +27,8 @@ export function wake() {
 // name: [loudness, most copies at once]
 const CLIPS = { shotgun: [0.55, 4], sniper: [0.35, 4], boom: [0.8, 5], roar: [0.7, 2], hatch: [0.35, 2], siren: [0.18, 1],
   shot: [0.4, 4], smg: [0.13, 2], pistol: [0.35, 4], flame: [0.1, 3], rocket: [0.25, 2], swing: [0.3, 3] };
+// Guns that borrow another one's recording: [clip, speed, loudness].
+const BORROW = { revolver: ["pistol", 0.68, 1.35], lmg: ["shot", 0.86, 0.7] };
 const clips = {};
 async function load(name) {
   try {
@@ -42,12 +44,13 @@ async function load(name) {
     clips[name] = { buf, level: CLIPS[name][0] / peak, from: Math.max(0, start / buf.sampleRate - 0.004), live: [] };
   } catch {}
 }
-function playClip(name, vol) {
+function playClip(called, vol) {
+  const [name, speed, loud] = BORROW[called] || [called, 1, 1];
   const c = clips[name];
   if (!c) return false;
   const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime;
-  s.buffer = c.buf; s.playbackRate.value = name === "siren" ? 1 : 0.95 + Math.random() * 0.1;
-  g.gain.value = c.level * vol; s.connect(g); g.connect(fx);
+  s.buffer = c.buf; s.playbackRate.value = name === "siren" ? 1 : speed * (0.95 + Math.random() * 0.1);
+  g.gain.value = c.level * vol * loud; s.connect(g); g.connect(fx);
   if (c.live.length >= CLIPS[name][1]) { const old = c.live.shift(); old.g.gain.setTargetAtTime(0, t, 0.02); old.s.stop(t + 0.1); }
   const me = { s, g }; c.live.push(me);
   s.onended = () => { const i = c.live.indexOf(me); if (i >= 0) c.live.splice(i, 1); };
@@ -76,6 +79,12 @@ const S = {
   rocket: [120, (v) => { hiss(500, 0.5, 0.45 * v, "bandpass", 0.6, 1800); tone(110, 60, 0.3, 0.25 * v, "sawtooth"); }],
   swing: [90, (v) => hiss(900, 0.14, 0.22 * v, "bandpass", 1.2, 2600)],
   pistol: [60, (v) => { hiss(2100, 0.07, 0.26 * v, "bandpass", 0.8, 700); tone(330, 90, 0.06, 0.18 * v, "triangle"); }],
+  revolver: [90, (v) => { hiss(1500, 0.16, 0.42 * v, "lowpass", 0.7, 260); tone(230, 55, 0.13, 0.32 * v, "triangle"); }],
+  lmg: [50, (v) => { hiss(1500, 0.08, 0.26 * v, "bandpass", 0.7, 420); tone(210, 60, 0.07, 0.2 * v, "triangle"); }],
+  nail: [60, (v) => { hiss(3600, 0.05, 0.16 * v, "bandpass", 1.2, 1600); tone(190, 80, 0.05, 0.22 * v, "triangle"); hiss(5200, 0.09, 0.07 * v, "highpass", 0.7, 3000, 0.03); }],
+  thump: [120, (v) => { tone(190, 52, 0.17, 0.5 * v, "sine"); hiss(620, 0.14, 0.4 * v, "lowpass", 0.8, 180); tone(1100, 700, 0.03, 0.06 * v, "square", 0.12); }],
+  arc: [120, (v) => { tone(1250, 170, 0.13, 0.08 * v, "sawtooth"); hiss(4600, 0.13, 0.2 * v, "highpass"); tone(120, 90, 0.12, 0.1 * v, "square"); }],
+  charge: [40, (v) => { tone(180, 760, 0.3, 0.1 * v, "sawtooth"); hiss(4200, 0.08, 0.12 * v, "highpass", 0.7, 5200, 0.24); }],
   magout: [40, (v) => { hiss(2600, 0.05, 0.22 * v, "bandpass", 1.5, 1400); tone(420, 240, 0.05, 0.1 * v, "square"); }],
   magin: [40, (v) => { hiss(1700, 0.06, 0.26 * v, "bandpass", 1.4, 800); tone(260, 130, 0.07, 0.16 * v, "triangle"); }],
   rack: [40, (v) => { hiss(2300, 0.05, 0.22 * v, "bandpass", 1.6, 3200); hiss(3200, 0.04, 0.26 * v, "bandpass", 1.6, 1800, 0.08); tone(900, 480, 0.05, 0.1 * v, "square", 0.08); }],

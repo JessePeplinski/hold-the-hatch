@@ -246,7 +246,7 @@ export class World {
   }
   get crew() { let n = 0; for (const p of this.players.values()) if (!p.away) n++; return n; }
 
-  speedOf(p) { return PLAYER_SPEED * this.mods.boots * (p.fed ? 1 : 0.82); }
+  speedOf(p) { return PLAYER_SPEED * this.mods.boots * (p.fed ? 1 : 0.82) * (p.down || p.kit ? 1 : WEAPONS[p.gun].walk || 1); }
 
   command(p, m) {
     const [c, a, b, d] = m;
@@ -978,13 +978,29 @@ export class World {
       const struck = hits.slice(0, w.pierce || 1), end = struck.length && struck.length >= (w.pierce || 1) ? struck[struck.length - 1][0] : reach;
       const ex = p.x + ux * end, ey = p.y + uy * end;
       if (w.blast) {
-        const time = end / 460, l = p.l;
-        this.fx.push(["rk", l, r1(p.x), r1(p.y), r1(ex), r1(ey), Math.round(time * 100) / 100, p.id]);
+        const time = end / (w.lob || 460), l = p.l;
+        this.fx.push(["rk", l, r1(p.x), r1(p.y), r1(ex), r1(ey), Math.round(time * 100) / 100, p.id, kind]);
         this.later.push({ t: time, go: () => this.blast(l, ex, ey, w.blast, dmg, true, p) });
         return;
       }
+      if (w.chain) {
+        // From whatever it hits first to the nearest robot in reach, and on. Nothing to hit, and it dies out at the end of its range.
+        const hit = new Set(struck.map(([, e]) => e)), skip = new Set(hit), path = [r1(p.x), r1(p.y)];
+        let from = struck[0]?.[1];
+        while (from && hit.size < w.chain[0]) {
+          const e = this.nearestRobot(p.l, from.x, from.y, w.chain[1] * T, skip);
+          if (!e) break;
+          skip.add(e);
+          if (p.l === 1 && !this.clearShot(from.x, from.y, e.x, e.y)) continue; // not through dirt
+          hit.add(e); from = e;
+        }
+        if (hit.size) for (const e of hit) path.push(r1(e.x), r1(e.y)); else path.push(r1(ex), r1(ey));
+        this.fx.push(["az", p.l, r1(p.x), r1(p.y), path, p.id, hit.size ? 1 : 0]);
+        for (const e of hit) e.scared === undefined ? this.hurtRobot(e, dmg, p) : this.hurtAnimal(e, dmg, p);
+        return;
+      }
       this.fx.push(["s", p.l, r1(p.x), r1(p.y), r1(ex), r1(ey), p.id, struck.length ? 1 : 0, kind]);
-      for (const [, e] of struck) hurt(e, dmg);
+      for (const [, e] of struck) { hurt(e, dmg); if (w.chill && e.scared === undefined && this.holds(e)) e.chill = Math.max(e.chill || 0, this.t + w.chill); }
     }
   }
 
