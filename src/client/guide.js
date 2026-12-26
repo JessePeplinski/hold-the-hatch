@@ -16,7 +16,7 @@ export const CARDS = [
   { title: "Power and food", pics: ["gen", "tesla", "garden"], look: (V) => kind(V, "garden") || kind(V, "gen"),
     text: () => `Turrets and tesla coils need power, from generators underground or solar panels up top. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing and search the town for more.` },
   { title: "Stick together", pics: ["band", "nade", "medbay"], look: (V) => V.main,
-    text: (touch, role) => `You're the ${ROLES[role].name}. Your ability is ${SKILLS[role].name}${touch ? "" : ", on Q"}. Your tasks are at the top left. ${touch ? "Tap Ping, then the ground," : "Point and press V"} to show the crew something, and ${touch ? "hold Work" : "hold E"} to help up anyone who is down.` },
+    text: (touch, role) => `You're the ${ROLES[role].name}. Your ability is ${SKILLS[role].name}${touch ? "" : ", on Q"}. Your tasks are at the top left. ${touch ? "Tap Talk, Ping a spot, then the ground" : "Point and press V"} to show the crew something, and ${touch ? "hold Work" : "hold E"} to help up anyone who is down.` },
 ];
 
 // First steps, in the order that suits your job. `done` is checked against what the game says you did.
@@ -49,5 +49,5 @@ export function help(step, V, me, touch, canLoot) {
     if (d.on === 0 && me.l) return { text: `A ${name} goes up top. Go up at The Hatch first.`, at: up };
     return { text: `${touch ? "Tap Build" : "Press B"}, pick the ${name} and place it. Then ${then} beside it.` };
   }
-  return { text: touch ? "Tap Ping, then tap the ground. Everyone sees the mark." : "Point at something and press V. Hold V to choose what to say." };
+  return { text: touch ? "Tap Talk, then Ping a spot, then tap the ground. Everyone sees the mark." : "Point at something and press V. Hold V to choose what to say." };
 }

@@ -34,7 +34,7 @@ async function play(name, o) {
   me.meat = 2; await p.waitForTimeout(400); check(await box("#gMeat"), `${name}: it shows once you carry some`); check(!hits(await box("#craftBtn"), await box("#buildBtn")), `${name}: and Craft and Build still do not overlap`); me.meat = 0;
   await (touch ? p.tap("#buildBtn") : p.keyboard.press("b")); await p.waitForTimeout(300); check(!(await box("#gear")), `${name}: the build menu takes the place of the gear`);
   await hit("#build [data-k=turret]"); await p.waitForTimeout(300); await snap("first"); check(/Shoots robots by itself/.test(await p.textContent("#tip")), `${name}: the first pick explains itself`);
-  const things = touch ? ["#tWork", "#tTurn", "#tJump", "#tNade", "#build"] : ["#build", "#self"]; await clear(things);
+  const things = touch ? ["#tWork", "#tTurn", "#tJump", "#tNade", "#build"] : ["#build"]; await clear(things);
   const full = (await box("#tip")).h, spot = (s) => p.evaluate(([x, y]) => window.__hatch().R.screen(x, y, 10), [s.x, s.y]), free = { x: mid(MID + 9), y: mid(MID + 1) };
   if (!touch) for (let n = 0; n < 3; n++) { await p.mouse.move(...(await spot(free))); await p.waitForTimeout(300); }
   const at = await spot(free), had = g.scrap; await (touch ? p.touchscreen.tap(...at) : p.mouse.click(...at)); await p.waitForTimeout(500); check(g.scrap < had, `${name}: it goes down where you point`);
@@ -43,6 +43,14 @@ async function play(name, o) {
   if (!touch) { await p.hover("#build [data-k=wall]"); await p.waitForTimeout(200); check(/Blocks robots/.test(await p.textContent("#tip")), `${name}: pointing at a button explains it`); }
   go(1, 0, 3); await p.waitForTimeout(700); await snap("below"); if (!touch) check((await box("#build")).h < 110, `${name}: the longer list underground fits one row`);
   await hit("#build .shut"); await p.waitForTimeout(200); check(!(await box("#build")) && (await box("#gear")), `${name}: Done brings the gear back`);
+  // Everything you don't need in a fight is behind Menu, and on a phone Talk holds pings, chat and shouts.
+  const inside = async (s) => { const q = await box(s), v = o.viewport; return q && q.x >= 0 && q.y >= 0 && q.r <= v.width && q.b <= v.height; };
+  check(!(await box("#hud [data-mute]")) && (await box("#invite2")), `${name}: no switches in the way, and the invite shows before wave 1`);
+  await hit("#menuBtn"); await p.waitForTimeout(200); check(await inside("#menuBox"), `${name}: the menu fits`); await snap("menu");
+  check(/TEST/.test(await p.textContent("#invite3")) && /Robots will come from the/.test(await p.textContent("#menuNote")), `${name}: it has the invite and what is coming`);
+  await hit("#scoreBtn"); check(await p.isVisible("#board") && !(await p.isVisible("#menuBox")), `${name}: and opens the leaderboard`); await hit("#boardShut");
+  if (touch) { await p.tap("#talk"); await p.waitForTimeout(200); check(await inside("#shout"), `${name}: Talk fits`); await snap("talk"); await p.tap("#pingBtn"); check(await p.isVisible("#pingBar") && !(await p.isVisible("#shout")), `${name}: and leads to pings`); await p.tap("#pingShut"); } else check(!(await box("#talk")), `${name}: no Talk button, those are keys`);
+  g.wave = 1; await p.waitForTimeout(400); check(!(await box("#invite2")), `${name}: the invite moves to the menu after that`);
   await p.context().close(); rooms.splice(rooms.indexOf(r), 1);
 }
 const phone = (w, h) => ({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });

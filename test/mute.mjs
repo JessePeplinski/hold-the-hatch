@@ -28,9 +28,9 @@ await press("music"); check((await loud()) > -40, "music plays with sound off");
 await p.reload(); check((await text("sound")) === "Sound off" && (await text("music")) === "Music on", "both choices survive a reload");
 await press("music"); await p.waitForTimeout(2500); check((await loud()) < -90, "muting as the very first click keeps it silent");
 await p.click("#enter"); await p.waitForSelector("#lobby:not([hidden])"); await p.selectOption("#mapPick", "field"); await p.click("#start"); await p.waitForSelector("#hud:not([hidden])");
-check((await text("sound", "#hud")) === "Sound off" && (await text("music", "#hud")) === "Music off", "the game's own switches agree");
+check((await text("sound", "#menuBox")) === "Sound off" && (await text("music", "#menuBox")) === "Music off", "the game's own switches agree");
 check((await loud()) < -90, "the game itself is silent");
-await press("sound", "#hud"); await press("music", "#hud"); check((await loud()) > -40, "both come back from inside the game");
+await p.click("#menuBtn"); await press("sound", "#menuBox"); await press("music", "#menuBox"); check((await loud()) > -40, "both come back from inside the game");
 await p.screenshot({ path: "shots/mute-hud.png" });
 // Someone who had muted with the old single switch stays muted.
 const old = await (await b.newContext()).newPage(); await old.goto(url); await old.evaluate(() => localStorage.setItem("hatch-muted", "1")); await old.reload();

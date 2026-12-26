@@ -326,7 +326,7 @@ function drawRoom() {
   const people = Math.max(1, room.crew.filter((c) => !c.bot).length), { best, wins } = records.load(store), size = records.sizeOf(people), top = best[size];
   setText($("best"), `${top ? `Your best ${records.SIZES[size - 1][1]}: held ${records.waves(top.held)}` : ""}${top && wins ? ". " : ""}${wins ? `Made it to dawn ${wins === 1 ? "once" : `${wins} times`}` : ""}`);
   setText($("waiting"), room.setup ? (room.state === "over" ? "That round just ended. Jump in for the next one." : "The game has started. Get set, then jump in.") : room.you ? "Waiting for the host to start." : "The shelter is full. You'll get the next free seat.");
-  setText($("invite2"), `Join at ${inviteUrl().replace(/^https?:\/\//, "")}`);
+  for (const id of ["invite2", "invite3"]) setText($(id), `Join at ${inviteUrl().replace(/^https?:\/\//, "")}`);
   markRoles();
 }
 async function copy(btn, text) {
@@ -452,7 +452,9 @@ function itemTip(k) {
 function flashTip(s) { tipHold = 0; tip(s); tipHold = performance.now() + 1400; setTimeout(() => { tipHold = 0; itemTip(building); }, 1450); }
 
 let feedSeen = "";
+let voting = false, later = []; // messages wait while the vote is open, then the last few show
 function feed(s) {
+  if (voting) { later = [...later.filter((o) => o.s !== s), { s, v: V }].slice(-3); return; }
   if (s === feedSeen) return;
   feedSeen = s;
   const li = el("li", { textContent: s });
@@ -477,7 +479,7 @@ function banner(title, text, bad, wait = 0) {
     b.className = bad ? "bad" : "";
     b.firstChild.textContent = title; b.lastChild.textContent = text;
     if (playing()) hud(); // so the vote and the rest are up to date
-    b.hidden = false; placeBanner();
+    sizeClock(); b.hidden = false; placeBanner();
     bannerTimer = setTimeout(() => (b.hidden = true), 3600);
   }, wait);
 }
@@ -485,7 +487,7 @@ function banner(title, text, bad, wait = 0) {
 // beside the panels on the left. The words shrink if nothing else fits, then lose their
 // second line. The faint thumbsticks count for little, because touches go through the words.
 function placeBanner() {
-  const b = $("banner"), vw = innerWidth, vh = innerHeight, home = vh * 0.27;
+  const b = $("banner"), vw = innerWidth, vh = innerHeight, home = $("clock").getBoundingClientRect().bottom + 8;
   const taken = [...document.querySelectorAll("#hud > :not(#banner, #touch, #corner, #feed, #chat, #jobs, #wheel, #raidGlow), #corner > *, #feed > *, #chatLog > *, #chatForm, #jobs > *, #touch > *")]
     .map((n) => { const r = n.getBoundingClientRect(), trim = n.matches("#touch button") ? r.width * 0.14 : 0; return { left: r.left + trim, right: r.right - trim, top: r.top + trim, bottom: r.bottom - trim, cost: n.classList.contains("stick") ? 0.05 : 1 }; }) // the corners of a round button are empty
     .filter((r) => r.right > r.left && r.bottom > r.top);
@@ -518,10 +520,14 @@ function phaseChanged(old) {
     const ev = EVENTS[V.event];
     banner(`Wave ${V.wave}`, ev ? `${ev.name}! ${ev.text}` : `Coming from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(" and ")}`, true);
   } else if (V.phase === "won") banner("Dawn", "The Titan is scrap, and The Hatch still stands");
-  else if (V.phase === "rest") banner("Still standing", "Rebuild, restock and vote on an upgrade");
+  else if (V.phase === "rest" && !V.vote) banner("Still standing", "Rebuild, restock and vote on an upgrade");
 }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-let lastTick = 0;
+let lastTick = 0, noteAt = 0;
+const NOTE_TIME = 12000;
+// Whatever sits under the top strip follows its height, so nothing lands on it.
+const sizeClock = () => $("hud").style.setProperty("--clock", `${$("clock").offsetHeight}px`);
+new ResizeObserver(sizeClock).observe($("clock"));
 function hud() {
   const m = me();
   setText($("scrap").querySelector("b"), String(V.scrap)); setText($("ammo").querySelector("b"), String(V.ammo)); setText($("larder").querySelector("b"), String(V.meat)); show("larder", V.meat > 0); setText($("power").querySelector("b"), `${V.demand}/${V.supply}`);
@@ -538,17 +544,20 @@ function hud() {
   if (soon && Math.ceil(V.timer) !== lastTick) { lastTick = Math.ceil(V.timer); if (lastTick) play("tick"); }
   if (V.main) { const f = V.main.hp / V.main.max; $("hatchBar").style.transform = `scaleX(${f})`; $("hatchBar").parentNode.classList.toggle("low", f < 0.35); setText($("hatchTxt"), `The Hatch ${Math.ceil(f * 100)}%`); }
   const ev = EVENTS[V.event];
-  setText($("sub"), wave ? `${ev ? `${ev.name}. ${ev.text}` : "Protect The Hatch"}${V.meal[2] ? ". Crew meal active" : ""}${V.meal[3] ? `. Well fed, +${FOOD.hp} health` : ""}` : `Robots will come from the ${V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ")}${ev ? `. Forecast: ${ev.name.toLowerCase()}` : ""}${nextBoss()}${V.meal[0] >= V.meal[1] ? ". Crew meal ready" : ""}${V.food >= goal ? ". Crew will be well fed" : ""}`);
+  // What is special about this wave shows for a while each time it changes. The Menu keeps all of it, with where they come from.
+  const notes = wave ? [ev && `${ev.name}. ${ev.text}`, V.meal[2] && "Crew meal active", V.meal[3] && `Well fed, +${FOOD.hp} health`] : [ev && `Forecast: ${ev.name.toLowerCase()}`, nextBoss(), V.meal[0] >= V.meal[1] && "Crew meal ready", V.food >= goal && "Crew will be well fed"];
+  const note = notes.filter(Boolean).join(". "), from = V.dirs.map((d) => DIRS[d].toLowerCase()).join(", ");
+  if (V.vote || !$("banner").hidden || $("sub").textContent !== note) { setText($("sub"), note); noteAt = performance.now(); } // it waits for the vote and the banner, so the cards never move under a finger
+  show("sub", !!note && !V.vote && $("banner").hidden && performance.now() - noteAt < NOTE_TIME);
+  setText($("menuNote"), `${from ? `Robots ${wave ? "are coming" : "will come"} from the ${from}. ` : ""}${note}`); show("menuNote", !!(from || note));
+  show("invite2", V.wave === 0); // after that it is in the Menu
   show("ready", !wave && V.phase !== "over" && V.phase !== "won" && !!m);
   if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready"), `${m.ready ? "Ready" : "Ready up"}${r && r[0] ? ` ${r[0]}/${r[1]}` : ""}`); }
   if (m) {
-    setText($("selfName"), `${m.name}, ${ROLES[m.role].name}`); $("selfName").style.color = ROLES[m.role].color;
-    $("hpBar").style.transform = `scaleX(${Math.min(1, m.hp / m.max)})`; $("hpBar").parentNode.classList.toggle("low", m.hp < 35);
     gear(m);
-    setText($("hpTxt"), m.down ? `Down, back in ${m.down}` : m.hungry ? `${m.hp} hungry` : String(m.hp));
     if (m.l !== barLayer) drawBar(m.l);
   }
-  show("self", !!m); show("build", !!m && buildOpen); $("buildBtn").classList.toggle("nudge", !everBuilt && V.wave === 0);
+  show("build", !!m && buildOpen); $("buildBtn").classList.toggle("nudge", !everBuilt && V.wave === 0);
   setText($("where"), R.cam.l ? "Underground" : "Surface");
   raid(m); drawSteps(m); arrive(m); drawBoard(); lockJobs();
   if (tipOf) itemTip(tipOf); // scrap and power change while it is up
@@ -684,7 +693,7 @@ function nextGun(d = 1) { const m = me(); if (stow()) return; if (!m || m.own.le
 const toggleCraft = () => { craftSig = ""; const on = $("craft").hidden; if (on) toggleBuild(false); show("craft", on); show("shout", false); };
 // The leaderboard: Tab opens and closes it, and the game carries on behind it.
 let boardBy = 0, boardSig = "";
-const showBoard = (on) => { show("board", on); $("scoreBtn").setAttribute("aria-expanded", on); boardSig = ""; if (on) { drawBoard(); lockJobs(); } };
+const showBoard = (on) => { show("board", on); boardSig = ""; if (on) { drawBoard(); lockJobs(); } };
 function drawBoard() {
   if ($("board").hidden) return;
   const rows = V.scores.filter(([id]) => crew.has(id)).map(([id, ...n]) => ({ c: crew.get(id), n })), sig = JSON.stringify([boardBy, rows.map((r) => [r.c.name, r.c.role, r.n])]);
@@ -709,22 +718,23 @@ function raid(m) {
   if (raidView !== V) { raidView = V; raidSeen = raidBeep = -9e9; }
   show("raid", on); show("raidGlow", on); document.body.classList.toggle("raided", on);
   if (!on) { setText($("raid").firstChild, ""); return; }
-  if (now - raidSeen > 10000) banner("They're inside!", "Robots are in the bunker, tearing it apart", true); // not again for a straggler
+  if (now - raidSeen > 10000) { clearTimeout(bannerWait); show("banner", false); } // one alert at a time, and this one matters most
   if (now - raidBeep > 12000) { raidBeep = now; play("alarm", now - raidSeen > 10000 ? 1 : 0.5); }
   raidSeen = now;
   // What they hit in the last few seconds. The Hatch is on both layers, so it only counts with a robot beside it down there.
   let hit = null;
   for (const s of V.structs.values()) if (s.flash && now - s.flash < 3000 && s.k !== "breach" && (s.l === 1 || inside.some((e) => Math.hypot(e.x - s.x, e.y - s.y) < T * 3)) && (!hit || s.k === "main" || (hit.k !== "main" && s.flash > hit.flash))) hit = s;
   setText($("raid").firstChild, "Bunker under attack!");
-  setText($("raidWhat"), `${inside.length === 1 ? "1 robot" : `${inside.length} robots`} inside${hit ? `, wrecking ${hit.k === "main" ? "The Hatch" : `your ${BUILD[hit.k].name.toLowerCase()}`}` : ""}`);
+  setText($("raidWhat"), `${inside.length} inside`);
+  setText($("raidHit"), hit ? `Wrecking ${hit.k === "main" ? "The Hatch" : `your ${BUILD[hit.k].name.toLowerCase()}`}` : ""); // no room for it on a phone
   let go = "";
   if (m?.l === 1) {
     const e = inside.reduce((a, b) => (Math.hypot(b.x - m.x, b.y - m.y) < Math.hypot(a.x - m.x, a.y - m.y) ? b : a));
-    go = `Nearest is to the ${DIRS[(Math.round(Math.atan2(e.y - m.y, e.x - m.x) / 1.571) + 5) % 4].toLowerCase()}`;
-  } else if (m) go = isTouch ? "Go down at The Hatch to fight" : "Press F at The Hatch to go down";
+    go = `Nearest: ${DIRS[(Math.round(Math.atan2(e.y - m.y, e.x - m.x) / 1.571) + 5) % 4].toLowerCase()}`;
+  }
   setText($("raidGo"), go);
 }
-function nextBoss() { const { titan, minis } = bossesFor(V.wave + 1); return titan ? `. ${bossName(titan, true)} is coming!` : minis.length ? `. ${minis.map((k) => bossName(k)).join(" and ")} next` : ""; }
+function nextBoss() { const { titan, minis } = bossesFor(V.wave + 1); return titan ? `${bossName(titan, true)} is coming!` : minis.length ? `${minis.map((k) => bossName(k)).join(" and ")} next` : ""; }
 function bossBar() {
   const b = [...V.robots.values()].filter((e) => BOTS[e.k].boss);
   show("boss", b.length > 0);
@@ -820,7 +830,9 @@ function clearVote() {
 $("voted").onclick = () => { revote = true; play("ui"); drawVote(); };
 function drawVote() {
   const v = V.vote;
-  show("vote", !!v && !!me());
+  const done = !!v && myVote >= 0 && !revote && voteSig === v[0].join();
+  show("vote", !!v && !!me()); voting = !!v && !!me() && !done; $("hud").classList.toggle("voting", voting);
+  if (!voting && later.length) { const kept = later; later = []; for (const o of kept) if (o.v === V) feed(o.s); }
   if (!v) { voteSig = ""; myVote = -1; if (isTouch) clearVote(); return; }
   const [cards, counts, left] = v, box = $("vote").lastElementChild;
   setText($("voteLeft"), `${left}s`);
@@ -829,11 +841,9 @@ function drawVote() {
     box.replaceChildren(...cards.map((id, i) => { const u = UPGRADES.find((q) => q.id === id), b = el("button", { type: "button" }, el("b", { textContent: u.name }), el("span", { textContent: u.text }), el("em")); b.onclick = () => { myVote = i; revote = false; send("v", i); play("ui"); drawVote(); }; return b; }));
   }
   [...box.children].forEach((b, i) => { setText(b.lastChild, counts[i] === 1 ? "1 vote" : `${counts[i]} votes`); b.setAttribute("aria-pressed", myVote === i); });
-  if (!isTouch) return;
-  const done = myVote >= 0 && !revote;
   $("vote").classList.toggle("done", done); show("voted", done);
   if (done) setText($("voted").firstChild, `${UPGRADES.find((u) => u.id === cards[myVote]).name}, ${left}s`);
-  clearVote();
+  if (isTouch) clearVote();
 }
 function finish(m) {
   closeDialogs();
@@ -937,7 +947,7 @@ function pingWheel(now) {
   [...box.children].forEach((b, n) => b.classList.toggle("on", n === i));
 }
 // The Ping button: pick a label if you like, then tap the spot.
-function armPing(on = !arming) { arming = on; armed = null; show("pingBar", on); $("hud").classList.toggle("pinging", on); letGo(); $("pingBtn").setAttribute("aria-pressed", on); if (on) { toggleBuild(false); show("shout", false); show("craft", false); } markPings(); }
+function armPing(on = !arming) { arming = on; armed = null; show("pingBar", on); $("hud").classList.toggle("pinging", on); letGo(); if (on) { toggleBuild(false); show("shout", false); show("craft", false); } markPings(); }
 const markPings = () => { for (const b of $("pingKinds").children) b.setAttribute("aria-pressed", (b.dataset.kind || null) === armed); };
 $("pingKinds").append(...[["", "Auto"], ...["robots", "build", "help"].map((k) => [k, isTouch ? PINGS[k].text.split(" ")[0] : PINGS[k].text])].map(([k, text]) => { const b = el("button", { type: "button", textContent: text, onclick: () => { armed = k || null; play("ui"); markPings(); } }); b.dataset.kind = k; return b; }));
 $("pingBtn").onclick = (e) => { armPing(); play("ui"); e.currentTarget.blur(); };
@@ -1073,8 +1083,10 @@ for (const b of muteBtns) b.onclick = () => { wake(); setMuted(b.dataset.mute, !
 // M is the quick way to silence everything, or bring it all back.
 const toggleMute = () => { const on = !isMuted("sound") || !isMuted("music"); for (const k of ["sound", "music"]) setMuted(k, on); markMutes(); };
 markMutes();
-$("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
-$("scoreBtn").onclick = (e) => { showBoard($("board").hidden); play("ui"); e.currentTarget.blur(); }; $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
+$("menuBtn").onclick = (e) => { e.currentTarget.blur(); play("ui"); show("shout", false); $("menuBox").showModal(); };
+const fromMenu = (f) => () => { $("menuBox").close(); f(); };
+$("help").onclick = fromMenu(() => $("helpBox").showModal()); $("crewBtn").onclick = fromMenu(() => $("crewBox").showModal());
+$("scoreBtn").onclick = fromMenu(() => { showBoard(true); play("ui"); }); $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
 $("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = throwNade; $("gSkill").onclick = skill; $("gBand").onclick = () => { stow(); send("h"); }; $("tTurn").onclick = () => turn(); $("tLoad").onclick = () => { stow(); reload(); };
 for (const [id, f] of [["tJump", jump], ["tNade", throwNade]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
@@ -1314,7 +1326,7 @@ function loop(now) {
     const PAST = 280; // how far past the map the view may go, so you are never stuck behind the panels out there
     const edge = (v, half) => (SIZE + PAST * 2 < half * 2 ? SIZE / 2 : Math.max(half - PAST, Math.min(SIZE + PAST - half, v)));
     R.cam.x = edge(R.cam.x, R.w / R.zoom / 2); R.cam.y = edge(R.cam.y, R.h / R.zoom / 2);
-    const [sx, sy] = R.screen(body.x, body.y); $("clock").classList.toggle("veil", looking(m) && sy < 190 && Math.abs(sx - innerWidth / 2) < 200);
+    const [sx, sy] = R.screen(body.x, body.y); $("clock").classList.toggle("veil", looking(m) && sy < $("clock").offsetTop + $("clock").offsetHeight + 60 && Math.abs(sx - innerWidth / 2) < 200);
     slid.usedX = R.cam.x - edge(eye[0], R.w / R.zoom / 2); slid.usedY = R.cam.y - edge(eye[1], R.h / R.zoom / 2);
     ui.ghost = null;
     if (!building) toolTip = null;

@@ -36,13 +36,13 @@ async function screens([name, w, h, touch]) {
   const wallRow = [-4, -3, -2, -1, 0].map((y, i) => [99990 + i, KINDS.indexOf(i % 2 ? "steel" : "tower"), MID + 5, MID + y, 0, 100, 100, 100, 0, 0, 0]);
   const gen = (hp) => [99999, KINDS.indexOf("gen"), MID + 8, MID, 1, hp, 100, 100, 0, 0, 0];
   hits = [gen(100), ...wallRow]; await p.waitForTimeout(400); hits = [gen(60)]; await p.waitForTimeout(500);
-  check(await p.isVisible("#raid") && await p.isVisible("#raidGlow") && (await p.textContent("#banner b")) === "They're inside!", `${name}: alert, red edge and banner`);
-  check(/^2 robots inside, wrecking your .*generator/i.test(await p.textContent("#raidWhat")), `${name}: ${await p.textContent("#raidWhat")}`);
+  check(await p.isVisible("#raid") && await p.isVisible("#raidGlow") && !(await p.isVisible("#banner")) && (await p.evaluate(() => document.querySelector("#raid").offsetHeight)) < 46, `${name}: a slim alert and a red edge, with no banner on top`);
+  check((await p.textContent("#raidWhat")) === "2 inside" && /^Wrecking your .*generator/i.test(await p.textContent("#raidHit")), `${name}: ${await p.textContent("#raid")}`);
   await p.screenshot({ path: `shots/raid-${name}.png` });
-  const clash = await p.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(), a = r("clock"); return ["boss", "self", "stock", "corner", "jobs"].filter((id) => { const o = r(id); return o.width && a.x < o.right - 1 && o.x < a.right - 1 && a.y < o.bottom - 1 && o.y < a.bottom - 1; }); });
+  const clash = await p.evaluate(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(), a = r("clock"); return ["boss", "stock", "corner", "jobs"].filter((id) => { const o = r(id); return o.width && a.x < o.right - 1 && o.x < a.right - 1 && a.y < o.bottom - 1 && o.y < a.bottom - 1; }); });
   check(!clash.length, `${name}: the alert covers nothing else ${clash}`);
   // The leaderboard with a full crew's worth of rows.
-  if (touch) { await p.click("#crewBtn"); await p.click("#crewScores"); } else await p.click("#scoreBtn");
+  await p.click("#menuBtn"); await p.click("#scoreBtn");
   await p.waitForTimeout(300); await p.screenshot({ path: `shots/board-${name}.png` });
   check(await p.evaluate(() => { const r = document.querySelector("#board").getBoundingClientRect(), b = document.querySelector("#board"); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && b.scrollWidth <= b.clientWidth && b.querySelectorAll("tbody tr").length === 16; }), `${name}: the leaderboard fits, 16 rows`);
   check(await p.evaluate(() => [...document.querySelectorAll("#boardJobs button")].every((b) => b.disabled && b.scrollWidth <= b.clientWidth)), `${name}: jobs are locked during a wave, and every name fits`);
@@ -50,7 +50,7 @@ async function screens([name, w, h, touch]) {
   robots = []; hits = []; await p.waitForTimeout(700);
   check(!(await p.isVisible("#raid")) && !(await p.isVisible("#raidGlow")), `${name}: it goes away when they are gone`);
   // Between waves the same menu changes your job for real.
-  if (touch) { await p.click("#crewBtn"); await p.click("#crewScores"); } else await p.keyboard.press("Tab");
+  if (touch) { await p.click("#menuBtn"); await p.click("#crewBtn"); await p.click("#crewScores"); } else await p.keyboard.press("Tab");
   const mine = () => p.evaluate(() => window.__hatch().crew.find((x) => !x.bot).role), want = (await mine()) === "medic" ? "cook" : "medic";
   await p.click(`#boardJobs [data-role=${want}]`); await p.waitForFunction((r) => window.__hatch().crew.find((x) => !x.bot).role === r, want);
   check((await p.getAttribute(`#boardJobs [data-role=${want}]`, "aria-pressed")) === "true", `${name}: picked ${want} from the Tab menu`);
@@ -97,7 +97,7 @@ async function real() {
   }
   await Promise.all([a, q].map((p) => p.waitForSelector("#raid:not([hidden])", { timeout: 40000 }))); await a.waitForTimeout(300);
   console.log("surface:", await a.textContent("#raid"), "| below:", await q.textContent("#raid"));
-  for (const p of [a, q]) check(await p.evaluate(() => document.querySelector("#raidGo").textContent.startsWith(window.__hatch().me.l ? "Nearest is to the" : "Press F")), "a real breach alerts each player and tells them what to do where they are");
+  for (const p of [a, q]) check(await p.evaluate(() => document.querySelector("#raidGo").textContent.startsWith("Nearest: ") === !!window.__hatch().me.l), "a real breach alerts each player, and points the way for those below");
   // By now robots have been wrecked, and both browsers agree on the numbers.
   await a.waitForFunction(() => window.__hatch().V.scores.some((r) => r[1] > 0), null, { timeout: 20000 });
   await a.screenshot({ path: "shots/raid-real-top.png" }); await q.screenshot({ path: "shots/raid-real-below.png" });
@@ -107,7 +107,7 @@ async function real() {
   await a.screenshot({ path: "shots/board-real.png" });
   await a.click("#board th:nth-child(4) button"); const built = await a.$$eval("#boardRows tbody tr td:nth-child(4)", (d) => d.map((x) => +x.textContent)); check(built.every((v, i) => !i || built[i - 1] >= v), "a click sorts by built");
   await a.keyboard.press("Tab"); check(!(await a.isVisible("#board")), "Tab closes it");
-  await a.keyboard.press("m"); check((await a.textContent("#hud [data-mute=sound]")) + (await a.textContent("#hud [data-mute=music]")) === "Sound offMusic off", "M mutes both"); await a.keyboard.press("m"); check((await a.textContent("#hud [data-mute=music]")) === "Music on", "M brings both back");
+  await a.keyboard.press("m"); check((await a.textContent("#menuBox [data-mute=sound]")) + (await a.textContent("#menuBox [data-mute=music]")) === "Sound offMusic off", "M mutes both"); await a.keyboard.press("m"); check((await a.textContent("#menuBox [data-mute=music]")) === "Music on", "M brings both back");
 }
 if (only !== "real") await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["landscape", 844, 390, 1], ["portrait", 390, 844, 1]].filter((x) => !process.argv[4] || x[0] === process.argv[4]).map(screens));
 if (only !== "screens") await real();

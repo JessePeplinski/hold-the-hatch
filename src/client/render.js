@@ -1078,7 +1078,7 @@ export class Renderer {
       if (p.down) { label(`DOWN ${p.down}`, x, y - 22, "#ff7a6a", 15); continue; }
       // Everybody's health sits under their feet, yours too.
       { const [hx, hy] = this.screen(p.rx, p.ry, p.floor || 0), f = p.hp / p.max, w = 36 * z, h = 10 * z, top = hy + 13 * z;
-        this.bar(hx, top, w, f, f > 0.6 ? "#5f9a3a" : f > 0.35 ? "#c98a1e" : "#d23c2e", h); label(String(Math.max(0, Math.ceil(p.hp))), hx, top + h * 0.86, "#fff", 10.5); }
+        this.bar(hx, top, w, f, f > 0.6 ? "#5f9a3a" : f > 0.35 ? "#c98a1e" : "#d23c2e", h); label(String(Math.max(0, Math.ceil(p.hp))), hx, top + h * 0.86, "#fff", 10.5); if (p === me && p.hungry) label("hungry", hx, top + h + 12 * z, "#ffb08a", 12); }
       const load = p.rl?.at || p.load;
       if (load) {
         // Over the head and name, clear of the hands doing the work.

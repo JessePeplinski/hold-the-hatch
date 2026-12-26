@@ -130,7 +130,7 @@ if ((await calmly()) !== still) throw new Error("typing played the game: " + sti
 await a.keyboard.press("Enter"); await a.waitForSelector("#chatForm", { state: "hidden" });
 for (const q of [a, p]) await q.waitForFunction((w) => document.querySelector("#chatLog li:last-child")?.textContent === "Jesse " + w, words);
 await a.screenshot({ path: "shots/6d-chat.png" }); await p.screenshot({ path: "shots/6e-phone-chat.png" });
-await p.tap("#chatBtn"); await p.waitForSelector("#chatText:focus"); await p.keyboard.type("on my way"); await p.screenshot({ path: "shots/6f-phone-typing.png" }); await p.keyboard.press("Enter");
+await p.tap("#talk"); await p.tap("#chatBtn"); await p.waitForSelector("#chatText:focus"); await p.keyboard.type("on my way"); await p.screenshot({ path: "shots/6f-phone-typing.png" }); await p.keyboard.press("Enter");
 await a.waitForFunction(() => document.querySelector("#chatLog li:last-child").textContent === "Phone Pal on my way"); step("typed chat goes both ways");
 await a.keyboard.press("Enter"); await a.keyboard.type("never mind"); await a.keyboard.press("Escape"); await a.waitForSelector("#chatForm", { state: "hidden" }); await a.waitForTimeout(200);
 if ((await a.$$("#chatLog li")).length !== 2) throw new Error("Escape sent the message"); step("Esc cancels a message");

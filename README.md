@@ -75,17 +75,18 @@ In your first game, a First steps list takes the place of your tasks: move, buil
 | Go up or down | F beside The Hatch or an escape hatch |
 | Build menu | B to open or close, right click to close, then number keys to pick, X to dismantle |
 | Chat | Enter, type, Enter to send, Esc to cancel |
-| Shout a preset line | T, then a number |
-| Ping a spot for the crew | V or middle click. Hold V to pick a label. Clicking the small map works too |
+| Shout a preset line | T, then a number. On a phone, Talk has the shouts, pings and typed messages |
+| Ping a spot for the crew | V or middle click. Hold V to pick a label. Clicking the small map works too. On a phone, Talk then Ping a spot |
 | Ready up | Click the button at the top |
-| Leaderboard, and changing jobs between waves | Tab. On a phone, Crew then Leaderboard |
+| Sound, music, help, crew and the invite link | Menu, under the small map, or beside it on a phone. It also says what the next wave brings |
+| Leaderboard, and changing jobs between waves | Tab. On a phone, Menu then Leaderboard |
 | Mute or unmute everything | M. Sound and music also have their own switches |
 
 Phones get a thumbstick to walk and buttons for everything else. Hold Shoot to fire at the nearest robot your gun can reach, or an animal if there are none. A red ring marks the target. With nobody in reach the button dims and holds fire, to save ammo. Tap a robot to stay on that one until it dies or has been out of reach for two seconds, and tap it again to let go. Throw sends a grenade to the nearest robot too.
 
 A few things worth knowing:
 
-- When robots get into the bunker, everybody gets an alarm, a red screen edge and an alert under the wave counter that stays until they are gone. It says how many are inside, what they are wrecking and which way to go.
+- When robots get into the bunker, everybody gets an alarm, a red screen edge and an alert under the wave counter that stays until they are gone. It says how many are inside, what they are wrecking (on a wide screen) and, once you are down there, which way the nearest one is.
 - Everyone starts with a loaded pistol. Better guns can't be made, only found. Each game scatters one per person, and at least four. Half are inside the closer town buildings, where the long rifles and all the heavy guns are. The rest lie around the shelter, or are buried a short dig from it, glowing through the dirt. An arrow points to the nearest one until you carry two guns.
 - Helper bots leave guns alone before the first wave. After that they take what has been lying near the shelter for 30 seconds, but nothing from inside the town.
 - You can carry two guns: one in your hand and one on your back, where everybody can see it. A new gun goes in your hand and the old one on your back. Once you have two, pressing E by a gun on the ground swaps it with the one in your hand. Guns nobody wants stay on the ground, glowing, for anyone to take.
@@ -107,7 +108,7 @@ A few things worth knowing:
 - A solar panel (25 scrap) makes 4 power by day, which is any time there is no wave on, and charges its own battery in 35 seconds. At night the battery covers only what the generators can't, and a full one lasts 60 seconds with all 4 in use. Then it is flat until morning. Four lights on the front show the charge. Panels never spark, but they go on the surface, under open sky, where robots can wreck them. Helper bots leave them to people, and don't count on them when they add turrets. The numbers are in `SOLAR` in `src/defs.js`.
 - Robots first dig into your tunnels on wave 2, from the side the wave attacks. From wave 4 drillers open more breaches. An open breach lets other robots in, so seal it.
 - A garden harvest is 6 food, or 12 for a Farmer, the same as a deer. Beds grow by themselves and faster if you tend them.
-- After each wave the crew votes on an upgrade and a supply drop lands outside the walls.
+- After each wave the crew votes on an upgrade and a supply drop lands outside the walls. Your tasks and messages step aside until you have voted.
 - Rabbits, deer and boar roam outside. Shoot one, butcher it, and walk up to The Hatch or an escape hatch to hand the meat over. The crew below cooks it at a cookfire. Cooking one meat for every two people (at least two) makes a crew meal: 20% more weapon damage and 15% less damage taken for the next wave. Garden food can't do that. Boars fight back.
 - Walls, guard towers, turrets and tesla coils come in three tiers. Hold E beside a finished one to buy its next tier, or use its build tool on it, which also works by dragging across several. The old one keeps standing, or shooting, while you work. In a wave you have to point at it. Taking one down gives back half of everything spent on it, and rebuilding a wrecked one costs half.
 
