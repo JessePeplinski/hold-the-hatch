@@ -188,14 +188,16 @@ export class Renderer {
   }
   screen(x, y, h = 0) { const p = _p.set(x, h, y).project(this.view); return [((p.x + 1) / 2) * this.w, ((1 - p.y) / 2) * this.h]; }
   // Whatever you are pointing at, judged by where it looks like it is rather than the floor under it.
-  target(v, l, sx, sy) {
+  target(v, l, sx, sy) { const e = this.pick(v, l, sx, sy); return e && [e.rx, e.ry]; }
+  // least: how close counts at the very least, in pixels, because thumbs are less exact than a mouse.
+  pick(v, l, sx, sy, least = 0) {
     let best = null, bd = 1;
     for (const e of [...v.robots.values(), ...v.animals.values()]) {
       if (e.l !== l || e.dead) continue;
-      const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r), d = Math.hypot(x - sx, y - sy) / (e.r * 1.5 * this.zoom + 5);
+      const [x, y] = this.screen(e.rx, e.ry, (e.lift || 0) + e.r), d = Math.hypot(x - sx, y - sy) / Math.max(least, e.r * 1.5 * this.zoom + 5);
       if (d < bd) (bd = d), (best = e);
     }
-    return best && [best.rx, best.ry];
+    return best;
   }
 
   // ---------- the land ----------
@@ -1062,9 +1064,17 @@ export class Renderer {
     }
     this.text = this.text.filter((t) => { t.t -= dt; t.h += dt * 30; if (t.l === L && t.t > 0) { const [x, y] = this.screen(t.x, t.y, t.h); c.globalAlpha = Math.min(1, t.t * 2); label(t.s, x, y, t.color, 16); c.globalAlpha = 1; } return t.t > 0; });
     // Who the Shoot button is aimed at. Drawn over the world, because a glowing ring washes out on bright ground.
-    if (ui.aim && !ui.aim.dead && ui.aim.l === L) {
-      const [x, y] = this.screen(ui.aim.rx, ui.aim.ry, ui.aim.lift || 0), r = ((ui.aim.r || 9) + 8) * this.zoom;
-      for (const [w, color] of [[5, "rgba(20,8,6,.6)"], [2.5, "#ff3b28"]]) { c.lineWidth = w; c.strokeStyle = color; c.beginPath(); c.ellipse(x, y, r, r * 0.85, 0, 0, TAU); c.stroke(); }
+    // One you tapped to stay on gets four marks around it too, faint while it is out of reach.
+    for (const e of new Set([ui.aim, ui.lock])) {
+      if (!e || e.dead || e.l !== L) continue;
+      const [x, y] = this.screen(e.rx, e.ry, e.lift || 0), r = ((e.r || 9) + 8) * this.zoom;
+      c.globalAlpha = e === ui.aim ? 1 : 0.55;
+      for (const [w, color] of [[5, "rgba(20,8,6,.6)"], [2.5, "#ff3b28"]]) {
+        c.lineWidth = w; c.strokeStyle = color; c.beginPath(); c.ellipse(x, y, r, r * 0.85, 0, 0, TAU);
+        if (e === ui.lock) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(x + dx * (r - 4), y + dy * (r * 0.85 - 4)); c.lineTo(x + dx * (r + 9), y + dy * (r * 0.85 + 9)); }
+        c.stroke();
+      }
+      c.globalAlpha = 1;
     }
     if (ui.hint) { const [x, y] = this.screen(ui.hint.x, ui.hint.y); c.font = `700 ${15 * z}px "Barlow Semi Condensed"`; const half = Math.min(this.w / 2, c.measureText(ui.hint.s).width / 2 + 6); label(ui.hint.s, Math.max(half, Math.min(this.w - half, x)), y + 8, "#fff3d0", 15); }
     if (me && !L && v.phase !== "over") this.arrows(v, now);

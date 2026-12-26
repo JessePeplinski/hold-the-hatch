@@ -29,6 +29,15 @@ async function play(name, width, height) {
   ok(hurt(near) && !hurt(far), "it hits the nearest robot, wherever you face"); const left = me.mag.rifle; await p.waitForTimeout(500); ok(me.mag.rifle === left, "and stops when you let go");
   heal(); await finger("touchStart", [stick]); await finger("touchMove", [{ x: stick.x + 40, y: stick.y }]); await finger("touchStart", [{ x: stick.x + 40, y: stick.y }, shoot]); await p.waitForTimeout(600); await p.screenshot({ path: `shots/shoot-${name}.png` }); const x = me.x; await finger("touchEnd", []); ok(x > at[0] + 30 && hurt(near), "you can walk away from it while shooting it"); await p.waitForTimeout(200);
   go(0); heal(); g.robots.delete(near.id); await p.waitForTimeout(500); await hold(700); ok(hurt(far), "then the next one");
+  // Tapping one stays on it, though another is closer.
+  const tapOn = async (e) => { const c = await p.evaluate((id) => { const h = window.__hatch(), q = h.V.robots.get(id); return h.R.screen(q.rx, q.ry, q.r); }, e.id); await p.touchscreen.tap(...c); await p.waitForTimeout(150); };
+  go(0); far.x = at[0] + 2 * T; far.y = at[1] - 3 * T; const close = foe(-1.5, 1); await p.waitForTimeout(700); heal(); await tapOn(far); await p.screenshot({ path: `shots/shoot-${name}-lock.png` }); await hold(700); ok(hurt(far) && !hurt(close), "a tap stays on that robot, though another is closer");
+  heal(); await tapOn(far); await hold(700); ok(hurt(close) && !hurt(far), "and a second tap lets go");
+  heal(); await tapOn(far); g.robots.delete(far.id); await p.waitForTimeout(400); await hold(700); ok(hurt(close), "when it is gone, back to the nearest"); g.robots.delete(close.id);
+  // Out of reach: no shots, but you turn to face it.
+  const away = foe(-9, 0); g.arm(me, "shotgun"); me.gun = "shotgun"; me.mag.shotgun = 6; await p.waitForTimeout(500); { const was = me.mag.shotgun; await finger("touchStart", [shoot]); await p.waitForTimeout(700); const faces = await p.evaluate(() => Math.cos(window.__hatch().me.aim)); await p.screenshot({ path: `shots/shoot-${name}-far.png` }); await finger("touchEnd", []); ok(was > 0 && me.mag.shotgun === was && !hurt(away), `out of reach, it holds fire ${was} ${me.mag.shotgun}`); ok(faces < -0.9, "and you turn to face it"); ok(await p.evaluate(() => document.querySelector("#tShoot").classList.contains("far")), "and the button is dimmed"); }
+  away.x = at[0] - 3 * T; await p.waitForTimeout(500); await hold(300); ok(me.mag.shotgun < 6 && hurt(away), "and once it is in reach, it fires");
+  g.robots.delete(away.id); me.gun = "rifle"; await p.waitForTimeout(300);
   heal(); me.nade = 3; g.robots.delete(far.id); const third = foe(4, 3); await p.waitForTimeout(500); await p.tap("#tNade"); await p.waitForTimeout(1300); ok(hurt(third), "Throw lands a grenade on it");
   g.robots.delete(third.id); const deer = g.addAnimal("deer", at[0] - 90, at[1] - 20) ?? [...g.animals.values()].at(-1); await p.waitForTimeout(250); const hp = deer.hp; await hold(500); ok(deer.hp < hp || deer.dead, "with no robots about it goes for an animal"); g.animals.clear();
   // Underground: one is close but behind dirt, the other is in the tunnel.

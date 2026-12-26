@@ -81,7 +81,7 @@ In your first game, a First steps list takes the place of your tasks: move, buil
 | Leaderboard, and changing jobs between waves | Tab. On a phone, Crew then Leaderboard |
 | Mute or unmute everything | M. Sound and music also have their own switches |
 
-Phones get a thumbstick to walk and buttons for everything else. Hold Shoot to fire at the nearest robot your gun can reach, or an animal if there are none. A red ring marks the target. Throw sends a grenade to the nearest robot too.
+Phones get a thumbstick to walk and buttons for everything else. Hold Shoot to fire at the nearest robot your gun can reach, or an animal if there are none. A red ring marks the target. With nobody in reach the button dims and holds fire, to save ammo. Tap a robot to stay on that one until it dies or has been out of reach for two seconds, and tap it again to let go. Throw sends a grenade to the nearest robot too.
 
 A few things worth knowing:
 

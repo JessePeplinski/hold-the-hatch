@@ -1050,7 +1050,7 @@ const press = (e) => {
   // The click that uses it never also shoots.
   const m = me();
   if (m?.kit && !building && (e.pointerType === "touch" || e.button === 0)) return useKit(m, kitAt(m, e.clientX, e.clientY));
-  if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); return; }
+  if (e.pointerType === "touch") { painted = ""; if (building) placeAt(e.clientX, e.clientY); else if (m) lockOn(m, e.clientX, e.clientY); return; }
   canvasEl.setPointerCapture(e.pointerId);
   if (e.button === 0) { mouse.left = true; painted = ""; if (building) placeAt(e.clientX, e.clientY); } else if (e.button === 2) { if (buildOpen) { toggleBuild(false); play("ui"); } else mouse.right = true; } // the click that puts the build menu away does nothing else
 };
@@ -1085,7 +1085,22 @@ const letGo = () => { workHeld = shootHeld = false; };
 // Who the Shoot button aims at: the nearest robot in reach, or an animal if there are none. Dirt gets in the way underground.
 // It stays on the same one unless another is clearly closer, so your aim doesn't flicker.
 let aimed = null;
+// Tapping a robot or animal stays on that one while your gun can reach it. Tap it again to let go.
+let locked = null, lostAt = 0;
+const LOCK_WAIT = 2000; // ms it can be out of reach, or behind dirt, before you let go of it
+const inReach = (m, e, reach) => e.l === m.l && !e.dead && Math.hypot(e.rx - body.x, e.ry - body.y) - (e.r || 9) <= reach && clearTo(m.l, e.rx, e.ry);
+function lockOn(m, sx, sy) {
+  const e = R.pick(V, m.l, sx, sy, 24);
+  if (!e || m.down) return;
+  locked = e === locked ? null : e; lostAt = 0; play("ui");
+}
+function keepLock(m, now) {
+  if (!locked) return;
+  if (locked.dead || locked.l !== m.l || (V.robots.get(locked.id) || V.animals.get(locked.id)) !== locked) return (locked = null);
+  if (inReach(m, locked, gunReach(m))) lostAt = 0; else if (!lostAt) lostAt = now; else if (now - lostAt > LOCK_WAIT) locked = null;
+}
 function foe(m, reach, animals = false) {
+  if (locked && (animals || V.robots.has(locked.id)) && inReach(m, locked, reach)) return locked;
   for (const list of animals ? [V.robots, V.animals] : [V.robots]) {
     let best = null, bd = 1e9;
     for (const e of list.values()) {
@@ -1199,13 +1214,14 @@ function control(dt, now) {
   let ax, ay, fire = false, work = keys.has("KeyE") || (now < tapped && !typing()) || workHeld;
   if (isTouch) {
     const a = d > 0.12 ? Math.atan2(dy, dx) : m.aim;
-    fire = shootHeld;
+    keepLock(m, now); ui.lock = locked;
     aimed = m.down || m.kit ? null : foe(m, gunReach(m), true);
     ui.aim = aimed;
-    // Nobody in reach: turn toward the nearest one you could walk to, or fire the way you face.
-    const e = fire && (aimed || foe(m, T * 11));
-    if (e) [ax, ay] = [e.rx, e.ry]; else { const r = fire ? 200 : 36; ax = body.x + Math.cos(a) * r; ay = body.y + Math.sin(a) * r; }
-    setText($("tShoot"), m.kit ? "Use" : "Shoot");
+    // Nobody in reach: hold fire, so no ammo is wasted, and turn toward the nearest one you could walk to.
+    fire = shootHeld && !!aimed;
+    const e = shootHeld && (aimed || foe(m, T * 11));
+    if (e) [ax, ay] = [e.rx, e.ry]; else { const r = 36; ax = body.x + Math.cos(a) * r; ay = body.y + Math.sin(a) * r; }
+    setText($("tShoot"), m.kit ? "Use" : "Shoot"); $("tShoot").classList.toggle("far", !m.kit && !aimed);
   } else {
     [ax, ay] = (!building && R.target(V, m.l, mouse.x, mouse.y)) || R.toWorld(mouse.x, mouse.y, building ? 0 : 12);
     if (building) { if (mouse.left) placeAt(mouse.x, mouse.y); }
@@ -1253,7 +1269,7 @@ function shoot(m, ax, ay, gun) {
   const b = w.spread ? a + (Math.random() - 0.5) * w.spread : a;
   R.shot(m, gun, a, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, body.x, body.y);
 }
-const ui = { calm, hint: null, ghost: null, kit: null, aim: null };
+const ui = { calm, hint: null, ghost: null, kit: null, aim: null, lock: null };
 function hint(m, job, work) {
   ui.hint = null;
   const key = isTouch ? "Work" : "Hold E";
