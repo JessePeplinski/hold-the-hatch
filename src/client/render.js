@@ -20,7 +20,13 @@ const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const GUN = { turret: "gun", turret2: "gun2", turret3: "gun3" }; // the part of each turret that turns
 const TOP = { wall: 22, steel: 26, blast: 31, tower: 46, tower2: 46, tower3: 46 }; // how high you stand on each thing
 const PACKS = { bedroll: ["bag", "bedroll"], toolbox: [null, "toolbox"], tank: [null, "tank"], charm: ["bag", "scarf", "charm"] }; // [as it is, in your colour, anything small as it is]
-const BONES = { arm: [6.6, 6.2], leg: [6.3, 6.2] }, HIP = -5.8, STRIDE = 6.4, PLANT = 0.35; // bone lengths, hip height, how far a foot lands ahead, and the share of a step it stays down
+const BONES = { arm: [6.6, 6.2], leg: [6.3, 6.2] }, HIP = -5.8; // bone lengths and hip height
+// How people move their feet. Faster means longer strides more than quicker ones, and a foot lands just ahead of the hips and leaves well behind them.
+const REACH_OF = 14.4, AHEAD = 6, TOE = [3.1, -1.9]; // how far a planted foot travels under the body, how far ahead it lands, and where the toe is from the ankle
+const cycleOf = (v) => 24 + v * 0.25; // ground covered by one step of each foot, at a speed
+const plantOf = (v) => Math.min(0.6, (REACH_OF * POSE.size) / cycleOf(v)); // the share of that each foot spends on the ground
+const hurry = (v) => Math.max(0, Math.min(1, (v - 60) / 80)); // 0 walking, 1 running
+const mix = (a, b, k) => a + (b - a) * k;
 const TWIST = { pistol: -0.2, revolver: -0.2, rocket: -0.6, fists: -0.25 }; // how far the chest turns to bring the left hand forward. Long guns: -0.6
 const CLOTH = { builder: "#8b7a5c", gunner: "#5b6147", digger: "#6f665f", farmer: "#77694c", sparky: "#4e5b68", medic: "#6c7672", armorer: "#5d5350", cook: "#847a6c" }, DENIM = "#46505c";
 // Which job set it down.
@@ -788,17 +794,42 @@ export class Renderer {
     const mid = a.map((q, i) => q + n[i] * along + (out[i] / len) * off), top = this.bone(leg ? "thigh" : "upperarm", on, U, a, mid, tint, leg);
     this.bone(leg ? "shin" : "forearm", on, V, mid, e, tint, leg); return top;
   }
-  // Both legs. `root` stands straight up at hip level zero, turned the way they are going. Planted feet move back exactly as fast as the body moves on.
-  legs(root, phase = 0, run = 0, air = 0, bob = 0) {
+  // Both legs. `root` stands straight up at hip level zero, turned the way they are going. Planted feet move back exactly as fast as the body moves on,
+  // then the heel peels up and the foot rolls off its toe, swings through with the knee bent, and reaches out to land heel first.
+  legs(root, phase = 0, run = 0, air = 0, bob = 0, speed = 0) {
+    const plant = plantOf(speed), fast = hurry(speed), travel = (cycleOf(speed) * plant) / POSE.size, front = AHEAD * (travel / REACH_OF), off = mix(0.6, 0.9, fast), heel = mix(0.3, 0.12, fast);
+    // Where the ankle goes when the foot tips forward over a toe that stays put.
+    const roll = (t) => [TOE[0] * (1 - Math.cos(t)) - TOE[1] * Math.sin(t), TOE[0] * Math.sin(t) - TOE[1] * (Math.cos(t) - 1)], [offX, offY] = roll(off);
     for (const s of [-1, 1]) {
-      const u = (((phase / TAU + (s > 0 ? 0.5 : 0)) % 1) + 1) % 1, down = u < PLANT, k = down ? u / PLANT : (u - PLANT) / (1 - PLANT);
-      let x = down ? STRIDE * (1 - 2 * k) : -STRIDE * Math.cos(Math.PI * k), y = down ? 0 : 4.6 * Math.sin(Math.PI * k ** 0.75), tip = down ? (k < 0.3 ? 0.35 * (1 - k / 0.3) : k > 0.6 ? -1.1 * (k - 0.6) : 0) : -0.44 * (1 - k) - 0.7 * Math.sin(Math.PI * k) * (1 - k) + 0.35 * k * k;
-      if (down && k > 0.6) y += (k - 0.6) * 2.6;
+      const u = (((phase / TAU + (s > 0 ? 0.5 : 0)) % 1) + 1) % 1; let x, y, tip;
+      if (u < plant) {
+        const k = u / plant, t = k > 0.5 ? off * ((k - 0.5) * 2) ** 1.6 : 0, [rx, ry] = roll(t);
+        x = front - travel * k + rx; y = ry; tip = k < 0.25 ? heel * (1 - k * 4) : -t; if (k < 0.25) y += 0.95 * Math.sin(tip); // on its heel
+      } else {
+        const k = (u - plant) / (1 - plant), from = front - travel + offX, back = -travel * 0.3, k2 = k * k, k3 = k2 * k, land = 0.95 * Math.sin(heel);
+        x = from * (2 * k3 - 3 * k2 + 1) + back * (k3 - 2 * k2 + k) + front * (3 * k2 - 2 * k3) + back * (k3 - k2);
+        y = offY * (1 - k) ** 2 + land * k2 + mix(1.6, 4.6, fast) * Math.sin(Math.PI * k ** 0.8);
+        tip = -off * (1 - k) ** 2 - mix(0.1, 0.5, fast) * Math.sin(Math.PI * k) * (1 - k) + heel * k3;
+      }
       x = x * run + s * 0.9 * (1 - run); y *= run; tip *= run;
       if (air) { x += (s * 3.4 + 0.5 - x) * air; y += (3.6 + s * 1.2 - y) * air; tip += (-0.45 - tip) * air; }
       const z = s * 2.7, foot = [x, -17.4 + y, z];
       this.bend("leg", root, [0, HIP + bob, z], foot, [1, 0.15, 0], DENIM); this.put("boot", M(root, ...foot, -s * 0.12, 0, tip));
     }
+  }
+  // Moves someone's feet on by the ground they really covered since the last frame, however they were moved, and scuffs up a little dust where a running foot lands.
+  stride(p, g, dt, air) {
+    const mx = p.rx - g.x, my = p.ry - g.y, far = Math.hypot(mx, my), jumped = far > 60 || g.l !== p.l; g.x = p.rx; g.y = p.ry; g.l = p.l; // a ladder or a respawn is not a step
+    const ease = 1 - Math.exp(-dt * 11), v = jumped ? 0 : far / Math.max(0.001, dt);
+    g.v += (Math.min(260, v) - g.v) * ease; p.run = Math.min(1, g.v / 40);
+    if (jumped || far < 0.05) return;
+    let way = wrap(p.aim - Math.atan2(my, mx)); g.back = Math.abs(way) > (g.back ? 1.4 : 1.9); if (g.back) way = wrap(way + Math.PI); g.way = way;
+    const was = g.phase, on = (far / cycleOf(g.v)) * TAU; g.phase += g.back ? -on : on;
+    if (air || g.v < 90) return;
+    // Each foot lands half a turn after the other. Going backward, it lands where it would have left.
+    const at = (f) => Math.floor((f - (g.back ? plantOf(g.v) * TAU : 0)) / Math.PI), n = at(g.phase); if (n === at(was)) return;
+    const s = (((g.back ? n + 1 : n) % 2) + 2) % 2 ? 1 : -1, h = p.aim - g.turn, f = (g.back ? AHEAD - REACH_OF : AHEAD) * POSE.size, z = s * 2.7 * POSE.size, c = C3(p.l ? "#7d6a58" : "#b8a684");
+    for (let i = 0; i < 2; i++) this.bit({ l: p.l, x: p.rx + Math.cos(h) * f - Math.sin(h) * z + rnd(1.5), y: p.ry + Math.sin(h) * f + Math.cos(h) * z + rnd(1.5), h: p.floor + 1, vx: rnd(6) - (mx / far) * 8, vy: rnd(6) - (my / far) * 8, vh: 3 + Math.random() * 4, t: 0.3 + Math.random() * 0.2, c, size: 2.6, grow: 7, drag: 3, a: 0.2 });
   }
   // A shoulder, on the body's own scale, wherever the chest has turned it.
   shoulder(side) { const c = Math.cos(this.twist), s = Math.sin(this.twist), z = side * 6.1; return [0.2 * c + z * s, 3.2, z * c - 0.2 * s]; }
@@ -871,16 +902,17 @@ export class Renderer {
       for (const s of [-1, 1]) { this.limb(M(b, 0, 3, s * 7, -s * 1.1, 0, 0.6)); }
       this.flat("ring", x, y, 1.5, 22 + Math.sin(now / 160) * 3, "#ff4a36", 1); this.light(x, y, 30, 95, "#ff5a4a", 0.9); this.hot = 1; return;
     }
-    const run = Math.min(1, p.moving / 60), phase = p.walk * 1.7, step = Math.sin(phase) * run, air = h - p.floor > 2, bob = air ? 0 : Math.abs(Math.sin(phase)) * run * 1.4 - run * 0.9, a = p.aim, ease = 1 - Math.exp(-dt * 11);
+    const air = h - p.floor > 2, a = p.aim, ease = 1 - Math.exp(-dt * 11);
     // The hips and legs face the way they are going, or the opposite way when backing off. The chest turns to suit what they hold.
-    const g = (p.gait ||= { x, y, turn: 0, twist: 0, air: 0, back: false, sigh: rnd(3) }), mx = x - g.x, my = y - g.y; g.x = x; g.y = y;
-    if (run > 0.2 && Math.hypot(mx, my) > 0.05) { let way = wrap(a - Math.atan2(my, mx)); if (Math.abs(way) > (g.back ? 1.4 : 1.9)) { g.back = true; way = wrap(way + Math.PI); } else g.back = false; g.way = way; }
+    const g = (p.gait ||= { x, y, l: p.l, v: 0, phase: 0, turn: 0, twist: 0, air: 0, way: 0, back: false, sigh: rnd(3) }); this.stride(p, g, dt, air);
+    // The shoulders turn against the hips. Walking, the body is highest over the planted foot. Running, it sinks onto that foot and rises between steps.
+    const run = p.run, fast = hurry(g.v), step = Math.cos(g.phase) * run, bob = (mix(-0.5, -1, fast) + mix(0.4, -0.8, fast) * Math.cos(2 * (g.phase - Math.PI * plantOf(g.v)))) * run * (1 - g.air);
     g.turn += wrap((run > 0.2 ? g.way || 0 : 0) - g.turn) * ease; g.air += (air - g.air) * ease;
     g.twist += ((p.kit ? 0 : p.busy ? (p.role === "digger" || p.l ? -0.35 : 0.1) : TWIST[p.gun || "fists"] ?? -0.6) - g.twist) * ease;
     const b = M(null, x, h + POSE.up + bob, y, -a, 0, -POSE.lean * run, POSE.size);
     if (p.away) { this.ghosting = true; this.wash = "#cfd3d8"; }
     this.dress(b, p, 1, g.twist + step * 0.1, Math.sin(now / 620 + g.sigh) * (1 - run));
-    this.legs(M(null, x, h + POSE.up, y, -a + g.turn, 0, 0, POSE.size), g.back ? -phase : phase, run, g.air, bob / POSE.size);
+    this.legs(M(null, x, h + POSE.up, y, -a + g.turn, 0, 0, POSE.size), g.phase, run, g.air, bob / POSE.size, g.v);
     // The other gun hangs across their back, where everybody can see it.
     // With their job's item in their hands, both guns are back there, crossed.
     for (const [i, spare] of (p.own || []).filter((k) => (p.kit || k !== p.gun)).entries()) { const mid = { pistol: 6, sniper: 15, smg: 9, rocket: 5, revolver: 6, nailer: 7, lmg: 11, launcher: 7, arc: 8 }[spare] ?? 9, a = 0.75; this.put(spare, i ? M(this.chest, -13.5, 2.5 - Math.sin(a) * mid, -Math.cos(a) * mid, Math.PI / 2, 0, Math.PI - a) : M(this.chest, -11, 2.5 - Math.sin(a) * mid, Math.cos(a) * mid, Math.PI / 2, 0, a)); }
@@ -911,7 +943,6 @@ export class Renderer {
     // Job abilities at work: orange for rapid fire, pink for hot loads, blue for stew.
     for (const [b, r] of [["rapid", 19], ["hot", 22], ["tough", 25]]) if (p.buff?.[b]) { const c = ROLES[{ rapid: "gunner", hot: "armorer", tough: "cook" }[b]].color; this.flat("ring", x, y, p.floor + 1.6, r + Math.sin(now / 90) * 1.5, c, 1); if (Math.random() < dt * 9) this.bit({ l: p.l, x: x + rnd(10), y: y + rnd(10), h: h + 6, vx: 0, vy: 0, vh: 46, t: 0.6, c: C3(c), size: 4, add: true, k: 1.6 }); }
     if (p.heal && Math.random() < dt * 14) this.bit({ l: p.l, x: x + rnd(9), y: y + rnd(9), h: h + 8, vx: 0, vy: 0, vh: 40, t: 0.7, c: C3("#7dffa6"), size: 5, add: true, k: 1.6 });
-    if (run > 0.5 && !air && Math.random() < dt * 5) this.puff(p.l, x, y, 1, p.l ? "#7d6a58" : "#b8a684", 5, 0.45, 7, p.floor + 2, 7);
     this.light(x, y + 6, h + 74, mine ? 225 : 130, "#ffe9c4", mine ? 1 : 0.5); if (mine) this.lights[this.lights.length - 1].mine = 1;
     if (mine) { this.light(x + Math.cos(a) * 95, y + Math.sin(a) * 95, 46, 150, "#fff0d0", 0.8); this.lights[this.lights.length - 1].mine = 1; }
   }

@@ -19,7 +19,7 @@ export const GRIP = {
 export const TIP = { pistol: [15, 0.8], rifle: [24.5, 0.4], shotgun: [21.5, 0.6], smg: [19, 0.4], sniper: [34.5, 0.4], flamer: [20.5, 0], rocket: [20, 2.4], revolver: [16.6, 0.9], nailer: [16.9, 0.4], lmg: [28, 0.4], launcher: [18.8, 0.4], arc: [20.5, 0.4] };
 // Where a point on somebody's gun is in the world: x, y and height. (x, y) is where they stand and `a` is where they aim.
 export function onGun(p, k, x, y, a, along, up) {
-  const [gx, gy, gz] = GRIP[k][0], lean = POSE.lean * Math.min(1, (p.moving || 0) / 60), f = gx + along, u = gy + up;
+  const [gx, gy, gz] = GRIP[k][0], lean = POSE.lean * (p.run || 0), f = gx + along, u = gy + up;
   const out = (f * Math.cos(lean) + u * Math.sin(lean)) * POSE.size, side = gz * POSE.size;
   return [x + Math.cos(a) * out - Math.sin(a) * side, y + Math.sin(a) * out + Math.cos(a) * side, (p.lift || 0) + POSE.up + (u * Math.cos(lean) - f * Math.sin(lean)) * POSE.size];
 }

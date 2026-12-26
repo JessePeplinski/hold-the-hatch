@@ -1210,7 +1210,7 @@ function control(dt, now) {
     const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : m.kit ? 1 : WEAPONS[m.gun].walk || 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
     slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R, false, !m.down && (body.air > 0 || onTop(V, body)));
   }
-  m.rx = body.x; m.ry = body.y; m.walk += (d > 0.12 ? 1 : 0) * dt * 14; m.moving = d > 0.12 ? 150 : 0;
+  m.rx = body.x; m.ry = body.y;
   let ax, ay, fire = false, work = keys.has("KeyE") || (now < tapped && !typing()) || workHeld;
   if (isTouch) {
     const a = d > 0.12 ? Math.atan2(dy, dx) : m.aim;
