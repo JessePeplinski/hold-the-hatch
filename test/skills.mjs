@@ -55,9 +55,11 @@ async function play(role, name, o, press) {
     }
     await press(p); await held();
     const thrown = role === "digger" || role === "farmer", was = gun.hp;
-    if (name === "portrait" || name === "small") { // the stick this time: aim, then let go
-      const s = await p.locator("#aimStick").boundingBox(), cdp = await p.context().newCDPSession(p), x = s.x + s.width / 2, y = s.y + s.height / 2, touch = (type, ...pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
-      await touch("touchStart", [x, y]); await touch("touchMove", [x + 40, y]); await p.waitForTimeout(300); await p.screenshot({ path: `shots/skill-${name}-stick.png` }); check(!me.rest, `${name}: nothing happens until you let go`); await touch("touchEnd");
+    if (name === "portrait" || name === "small") { // the Use button this time, which picks for you
+      await p.waitForFunction(() => document.querySelector("#tShoot").textContent === "Use"); check(true, `${name}: Shoot turns into Use`); await p.waitForTimeout(200); await p.screenshot({ path: `shots/skill-${name}-use.png` });
+      if (role === "medic") { bots[0].hp = 0; bots[0].down = 22; put(bots[0], at[0] - 30, at[1] + 20); await p.waitForTimeout(500); }
+      await p.tap("#tShoot");
+      if (role === "medic") { await p.waitForTimeout(400); check(!bots[0].down && mag() === 20 && !g.zones.length, `${name}: it helps up whoever is down first, without firing`); me.rest = 0; await p.waitForFunction(() => !document.querySelector("#gSkill").classList.contains("resting")); await press(p); await held(); await use(at[0] + 60, at[1]); }
     } else await use(...(role === "sparky" ? [gun.x, gun.y] : thrown ? [at[0] + (o.hasTouch ? 60 : 130), at[1]] : role === "builder" ? [at[0] + 14, at[1] + 40] : [at[0] + 60, at[1]]));
     if (role === "digger") { await p.waitForTimeout(300); await p.screenshot({ path: `shots/skill-${name}-thrown.png` }); await p.waitForFunction(() => document.querySelector("#gSkill").classList.contains("resting")); await p.waitForTimeout(900); check(foes.some((e) => e.hp < 4000), `${name}: it hurts robots`); }
     else {

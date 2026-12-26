@@ -651,6 +651,16 @@ test("waves ramp up: more robots, tougher and faster, but never faster than you"
   assert.ok(time(8) > time(1) * 1.15, `${time(1)} then ${time(8)}`);
 });
 
+test("the waves after dawn build up again instead of jumping, and a swarm is only a bit bigger than the wave it replaces", () => {
+  const count = (n, crew, event = null) => { let sum = 0; for (let seed = 1; seed < 9; seed++) { const g = new World(seed); for (let i = 0; i < crew; i++) g.addPlayer("p" + i, "P", "builder"); g.wave = n - 1; g.event = event; g.startWave(); sum += g.queue.length; } return sum / 8; };
+  for (const crew of [2, 4, 6]) {
+    const [w8, w11, w13, w14, w16] = [8, 11, 13, 14, 16].map((n) => count(n, crew));
+    assert.ok(w11 < w8 * 1.15, `${crew} people: wave 8 has ${w8}, wave 11 ${w11}`);
+    assert.ok(w11 < w13 && w13 < w14 && w14 < w16 && w13 < w11 * 1.6 && w14 < w13 * 1.6, `${crew} people: ${[w11, w13, w14, w16]}`);
+    for (const n of [4, 7, 8]) { const usual = count(n, crew), swarm = count(n, crew, "swarm"); assert.ok(swarm > usual && swarm < usual * 1.45, `wave ${n}, ${crew} people: ${usual} or a swarm of ${swarm}`); }
+  }
+});
+
 test("drones fly over walls without stopping, alone or in a crowd, and ground robots still can't", () => {
   for (const [k, count] of [["drone", 1], ["drone", 8], ["scuttler", 1]]) {
     const g = new World(5); g.addPlayer("a", "A", "builder"); put(g, g.players.get("a"), 1, MID, MID + 3); g.main.max = g.main.hp = 1e9; g.phase = "wave"; g.wave = 6;

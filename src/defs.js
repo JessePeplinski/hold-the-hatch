@@ -30,6 +30,9 @@ export const RAMP = {
   count: (n, crew) => 1 + Math.min(1.5, 0.14 * (n - 1)) * Math.min(1, (crew + 1) / 4), // times as many robots, easing in for one or two people
   health: (n) => 1.1 ** (n - 1),
   speed: (n) => 1 + Math.min(0.35, 0.035 * (n - 1)), // not bosses
+  // Wave 10 is mostly its Titan. Wave 11 brings about as many as wave 8 did, and waves 13 and 14 build back up from there.
+  ease: (n) => ({ 11: 0.58, 12: 0.6, 13: 0.55, 14: 0.65 })[n] || 1,
+  swarm: 1.3, // a swarm is at most this many times the robots the wave would have had. Runners are cheap, so the budget alone buys far more
 };
 export const BREACH_WAVE = 2; // the first time robots dig in, before drillers turn up
 export const REACH = 1.9 * T;

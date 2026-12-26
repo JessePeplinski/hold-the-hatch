@@ -1548,15 +1548,17 @@ export class World {
     const meal = this.mealNeed;
     this.feast = this.stew >= meal;
     if (this.feast) { this.stew = Math.min(this.stew - meal, meal); this.news.push(`The crew ate well. ${MEAL.text} this wave`); }
-    let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded) * RAMP.count(n, this.fielded);
+    let budget = (8 + 6 * n + 1.3 * n ** 1.8) * (0.45 + 0.3 * this.fielded) * RAMP.count(n, this.fielded) * RAMP.ease(n);
     const list = [];
     const { titan, minis } = bossesFor(n);
     if (titan) budget = Math.min(budget * 0.4, TITAN.crowd(this.fielded)); // the Titan is the fight, not the crowd around it
     else if (minis.length) budget *= 0.55;
-    const pool = this.event === "swarm" ? ["runner"] : Object.keys(BOTS).filter((k) => BOTS[k].from <= n);
+    const usual = Object.keys(BOTS).filter((k) => BOTS[k].from <= n), swarm = this.event === "swarm", pool = swarm ? ["runner"] : usual;
     const weight = (k) => (k === "scuttler" ? 5 : k === "runner" ? 3 : k === "brute" ? 1.3 : k === "bomber" ? 2 : k === "driller" || k === "welder" || k === "mortar" ? 0.8 : k === "jammer" ? 0.5 : 1.6) * (BOTS[k].from === n ? 2.5 : 1);
     const total = pool.reduce((a, k) => a + weight(k), 0);
-    while (budget > 0 && list.length < 420) {
+    const each = usual.reduce((a, k) => a + weight(k) * BOTS[k].cost, 0) / usual.reduce((a, k) => a + weight(k), 0); // what one robot costs this wave, on average
+    const most = Math.min(420, swarm ? Math.ceil((budget / each) * RAMP.swarm) : 420);
+    while (budget > 0 && list.length < most) {
       let r = this.rand() * total, k = pool[0];
       for (const q of pool) if ((r -= weight(q)) <= 0) { k = q; break; }
       list.push(k);

@@ -16,7 +16,7 @@
 | The town | `opengame-maps` | The town tests in `test/game.test.js`, `npm run balance`, `node test/town.mjs`, `node test/edge.mjs` |
 | Robots and bosses | `opengame-enemies` | `npm test`, `node test/titan.mjs`, `node test/raid.mjs` |
 | Rooms and joining | `opengame-multiplayer`, `durable-objects` | `node test/browser.mjs`, `node test/lobby.mjs`, `node test/load.mjs` |
-| Menus and HUD | `opengame-front-end`, `opengame-mobile` | Screenshots at desktop and phone sizes |
+| Menus and HUD | `opengame-front-end`, `opengame-mobile` | `node test/hud.mjs`, `node test/banner.mjs`, `node test/shoot.mjs`, screenshots at desktop and phone sizes |
 | Overview, first steps and pings | `opengame-front-end`, `opengame-mobile`, `opengame-multiplayer` | The ping and first steps tests in `test/game.test.js`, `node test/guide.mjs` |
 | Sound | `opengame-audio` | `node test/music.mjs`, `node test/mute.mjs`, and a person listening |
 | Logs and error reports | `opengame-stability`, `workers-best-practices` | The note and error report tests in `test/game.test.js`, `node test/report.mjs` |

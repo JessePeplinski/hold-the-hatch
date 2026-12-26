@@ -1061,6 +1061,11 @@ export class Renderer {
       if (say) { if (say.t < now) this.says.delete(p.id); else { c.font = `700 ${14 * z}px "Barlow Semi Condensed"`; const w = Math.max(...say.lines.map((s) => c.measureText(s).width)) + 18, gap = 17 * z, up = (say.lines.length - 1) * gap; c.fillStyle = "#f3e7c9"; c.beginPath(); c.roundRect(x - w / 2, y - 48 - up, w, 24 + up, 6); c.moveTo(x - 5, y - 25); c.lineTo(x, y - 18); c.lineTo(x + 5, y - 25); c.fill(); c.fillStyle = "#1a1612"; say.lines.forEach((s, n) => c.fillText(s, x, y - 31 - up + n * gap)); } }
     }
     this.text = this.text.filter((t) => { t.t -= dt; t.h += dt * 30; if (t.l === L && t.t > 0) { const [x, y] = this.screen(t.x, t.y, t.h); c.globalAlpha = Math.min(1, t.t * 2); label(t.s, x, y, t.color, 16); c.globalAlpha = 1; } return t.t > 0; });
+    // Who the Shoot button is aimed at. Drawn over the world, because a glowing ring washes out on bright ground.
+    if (ui.aim && !ui.aim.dead && ui.aim.l === L) {
+      const [x, y] = this.screen(ui.aim.rx, ui.aim.ry, ui.aim.lift || 0), r = ((ui.aim.r || 9) + 8) * this.zoom;
+      for (const [w, color] of [[5, "rgba(20,8,6,.6)"], [2.5, "#ff3b28"]]) { c.lineWidth = w; c.strokeStyle = color; c.beginPath(); c.ellipse(x, y, r, r * 0.85, 0, 0, TAU); c.stroke(); }
+    }
     if (ui.hint) { const [x, y] = this.screen(ui.hint.x, ui.hint.y); c.font = `700 ${15 * z}px "Barlow Semi Condensed"`; const half = Math.min(this.w / 2, c.measureText(ui.hint.s).width / 2 + 6); label(ui.hint.s, Math.max(half, Math.min(this.w - half, x)), y + 8, "#fff3d0", 15); }
     if (me && !L && v.phase !== "over") this.arrows(v, now);
     if (!me) return;

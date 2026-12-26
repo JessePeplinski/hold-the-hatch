@@ -152,8 +152,9 @@ select { font: 700 17px/1.1 "Barlow Semi Condensed", system-ui, sans-serif; colo
 #vote > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #vote button { display: grid; gap: 5px; text-align: left; padding: 12px; border: 2px solid var(--line); align-content: start; line-height: 1.15; } #vote button span { font-weight: 500; font-size: 14px; color: var(--dim); } #vote button em { font-style: normal; color: var(--sign); font-size: 14px; } #vote button[aria-pressed=true] { border-color: var(--sign); }
 #shout { left: 12px; bottom: 154px; display: grid; gap: 4px; background: var(--panel); border-radius: 8px; padding: 8px; } #shout button { text-align: left; padding: 9px 12px; font-size: 15px; }
-#banner { left: 50%; top: 27%; transform: translateX(-50%); text-align: center; width: 92vw; animation: pop .3s; } #banner b { display: block; font: 400 clamp(40px, 7vw, 84px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-shadow: 0 3px 0 #1c1708, 0 0 24px rgba(0,0,0,.7); } #banner span { font-size: 20px; font-weight: 700; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
-#banner.bad b { color: #ff6a58; }
+/* placeBanner in main.js finds it a clear spot. */
+#banner { left: 0; top: 27%; text-align: center; width: max-content; pointer-events: none; animation: pop .3s; } #banner :is(b, span) { display: block; width: max-content; max-width: 100%; margin: 0 auto; } #banner b { font: 400 clamp(40px, 7vw, 84px)/1 "Saira Stencil One", Impact, sans-serif; color: var(--sign); text-shadow: 0 3px 0 #1c1708, 0 0 24px rgba(0,0,0,.7); } #banner span { font-size: 20px; font-weight: 700; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
+#banner.bad b { color: #ff6a58; } #banner.small b { font-size: 28px; } #banner.bare span { display: none; } #banner.small span { font-size: 15px; line-height: 1.15; }
 /* Robots inside the bunker. Only opacity moves, slowly, so nothing strobes. */
 #raid { background: #a3231a; color: #fff; border-radius: 6px; padding: 6px 8px 7px; display: grid; gap: 1px; font-size: 15px; font-weight: 700; line-height: 1.2; animation: pop .3s; } #raid b { font: 400 22px/1.1 "Saira Stencil One", Impact, sans-serif; } #raidGo { color: #ffe08a; }
 #raidGlow { inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 12px rgba(229,72,58,.85); animation: raid 1.6s ease-in-out infinite alternate; }
@@ -162,7 +163,7 @@ select { font: 700 17px/1.1 "Barlow Semi Condensed", system-ui, sans-serif; colo
 .touch #raid { font-size: 12px; padding: 4px 5px 5px; } .touch #raid b { font-size: 16px; } .touch #raidGlow { box-shadow: inset 0 0 50px 6px rgba(229,72,58,.85); }
 @keyframes pop { from { opacity: 0; scale: 1.25; } }
 .stick { position: absolute; bottom: 26px; width: 120px; height: 120px; border-radius: 50%; background: rgba(243,231,201,.12); border: 2px solid rgba(243,231,201,.3); } .stick i { position: absolute; left: 35px; top: 35px; width: 46px; height: 46px; border-radius: 50%; background: rgba(243,231,201,.55); }
-#touch { inset: 0; } #moveStick { left: 24px; } #aimStick { right: 24px; } #touch button { position: absolute; width: 74px; height: 74px; border-radius: 50%; padding: 0; font-size: 15px; } #tWork { right: 154px; bottom: 26px; background: var(--sign); color: #1c1708; touch-action: none; } #tHatch { right: 118px; bottom: 112px; background: var(--teal); color: #08201c; }
+#touch { inset: 0; } #moveStick { left: 24px; } #touch button { position: absolute; width: 74px; height: 74px; border-radius: 50%; padding: 0; font-size: 15px; } #tWork { right: 154px; bottom: 26px; background: var(--sign); color: #1c1708; touch-action: none; } #tHatch { right: 118px; bottom: 112px; background: var(--teal); color: #08201c; }
 dialog { margin: auto; border: 0; border-radius: 12px; background: #1b202b; color: var(--paper); padding: 22px; width: min(560px, 94vw); max-height: 92vh; overflow: auto; } dialog::backdrop { background: rgba(10,12,18,.6); } dialog[open] { display: grid; gap: 14px; } dialog h2 { font-size: 22px; color: var(--paper); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; } dt { font-weight: 700; color: var(--sign); } dd { margin: 0; } .note { color: var(--dim); }
 #end h1 { font-size: clamp(38px, 6vw, 68px); } #endSub { font-size: 20px; }
@@ -236,14 +237,14 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .touch #larder { display: none; } /* no room, and the job list says how much meat is waiting */
 .touch #stock div { padding: 3px 8px 3px 3px; grid-template-columns: 22px auto; } .touch #stock canvas { width: 22px; height: 22px; } .touch #stock b { font-size: 15px; } .touch #stock span { font-size: 11px; }
 .touch #clock { width: min(210px, 32vw); padding: 5px 9px 7px; gap: 4px; } .touch #phase { font-size: 15px; } .touch #time { font-size: 17px; } .touch #sub { font-size: 11px; } .touch #ready { padding: 9px 10px; font-size: 17px; } .touch #vote { top: 128px; } .touch #vote button { padding: 8px; font-size: 14px; } .touch #shout { left: 166px; top: 60px; bottom: auto; }
-.touch #tWork { bottom: 96px; right: 150px; }
+.touch #tWork { bottom: 96px; right: 150px; } .touch #tShoot { right: 20px; bottom: 30px; width: 108px; height: 108px; font-size: 21px; background: #c93a2b; color: #fff; touch-action: none; } .touch #tShoot:active { background: #e8604c; }
 .touch #tJump { right: 40px; bottom: 150px; width: 56px; height: 56px; font-size: 14px; background: #56606f; } .touch #tNade { right: 122px; bottom: 176px; width: 56px; height: 56px; background: #6d3a2c; font-size: 14px; } .touch #tHatch { right: 186px; bottom: 176px; width: 62px; height: 62px; font-size: 14px; } .touch :is(#tTurn, #tLoad) { right: 232px; bottom: 96px; width: 62px; height: 62px; background: #56606f; font-size: 14px; }
 /* On phones the build row takes the gear row's place, with a Done button to come back. */
 .touch #gear { left: 160px; right: 130px; bottom: 6px; width: auto; transform: none; overflow-x: auto; justify-content: safe center; pointer-events: auto; touch-action: pan-x; } .touch.touch #guns > *, .touch.touch #gear > :not(#guns) { flex: none; width: 54px; height: 56px; font-size: 11px; touch-action: pan-x; } .touch #gear canvas { width: 30px; height: 30px; } .touch #gear b { font-size: 13px; right: 4px; top: 2px; } .touch #gNade, .touch #craftBtn { margin-left: 2px; }
 .touch #gear #buildBtn { position: sticky; right: 0; } .touch #gear #craftBtn { position: sticky; right: 58px; z-index: 1; } .touch #gear #buildBtn { z-index: 1; } .touch #gear #craftBtn, .touch #gear #buildBtn:not(.nudge) { background: #171b25; } /* solid, because the rest of the row slides under them */
 .touch #boss { top: 84px; width: 34vw; } .touch #boss b { font-size: 15px; } .touch #boss div { height: 10px; } .touch #craft { transform: none; left: 8px; right: 8px; top: 8px; bottom: auto; width: auto; max-height: calc(100vh - 16px); z-index: 6; } .touch #craft canvas { width: 36px; height: 36px; } .touch #craft #craftList span { display: none; }
 @media (orientation: portrait) {
-  .touch #build, .touch #gear { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tWork { bottom: 236px; } .touch #tip { bottom: 392px; }
+  .touch #build, .touch #gear { left: 6px; right: 6px; bottom: 6px; } .touch .stick { bottom: 104px; } .touch #tShoot { bottom: 110px; } .touch #tWork { bottom: 236px; } .touch #tip { bottom: 392px; }
   .touch #chat { left: 6px; bottom: 232px; width: 200px; } .touch #chat.open { left: 6px; right: 6px; }
   .touch #stock { left: 6px; gap: 3px; } .touch #stock div { padding: 3px 5px 3px 3px; grid-template-columns: 18px auto; column-gap: 3px; } .touch #stock canvas { width: 18px; height: 18px; } .touch #stock b { font-size: 14px; }
   .touch #clock { top: 58px; width: 150px; left: 6px; transform: none; } .touch #self { top: 194px; } .touch #jobs { top: 304px; } .touch #boss { top: 186px; left: auto; right: 8px; transform: none; width: calc(100vw - 180px); } .touch #craft #craftList { grid-template-columns: repeat(2, 1fr); }
@@ -255,7 +256,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (max-width: 389px) and (orientation: portrait) { .touch #stock { gap: 2px; } .touch #stock div { padding: 3px 3px 3px 2px; grid-template-columns: 14px auto; column-gap: 2px; } .touch #stock canvas { width: 14px; height: 14px; } .touch #stock b { font-size: 12px; } .touch .tools { top: 28px; right: 106px; width: 46px; } .touch .tools button { padding: 7px 0; font-size: 10px; } }
 @media (prefers-reduced-motion: reduce) { #banner, #raid, #raidGlow { animation: none; } }
 @media (orientation: landscape) and (max-width: 950px) { .touch #stock { left: 8px; gap: 2px; } .touch #stock div { padding: 3px 4px 3px 3px; grid-template-columns: 17px auto; column-gap: 3px; } .touch #stock canvas { width: 17px; height: 17px; } .touch #stock b { font-size: 13.5px; } }
-@media (orientation: landscape) { .touch.raided #boss { top: 156px; } .touch.raided #banner { top: 52%; } }
+@media (orientation: landscape) { .touch.raided #boss { top: 156px; } }
 
 /* Your job's ability: a dark cover drains away as it comes back, then the edge lights up in your job's color. */
 #gear #gSkill { margin-left: 8px; border-color: var(--c); overflow: hidden; } #gSkill::after { content: ""; position: absolute; inset: auto 0 0; height: var(--left, 0%); background: rgba(8,10,16,.66); pointer-events: none; }
@@ -299,3 +300,9 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 /* On phones it takes the gear row's place and the buttons step aside, so the ground is clear to tap. */
 .touch .pinging #gear, .touch .pinging #tip { display: none; } .touch .pinging #touch button { visibility: hidden; }
 .touch #pingBar { bottom: 6px; padding: 5px 6px; gap: 4px; flex-wrap: nowrap; } .touch #pingBar p { position: absolute; bottom: 100%; left: 0; right: 0; padding-bottom: 4px; font-size: 15px; text-shadow: 0 1px 3px #000, 0 0 5px #000; } .touch #pingBar button { min-height: 46px; padding: 8px 9px; font-size: 14px; }
+
+/* Voting on a phone: cards win over the buttons and sticks, then fold away once you have picked. */
+.touch #vote { z-index: 3; } #touch button.under { visibility: hidden; }
+#vote #voted { display: flex; align-items: center; gap: 8px; padding: 9px 10px; font-size: 14px; border-color: var(--sign); } #vote #voted[hidden] { display: none; } #voted span { text-decoration: underline; }
+.touch #vote.done { width: max-content; padding: 4px; left: 166px; transform: none; } #vote.done > :not(#voted) { display: none; }
+@media (orientation: portrait) { .touch #vote.done { left: auto; right: 8px; } }

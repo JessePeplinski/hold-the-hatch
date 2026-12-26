@@ -12,7 +12,7 @@ export const CARDS = [
   { title: "Scrap builds everything", pics: ["wall", "steel", "gate"], look: (V) => [...V.players.values()].find((p) => p.l === 1 && p.act) || kind(V, "press", "gen", "garden"),
     text: (touch) => `Dig underground for scrap. The whole crew shares it. ${touch ? "Tap Build, place something, then hold Work" : "Press B, place something, then hold E"} beside it to finish it.` },
   { title: "Loot better guns", pics: ["pistol", "rifle", "sniper"], look: (V) => kind(V, "press") || V.main,
-    text: (touch) => `You start with a pistol. Better guns are lying around the shelter, inside the town and in supply drops. ${touch ? "Hold Work" : "Hold E"} by a glowing one to take it. They all reload from the crew's shared ammo, and an ammo press makes more.` },
+    text: (touch) => `You start with a pistol. Better guns are lying around the shelter, inside the town and in supply drops. ${touch ? "Hold Work" : "Hold E"} by a glowing one to take it. ${touch ? "Hold Shoot to fire at the nearest robot. " : ""}They all reload from the crew's shared ammo, and an ammo press makes more.` },
   { title: "Power and food", pics: ["gen", "tesla", "garden"], look: (V) => kind(V, "garden") || kind(V, "gen"),
     text: () => `Turrets and tesla coils need power, from generators underground or solar panels up top. Everyone eats ${FOOD.each} food when a wave starts, so keep the garden growing and search the town for more.` },
   { title: "Stick together", pics: ["band", "nade", "medbay"], look: (V) => V.main,

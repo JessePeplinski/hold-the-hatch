@@ -1,5 +1,5 @@
 import { report, watch } from "./report.js"; // first, so it hears errors from everything below
-import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, SOLAR, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
+import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, SOLAR, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, NADE, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
 import { suggest, shortlist, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
@@ -134,8 +134,8 @@ function receive(m) {
     go("play");
     if (!m.over && !steps && !store.get("hatch-stepped")) startSteps();
     if (m.over) finish(m.over);
-    else if (V.won) banner("Endless mode", `You made it to dawn. Now see how far past wave ${WIN_WAVE} you get`);
-    else if (!V.wave) banner(MAPS[V.map].name, `${MAPS[V.map].text} Hold through wave ${WIN_WAVE} to win`);
+    else if (V.won) banner("Endless mode", `You made it to dawn. Now see how far past wave ${WIN_WAVE} you get`, false, 400);
+    else if (!V.wave) banner(MAPS[V.map].name, `${MAPS[V.map].text} Hold through wave ${WIN_WAVE} to win`, false, 400);
   } else if (m.k === "d" && V.live && !demo) {
     const phase = V.phase, event = V.event;
     V.delta(m, crew);
@@ -467,14 +467,50 @@ function arrive(m) {
   if (n < 0 || seen.has(n)) return;
   seen.add(n); const d = PLACES[V.places[n][0]]; feed(`${d.name}. Search it for ${d.find}`);
 }
-let bannerTimer = 0;
-function banner(title, text, bad) {
+let bannerTimer = 0, bannerWait = 0;
+// `wait`: ms to hold back while a new game fills in the panels it has to stay clear of.
+function banner(title, text, bad, wait = 0) {
   const b = $("banner");
-  b.hidden = true; void b.offsetWidth; b.hidden = false;
-  b.className = bad ? "bad" : "";
-  b.firstChild.textContent = title; b.lastChild.textContent = text;
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => (b.hidden = true), 3600);
+  clearTimeout(bannerTimer); clearTimeout(bannerWait);
+  b.hidden = true;
+  bannerWait = setTimeout(() => {
+    b.className = bad ? "bad" : "";
+    b.firstChild.textContent = title; b.lastChild.textContent = text;
+    if (playing()) hud(); // so the vote and the rest are up to date
+    b.hidden = false; placeBanner();
+    bannerTimer = setTimeout(() => (b.hidden = true), 3600);
+  }, wait);
+}
+// Puts the banner in the clear spot nearest its usual place, off every panel, button and you. On a narrow phone that can be
+// beside the panels on the left. The words shrink if nothing else fits, then lose their
+// second line. The faint thumbsticks count for little, because touches go through the words.
+function placeBanner() {
+  const b = $("banner"), vw = innerWidth, vh = innerHeight, home = vh * 0.27;
+  const taken = [...document.querySelectorAll("#hud > :not(#banner, #touch, #corner, #feed, #chat, #jobs, #wheel, #raidGlow), #corner > *, #feed > *, #chatLog > *, #chatForm, #jobs > *, #touch > *")]
+    .map((n) => { const r = n.getBoundingClientRect(), trim = n.matches("#touch button") ? r.width * 0.14 : 0; return { left: r.left + trim, right: r.right - trim, top: r.top + trim, bottom: r.bottom - trim, cost: n.classList.contains("stick") ? 0.05 : 1 }; }) // the corners of a round button are empty
+    .filter((r) => r.right > r.left && r.bottom > r.top);
+  if (me()) { const [x, y] = R.screen(body.x, body.y, 10); taken.push({ left: x - 26, right: x + 26, top: y - 36, bottom: y + 40, cost: 0.5 }); }
+  const side = Math.max(0, ...taken.filter((r) => r.left < 20 && r.right < vw * 0.5 && r.top < vh * 0.6).map((r) => r.right));
+  const size = (c) => { b.classList.remove("small", "bare"); if (c) b.classList.add(...c.split(" ")); };
+  let best = null;
+  for (const [small, from] of [["", 0], ["", side], ["small", 0], ["small", side], ["small bare", 0]]) {
+    size(small);
+    b.style.maxWidth = `${Math.min(760, vw - from - 16)}px`;
+    const w = b.offsetWidth, h = b.offsetHeight, x = from + (vw - from - w) / 2;
+    const lines = [...b.children].map((n) => ({ left: x + n.offsetLeft - 3, right: x + n.offsetLeft + n.offsetWidth + 3, top: n.offsetTop - 3, bottom: n.offsetTop + n.offsetHeight + 3 }));
+    let here = null;
+    for (let y = 8; y + h < vh - 8; y += 2) {
+      let over = 0;
+      for (const l of lines) for (const r of taken) over += r.cost * Math.max(0, Math.min(l.right, r.right) - Math.max(l.left, r.left)) * Math.max(0, Math.min(y + l.bottom, r.bottom) - Math.max(y + l.top, r.top));
+      const off = Math.abs(y - home);
+      if (!here || over < here.over || (over === here.over && off < here.off)) here = { over, off, small, from, x, y };
+    }
+    if (here && (!best || here.over < best.over)) best = here;
+    if (best && !best.over) break;
+  }
+  if (!best) return;
+  size(best.small);
+  b.style.maxWidth = `${Math.min(760, vw - best.from - 16)}px`; b.style.left = `${best.x}px`; b.style.top = `${best.y}px`;
 }
 function phaseChanged(old) {
   if (V.phase === "wave") {
@@ -547,7 +583,7 @@ function skill() {
   if (m.rest) { play("no"); return flashTip(`${SKILLS[m.role].name} is back in ${m.rest} seconds`); }
   if (m.kit) return stow();
   if (building || buildOpen) toggleBuild(false);
-  keys.delete("KeyE"); workHeld = false; tapped = 0; rightJob = ""; // hands off whatever they were working on
+  keys.delete("KeyE"); letGo(); tapped = 0; rightJob = ""; // hands off whatever they were working on
   wishKit(m, true); send("q", 1);
   play("put");
 }
@@ -567,23 +603,25 @@ function kitDown(m, p, ax, ay) {
   const [x, y] = V.kitSpot({ ...p, inp: { ax, ay } });
   return { ax, ay, x, y, r: KIT_AREA[p.role], no: V.kitNo(p, null, x, y) };
 }
-// Thumbs point a direction, so the nearest one that way counts.
-function kitStick(m, [px, py]) {
-  const pull = Math.min(1, Math.hypot(px, py)), p = holder(m), far = KIT_REACH[m.role] || SKILL.kit.drop;
-  if (pull < 0.35) return null;
-  const tx = body.x + px * far, ty = body.y + py * far;
-  let best = m.role === "sparky" ? V.kitFriend(p, tx, ty) : null, bd = 1e9;
-  if (!best) for (const o of (m.role === "builder" ? V.structs : V.players).values()) {
-    const dx = o.x - body.x, dy = o.y - body.y, d = Math.hypot(dx, dy), off = Math.atan2(dy, dx) - Math.atan2(py, px);
-    if (d < bd && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.45 && V.kitFriend(p, o.x, o.y) === o) (bd = d), (best = o);
+// The Use button on a phone picks for you: robots for things that are thrown, then whoever or whatever needs it most nearby,
+// or else the ground in front of you.
+function kitAuto(m) {
+  const p = holder(m), far = KIT_REACH[m.role], ahead = (d) => kitDown(m, p, body.x + Math.cos(m.aim) * d, body.y + Math.sin(m.aim) * d);
+  if (far) { const e = foe(m, far); return e ? kitDown(m, p, e.rx, e.ry) : ahead(far * 0.7); }
+  if (m.role === "gunner") return ahead(SKILL.kit.drop); // your own gun. Tap a friend to load theirs
+  if (m.role === "sparky") { const q = V.kitFriend(p, body.x, body.y); return q ? { who: q, ax: q.x, ay: q.y } : ahead(SKILL.kit.drop); }
+  let best = null, bd = 1e9;
+  for (const o of (m.role === "builder" ? V.structs : V.players).values()) {
+    const d = Math.hypot(o.x - body.x, o.y - body.y) + (m.role !== "medic" ? 0 : o.down ? -1e4 : o.hp * 10);
+    if (d < bd && V.kitFriend(p, o.x, o.y) === o) (bd = d), (best = o);
   }
-  return best ? { who: best, ax: best.x, ay: best.y } : kitDown(m, p, tx, ty);
+  return best ? { who: best, ax: best.x, ay: best.y } : ahead(SKILL.kit.drop * 0.6);
 }
 // What using it does, in words.
 function kitSays(m, { who, no }) {
   if (no) return no;
-  const it = SKILLS[m.role].name.toLowerCase(), go = isTouch ? "Let go to" : "Click to";
-  if (who === m) return `${go} load your own gun, or pick a friend`;
+  const it = SKILLS[m.role].name.toLowerCase(), go = isTouch ? "Tap Use to" : "Click to";
+  if (who === m) return `${go} load your own gun, or ${isTouch ? "tap" : "pick"} a friend`;
   if (!who) return `${go} ${KIT_REACH[m.role] ? "throw" : "set down"} the ${it}`;
   if (who.k) return `${go} ${m.role === "sparky" ? "charge" : "mend"} the ${BUILD[who.k].name.toLowerCase()}${who.l === 2 || who.l === m.l ? "" : m.l ? " up top" : " down below"}`;
   return `${go} ${{ medic: who.down ? "help up" : "patch up", cook: "feed" }[m.role] || "load up"} ${who.name}`;
@@ -773,18 +811,29 @@ function jobs(eaters, goal) {
     el("ul", {}, ...list.map((o) => el("li", { className: o.hot ? "hot" : "", textContent: o.text }))),
   ] : [])));
 }
-let voteSig = "", myVote = -1;
+let voteSig = "", myVote = -1, revote = false;
+// On a phone the cards can land on the round buttons. Those hide until you have voted, when the cards fold into one line.
+function clearVote() {
+  const r = $("vote").getBoundingClientRect();
+  for (const b of $("touch").querySelectorAll("button")) { const q = b.getBoundingClientRect(); b.classList.toggle("under", r.width > 0 && !(workHeld && b.id === "tWork") && !(shootHeld && b.id === "tShoot") && q.left < r.right && r.left < q.right && q.top < r.bottom && r.top < q.bottom); }
+}
+$("voted").onclick = () => { revote = true; play("ui"); drawVote(); };
 function drawVote() {
   const v = V.vote;
   show("vote", !!v && !!me());
-  if (!v) { voteSig = ""; myVote = -1; return; }
+  if (!v) { voteSig = ""; myVote = -1; if (isTouch) clearVote(); return; }
   const [cards, counts, left] = v, box = $("vote").lastElementChild;
   setText($("voteLeft"), `${left}s`);
   if (voteSig !== cards.join()) {
-    voteSig = cards.join();
-    box.replaceChildren(...cards.map((id, i) => { const u = UPGRADES.find((q) => q.id === id), b = el("button", { type: "button" }, el("b", { textContent: u.name }), el("span", { textContent: u.text }), el("em")); b.onclick = () => { myVote = i; send("v", i); play("ui"); drawVote(); }; return b; }));
+    voteSig = cards.join(); myVote = -1; revote = false;
+    box.replaceChildren(...cards.map((id, i) => { const u = UPGRADES.find((q) => q.id === id), b = el("button", { type: "button" }, el("b", { textContent: u.name }), el("span", { textContent: u.text }), el("em")); b.onclick = () => { myVote = i; revote = false; send("v", i); play("ui"); drawVote(); }; return b; }));
   }
   [...box.children].forEach((b, i) => { setText(b.lastChild, counts[i] === 1 ? "1 vote" : `${counts[i]} votes`); b.setAttribute("aria-pressed", myVote === i); });
+  if (!isTouch) return;
+  const done = myVote >= 0 && !revote;
+  $("vote").classList.toggle("done", done); show("voted", done);
+  if (done) setText($("voted").firstChild, `${UPGRADES.find((u) => u.id === cards[myVote]).name}, ${left}s`);
+  clearVote();
 }
 function finish(m) {
   closeDialogs();
@@ -888,7 +937,7 @@ function pingWheel(now) {
   [...box.children].forEach((b, n) => b.classList.toggle("on", n === i));
 }
 // The Ping button: pick a label if you like, then tap the spot.
-function armPing(on = !arming) { arming = on; armed = null; show("pingBar", on); $("hud").classList.toggle("pinging", on); workHeld = false; $("pingBtn").setAttribute("aria-pressed", on); if (on) { toggleBuild(false); show("shout", false); show("craft", false); } markPings(); }
+function armPing(on = !arming) { arming = on; armed = null; show("pingBar", on); $("hud").classList.toggle("pinging", on); letGo(); $("pingBtn").setAttribute("aria-pressed", on); if (on) { toggleBuild(false); show("shout", false); show("craft", false); } markPings(); }
 const markPings = () => { for (const b of $("pingKinds").children) b.setAttribute("aria-pressed", (b.dataset.kind || null) === armed); };
 $("pingKinds").append(...[["", "Auto"], ...["robots", "build", "help"].map((k) => [k, isTouch ? PINGS[k].text.split(" ")[0] : PINGS[k].text])].map(([k, text]) => { const b = el("button", { type: "button", textContent: text, onclick: () => { armed = k || null; play("ui"); markPings(); } }); b.dataset.kind = k; return b; }));
 $("pingBtn").onclick = (e) => { armPing(); play("ui"); e.currentTarget.blur(); };
@@ -1026,26 +1075,60 @@ const toggleMute = () => { const on = !isMuted("sound") || !isMuted("music"); fo
 markMutes();
 $("help").onclick = () => $("helpBox").showModal(); $("crewBtn").onclick = () => $("crewBox").showModal();
 $("scoreBtn").onclick = (e) => { showBoard($("board").hidden); play("ui"); e.currentTarget.blur(); }; $("boardShut").onclick = () => showBoard(false); $("crewScores").onclick = () => { $("crewBox").close(); showBoard(true); };
-$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = () => { stow(); send("n"); }; $("gSkill").onclick = skill; $("gBand").onclick = () => { stow(); send("h"); }; $("tTurn").onclick = () => turn(); $("tLoad").onclick = () => { stow(); reload(); };
-for (const [id, f] of [["tJump", jump], ["tNade", () => { stow(); send("n"); }]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
+$("buildBtn").onclick = () => { toggleBuild(); play("ui"); }; $("craftBtn").onclick = () => toggleCraft(); $("craftShut").onclick = () => show("craft", false); $("gNade").onclick = throwNade; $("gSkill").onclick = skill; $("gBand").onclick = () => { stow(); send("h"); }; $("tTurn").onclick = () => turn(); $("tLoad").onclick = () => { stow(); reload(); };
+for (const [id, f] of [["tJump", jump], ["tNade", throwNade]]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); f(); });
 $("ready").onclick = (e) => { e.currentTarget.blur(); send("r"); }; $("talk").onclick = () => show("shout", $("shout").hidden); $("tHatch").onclick = () => send("f");
 addEventListener("resize", () => R.resize());
 
-const sticks = { move: [0, 0], aim: [0, 0] };
-let workHeld = false;
+let stick = [0, 0], workHeld = false, shootHeld = false;
+const letGo = () => { workHeld = shootHeld = false; };
+// Who the Shoot button aims at: the nearest robot in reach, or an animal if there are none. Dirt gets in the way underground.
+// It stays on the same one unless another is clearly closer, so your aim doesn't flicker.
+let aimed = null;
+function foe(m, reach, animals = false) {
+  for (const list of animals ? [V.robots, V.animals] : [V.robots]) {
+    let best = null, bd = 1e9;
+    for (const e of list.values()) {
+      if (e.l !== m.l || e.dead) continue;
+      const far = Math.hypot(e.rx - body.x, e.ry - body.y), d = far * (e === aimed ? 0.75 : 1) * (e.k === "seg" ? 1.3 : 1);
+      if (d < bd && far - (e.r || 9) <= reach && clearTo(m.l, e.rx, e.ry)) (bd = d), (best = e);
+    }
+    if (best) return best;
+  }
+  return null;
+}
+function clearTo(l, x, y) {
+  if (!l) return true;
+  const d = Math.hypot(x - body.x, y - body.y);
+  for (let k = 12; k < d; k += 10) if (V.terr[1][Math.floor((body.y + ((y - body.y) * k) / d) / T) * W + Math.floor((body.x + ((x - body.x) * k) / d) / T)]) return false;
+  return true;
+}
+function gunReach(m) {
+  const s = V.structs.get(V.grid[m.l][Math.floor(body.y / T) * W + Math.floor(body.x / T)]), w = inHand(m);
+  return w.range * T * (s && BUILD[s.k].post && s.done >= 1 && !w.melee ? BUILD[s.k].post.reach : 1);
+}
+// On a phone a grenade goes to the nearest robot, or a few steps ahead of you.
+function throwNade() {
+  const m = me(); stow();
+  if (isTouch && m && !m.down) { const e = foe(m, NADE.reach), r = Math.round; send("i", r(body.x * 10) / 10, r(body.y * 10) / 10, r(e ? e.rx : body.x + Math.cos(m.aim) * 5 * T), r(e ? e.ry : body.y + Math.sin(m.aim) * 5 * T), 0); }
+  send("n");
+}
 if (isTouch) {
   show("touch", true);
-  for (const [id, k] of [["moveStick", "move"], ["aimStick", "aim"]]) {
-    const n = $(id), knob = n.firstElementChild; let pid = null;
+  {
+    const n = $("moveStick"), knob = n.firstElementChild; let pid = null;
     n.style.pointerEvents = "auto"; n.style.touchAction = "none";
-    const set = (e) => { const b = n.getBoundingClientRect(); let x = (e.clientX - b.left - b.width / 2) / 46, y = (e.clientY - b.top - b.height / 2) / 46; const d = Math.hypot(x, y); if (d > 1) (x /= d), (y /= d); sticks[k] = [x, y]; knob.style.transform = `translate(${x * 36}px,${y * 36}px)`; };
+    const set = (e) => { const b = n.getBoundingClientRect(); let x = (e.clientX - b.left - b.width / 2) / 46, y = (e.clientY - b.top - b.height / 2) / 46; const d = Math.hypot(x, y); if (d > 1) (x /= d), (y /= d); stick = [x, y]; knob.style.transform = `translate(${x * 36}px,${y * 36}px)`; };
     n.addEventListener("pointerdown", (e) => { wake(); pid = e.pointerId; n.setPointerCapture(pid); set(e); });
     n.addEventListener("pointermove", (e) => { if (e.pointerId === pid) set(e); });
-    const end = (e) => { if (e.pointerId === pid) { pid = null; const m = me(); if (k === "aim" && m?.kit && e.type === "pointerup") useKit(m, kitStick(m, sticks.aim)); sticks[k] = [0, 0]; knob.style.transform = ""; } };
-    n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
+    const end = (e) => { if (e.pointerId === pid) { pid = null; stick = [0, 0]; knob.style.transform = ""; } };
+    n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end); n.addEventListener("lostpointercapture", end);
   }
   $("tWork").addEventListener("pointerdown", (e) => { wake(); stow(); workHeld = true; $("tWork").setPointerCapture(e.pointerId); });
-  for (const t of ["pointerup", "pointercancel"]) $("tWork").addEventListener(t, () => (workHeld = false));
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) $("tWork").addEventListener(t, () => (workHeld = false));
+  $("tShoot").addEventListener("pointerdown", (e) => { e.preventDefault(); wake(); const m = me(); if (m?.kit) return useKit(m, kitAuto(m)); shootHeld = true; $("tShoot").setPointerCapture(e.pointerId); });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) $("tShoot").addEventListener(t, () => (shootHeld = false));
+  addEventListener("blur", letGo); document.addEventListener("visibilitychange", letGo);
 }
 
 let painted = "", stroke = null;
@@ -1106,7 +1189,7 @@ function control(dt, now) {
     dx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
     dy = (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
   }
-  if (isTouch) [dx, dy] = sticks.move;
+  if (isTouch) [dx, dy] = stick;
   const d = Math.hypot(dx, dy);
   if (d > 0.12 && V.phase !== "over" && V.phase !== "won") {
     const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : m.kit ? 1 : WEAPONS[m.gun].walk || 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
@@ -1115,20 +1198,20 @@ function control(dt, now) {
   m.rx = body.x; m.ry = body.y; m.walk += (d > 0.12 ? 1 : 0) * dt * 14; m.moving = d > 0.12 ? 150 : 0;
   let ax, ay, fire = false, work = keys.has("KeyE") || (now < tapped && !typing()) || workHeld;
   if (isTouch) {
-    const [px, py] = sticks.aim, pull = Math.hypot(px, py);
-    let a = pull > 0.2 ? Math.atan2(py, px) : d > 0.12 ? Math.atan2(dy, dx) : m.aim;
-    fire = pull > 0.35;
-    if (fire) { // gentle aim help for thumbs
-      let best = 0.32;
-      for (const e of [...V.robots.values(), ...V.animals.values()]) if (e.l === m.l && !e.dead && Math.hypot(e.rx - body.x, e.ry - body.y) < T * 11) { const q = Math.atan2(e.ry - body.y, e.rx - body.x) - a, w = Math.abs(Math.atan2(Math.sin(q), Math.cos(q))); if (w < best) (best = w), (ax = e.rx), (ay = e.ry); }
-    }
-    if (ax === undefined) { const r = fire ? 200 : 36; ax = body.x + Math.cos(a) * r; ay = body.y + Math.sin(a) * r; }
+    const a = d > 0.12 ? Math.atan2(dy, dx) : m.aim;
+    fire = shootHeld;
+    aimed = m.down || m.kit ? null : foe(m, gunReach(m), true);
+    ui.aim = aimed;
+    // Nobody in reach: turn toward the nearest one you could walk to, or fire the way you face.
+    const e = fire && (aimed || foe(m, T * 11));
+    if (e) [ax, ay] = [e.rx, e.ry]; else { const r = fire ? 200 : 36; ax = body.x + Math.cos(a) * r; ay = body.y + Math.sin(a) * r; }
+    setText($("tShoot"), m.kit ? "Use" : "Shoot");
   } else {
     [ax, ay] = (!building && R.target(V, m.l, mouse.x, mouse.y)) || R.toWorld(mouse.x, mouse.y, building ? 0 : 12);
     if (building) { if (mouse.left) placeAt(mouse.x, mouse.y); }
     else fire = mouse.left && !typing();
   }
-  ui.kit = m.kit && !m.down ? (isTouch ? kitStick(m, sticks.aim) : kitAt(m, mouse.x, mouse.y)) : null;
+  ui.kit = m.kit && !m.down ? (isTouch ? kitAuto(m) : kitAt(m, mouse.x, mouse.y)) : null;
   if (m.kit) fire = false;
   m.aim = Math.atan2(ay - body.y, ax - body.x);
   m.inp = { ax, ay };
@@ -1170,7 +1253,7 @@ function shoot(m, ax, ay, gun) {
   const b = w.spread ? a + (Math.random() - 0.5) * w.spread : a;
   R.shot(m, gun, a, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, body.x, body.y);
 }
-const ui = { calm, hint: null, ghost: null, kit: null };
+const ui = { calm, hint: null, ghost: null, kit: null, aim: null };
 function hint(m, job, work) {
   ui.hint = null;
   const key = isTouch ? "Work" : "Hold E";
