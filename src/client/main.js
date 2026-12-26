@@ -1,7 +1,7 @@
 import { report, watch } from "./report.js"; // first, so it hears errors from everything below
 import { MAPS, WIN_WAVE, W, T, MID, SIZE, ROLES, SKILLS, SKILL, KIT_REACH, KIT_AREA, ROLE_IDS, BUILD, SOLAR, NEXT, rootOf, worth, isWall, UPGRADES, EVENTS, CALLOUTS, PINGS, CHAT_MAX, AMMO, FOOD, BOT_KINDS, bossesFor, bossName, priceOf, DIRS, PLAYER_R, PLAYER_SPEED, REACH, TERR, MAX_PLAYERS, SCORES, WEAPONS, GUNS, GEAR, NADE, ANIMALS, MEAT_MAX, JUMP, BOTS, LOOK, LOOK_KEYS, cleanLook, randomLook } from "../defs.js";
 import { World } from "../sim.js";
-import { suggest, shortlist, DUTY } from "../tasks.js";
+import { suggest, shortlist, topTask, DUTY } from "../tasks.js";
 import { slide, onTop, outward } from "../grid.js";
 import { View } from "./view.js";
 import { Renderer, Stage, icon } from "./render.js";
@@ -661,7 +661,8 @@ function skillButton(m) {
 function gear(m) {
   skillButton(m);
   for (const [id, n] of [["gNade", m.nade], ["gBand", m.band], ["gMeat", m.meat]]) { setText($(id).querySelector("b"), String(n)); $(id).classList.toggle("none", !n); }
-  show("gMeat", m.meat > 0);
+  show("gMeat", m.meat > 0); show("craftBtn", !m.down && (canCraft(m) || !$("craft").hidden));
+  if (isTouch) { show("tNade", m.nade > 0 && !m.down); setText($("tNade").lastChild, String(m.nade)); }
   const held = m.gun + m.own, max = WEAPONS[m.gun].mag;
   if (gunSeen !== held) {
     gunSeen = held;
@@ -811,12 +812,17 @@ function jobs(eaters, goal) {
   for (const key of Object.values(DUTY)) if (picks.has(key)) add(key, ...duties[key]());
   // Only yours are listed. Everybody else sees their own.
   const mine = m ? out.filter((o) => !o.key || picks.get(o.key)?.includes(m.id)) : [];
-  const lists = shortlist(mine, document.body.classList.contains("touch") ? (innerHeight < 480 ? 2 : 3) : 5), box = $("jobs");
-  const sig = here + lists.map((list) => list.map((o) => [o.text, o.hot].join()).join("|")).join("/");
+  const lists = shortlist(mine, 8), top = topTask(mine, here), more = mine.length - 1, box = $("jobs");
+  // One in the corner. The menu has them all.
+  const sig = here + (top?.text || "") + lists.map((list) => list.map((o) => [o.text, o.hot].join()).join("|")).join("/");
   show("jobs", mine.length > 0);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
-  box.replaceChildren(...lists.flatMap((list, l) => (list.length ? [
+  box.replaceChildren(...(top ? [
+    el("h2", { textContent: `Next, ${top.l ? (here ? "down here" : "down below") : here ? "up top" : "up here"}`, className: top.l === here ? "here" : "" }, ...(more ? [el("small", { textContent: `+${more} in Menu` })] : [])),
+    el("ul", {}, el("li", { className: top.hot ? "hot" : "", textContent: top.text })),
+  ] : []));
+  $("menuJobs").replaceChildren(...lists.flatMap((list, l) => (list.length ? [
     el("h2", { textContent: l ? `Needs doing ${here ? "down here" : "down below"}` : `Needs doing ${here ? "up top" : "up here"}`, className: l === here ? "here" : "" }),
     el("ul", {}, ...list.map((o) => el("li", { className: o.hot ? "hot" : "", textContent: o.text }))),
   ] : [])));
@@ -1002,7 +1008,7 @@ function drawSteps(m) {
   if (m.l) d.down = true; if (score?.[2] > 0) d.dig = true; if (score?.[3] > 0) d.build = true; if (d.pinged) d.ping = true;
   const list = stepsFor(m.role), now = list.find((k) => !d[k]), count = list.filter((k) => d[k]).length;
   if (count > (steps.count ?? count)) play("done"); steps.count = count;
-  if (!now) { endSteps(true); return banner("You're all set", "Your own tasks are at the top left from here on"); }
+  if (!now) { endSteps(true); return banner("You're all set", "Your next task is at the top left from here on"); }
   const h = help(now, V, { x: body.x, y: body.y, l: m.l, role: m.role }, isTouch, (o) => V.canLoot(doing(m), o));
   ui.mark = m.down || !h.at ? null : h.at;
   show("steps", true); document.body.classList.add("stepping");
@@ -1282,11 +1288,13 @@ function shoot(m, ax, ay, gun) {
   R.shot(m, gun, a, body.x + Math.cos(b) * reach, body.y + Math.sin(b) * reach, body.x, body.y);
 }
 const ui = { calm, hint: null, ghost: null, kit: null, aim: null, lock: null };
+let workAt = -9e9;
 function hint(m, job, work) {
   ui.hint = null;
   const key = isTouch ? "Work" : "Hold E";
   const hatch = World.prototype.hatchNear.call(V, { x: body.x, y: body.y, l: m.l });
-  if (isTouch) { show("tHatch", !!hatch && !m.down); setText($("tHatch"), m.l ? "Go up" : "Go down"); }
+  if (job || workHeld) workAt = performance.now(); // it lingers a moment, so it doesn't blink between two tiles
+  if (isTouch) { show("tWork", !m.down && performance.now() - workAt < 500); show("tHatch", !!hatch && !m.down); setText($("tHatch"), m.l ? "Go up" : "Go down"); }
   if (m.down || work || building) return;
   if (m.kit) {
     const o = ui.kit, q = o?.who, there = q && q !== m && (q.l === m.l || q.l === 2) && Math.hypot(q.x - body.x, q.y - body.y) < 8 * T;
@@ -1302,7 +1310,7 @@ function hint(m, job, work) {
     // Plain dirt only gets a label for new diggers, or it would follow you everywhere.
     if (s || job.g || job.q || job.a || buried || V.terr[m.l][job.i] !== 1 || V.wave === 0) ui.hint = { s: `${job.swap && !isTouch ? "Press E" : key} to ${verb}`, x, y: y + (s?.k === "main" ? 66 : 32), name };
   }
-  if (!ui.hint && hatch) ui.hint = { s: `${isTouch ? "Tap Hatch" : "F"} to go ${m.l ? "up to the surface" : "underground"}`, x: hatch.x, y: hatch.y + (hatch.k === "main" ? 68 : 34) };
+  if (!ui.hint && hatch) ui.hint = { s: isTouch ? `Tap Go ${m.l ? "up" : "down"}` : `F to go ${m.l ? "up to the surface" : "underground"}`, x: hatch.x, y: hatch.y + (hatch.k === "main" ? 68 : 34) };
   else if (ui.hint && hatch && !isTouch && job?.s?.k === "main") ui.hint.s += ", F to go " + (m.l ? "up" : "down");
 }
 

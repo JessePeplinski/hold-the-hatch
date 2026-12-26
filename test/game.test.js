@@ -592,7 +592,7 @@ test("helper bots fill the armorer and then the cook last", () => {
 });
 
 test("tasks go to the job that suits them, people before bots, and nobody is left out", async () => {
-  const { suggest, shortlist, SUITS, DUTY } = await import("../src/tasks.js"), P = (id, role, bot) => ({ id, role, bot }), keys = Object.keys(SUITS);
+  const { suggest, shortlist, topTask, SUITS, DUTY } = await import("../src/tasks.js"), P = (id, role, bot) => ({ id, role, bot }), keys = Object.keys(SUITS);
   for (const [k, roles] of Object.entries(SUITS)) for (const r of roles) assert.ok(ROLE_IDS.includes(r), k);
   assert.deepEqual(Object.keys(DUTY).sort(), [...ROLE_IDS].sort(), "every job has a duty to fall back on");
   const crew = ROLE_IDS.map((r, i) => P("b" + i, r, true)), by = (m, k) => crew.find((p) => p.id === m.get(k)[0]).role;
@@ -615,6 +615,8 @@ test("tasks go to the job that suits them, people before bots, and nobody is lef
   // What fits on screen puts trouble first, and shows something on each layer that has a task for you.
   const T4 = [{ l: 0 }, { l: 0, hot: 1 }, { l: 0, hot: 1 }, { l: 1 }], [t0, t1, t2, t3] = T4;
   assert.deepEqual(shortlist(T4, 5), [[t1, t2, t0], [t3]]); assert.deepEqual(shortlist(T4, 2), [[t1], [t3]]);
+  const up = { l: 0 }, below = { l: 1 }, hot = { l: 0, hot: 1 };
+  assert.equal(topTask([up, below, hot], 1), hot); assert.equal(topTask([up, below], 1), below); assert.equal(topTask([up], 1), up); assert.equal(topTask([], 0), undefined);
   assert.deepEqual(shortlist([t0], 2), [[t0], []]); assert.deepEqual(shortlist([], 5), [[], []]);
 });
 

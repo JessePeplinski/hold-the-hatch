@@ -16,7 +16,7 @@ await Promise.all([["desktop", 1440, 810], ["laptop", 1100, 680], ["landscape", 
   await p.evaluate(() => document.querySelector("#boardJobs [data-role=farmer]").click()); await p.waitForFunction(() => window.__hatch().me.role === "farmer" || window.__hatch().crew.find((x) => !x.bot).role === "farmer");
   await shows(5, "5/12", "bad"); await shows(12, "12/48", ""); await shows(48, "48/48", "good");
   fake = (m) => { m.fo = 20; m.S = (m.S || []).concat([[99999, KINDS.indexOf("garden"), MID + 8, MID, 1, 100, 100, 100, 0, 0, 0]]); };
-  await p.waitForFunction(() => /Grow more food for \+25 health, 20 of 48/.test(document.querySelector("#jobs").textContent)); console.log("ok", `${name}: the farmer is told the goal`);
+  await p.waitForFunction(() => /Grow more food for \+25 health, 20 of 48/.test(document.querySelector("#menuJobs").textContent)); console.log("ok", `${name}: the farmer is told the goal`);
   // The widest the counters get.
   fake = (m) => { m.sc = 1888; m.am = [1600, 1600]; m.fo = 688; m.mt = 28; m.pw = [48, 48]; m.w = 28; }; await p.waitForTimeout(400);
   const clash = await p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r("#stock"); return [...["#clock", "#corner", "#jobs"].filter((q) => { const o = r(q); return a.x < o.right - 1 && o.x < a.right - 1 && a.y < o.bottom - 1 && o.y < a.bottom - 1; }), ...(a.right > innerWidth ? ["edge"] : []), ...[...document.querySelectorAll(".tools button, .strip > *")].filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.id)]; });

@@ -36,7 +36,7 @@ Gates, guard towers, tesla coils and solar panels are surface builds. Garden bed
 
 Each strength is listed where it matters most. Only the Gunner's slowing depends on the layer, so nobody gets weaker by switching. The words are `up` and `down` in `ROLES`, and the newer numbers are `GUNNER`, `FARMER`, `MEDIC` and `COOK`, all in `src/defs.js`.
 
-Anyone can do any job. The role only makes you better at it. The top left lists your own tasks, split into "Needs doing up here" and "Needs doing down below". The crew's work is shared out by job, and each player only sees their share. Every job always has something: when none of its own tasks are needed, it gets its standing duty.
+Anyone can do any job. The role only makes you better at it. The top left shows your next task: trouble first, then something on the level you are on. Menu lists all of them, split into "Needs doing up here" and "Needs doing down below". The crew's work is shared out by job, and each player only sees their share. Every job always has something: when none of its own tasks are needed, it gets its standing duty.
 
 | Job | Gets these tasks first | Standing duty |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ In your first game, a First steps list takes the place of your tasks: move, buil
 | Jump, over walls, bullets and boss slams | Space |
 | Switch weapon | Number keys, mouse wheel or Z |
 | Pick up a gun | Hold E beside it |
-| Craft bandages and grenades | C, at The Hatch or a workshop |
+| Craft bandages and grenades | C, at The Hatch or a workshop. The Craft button shows only there |
 | Reload | R. An empty gun reloads by itself |
 | Speed up the ammo press | Hold E at it |
 | Throw a grenade | G |
@@ -82,7 +82,7 @@ In your first game, a First steps list takes the place of your tasks: move, buil
 | Leaderboard, and changing jobs between waves | Tab. On a phone, Menu then Leaderboard |
 | Mute or unmute everything | M. Sound and music also have their own switches |
 
-Phones get a thumbstick to walk and buttons for everything else. Hold Shoot to fire at the nearest robot your gun can reach, or an animal if there are none. A red ring marks the target. With nobody in reach the button dims and holds fire, to save ammo. Tap a robot to stay on that one until it dies or has been out of reach for two seconds, and tap it again to let go. Throw sends a grenade to the nearest robot too.
+Phones get a thumbstick to walk and buttons for everything else. Hold Shoot to fire at the nearest robot your gun can reach, or an animal if there are none. A red ring marks the target. With nobody in reach the button dims and holds fire, to save ammo. Tap a robot to stay on that one until it dies or has been out of reach for two seconds, and tap it again to let go. Throw sends a grenade to the nearest robot too, and shows how many you have left. Work, Go down and Throw only show when they would do something.
 
 A few things worth knowing:
 

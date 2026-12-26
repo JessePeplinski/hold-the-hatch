@@ -90,7 +90,7 @@ await a.keyboard.press("z"); await a.waitForTimeout(250); if ((await mine()).gun
 await a.keyboard.press("1"); await a.waitForTimeout(200); if (!(await a.evaluate(() => { const { me } = window.__hatch(); return me.gun === me.own[0] && me.own.length === 2; }))) throw new Error("number key did not switch weapon, or not two guns"); await a.keyboard.press("2"); await a.waitForTimeout(200);
 // Each player only sees their own tasks, and always has some.
 {
-  const list = (q) => q.$$eval("#jobs li", (ns) => ns.map((n) => n.textContent));
+  const list = (q) => q.$$eval("#menuJobs li", (ns) => ns.map((n) => n.textContent));
   await a.waitForTimeout(400); const [mine, theirs] = await Promise.all([list(a), list(p)]);
   if (!mine.length || !theirs.length) throw new Error("somebody has no tasks: " + JSON.stringify([mine, theirs]));
   if (!theirs.some((t) => /scrap/i.test(t)) || mine.some((t) => /^Dig/.test(t))) throw new Error("digging belongs to the digger: " + JSON.stringify([mine, theirs]));

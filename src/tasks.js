@@ -47,7 +47,10 @@ export function suggest(keys, crew) {
   return out;
 }
 
-// Picks which of your tasks fit on screen. tasks: [{ l, hot }]. Trouble first, but a layer with something for you
+// The one task to show in the corner: trouble anywhere, then whatever is on your layer, then the rest.
+export const topTask = (tasks, here) => tasks.find((t) => t.hot) || tasks.find((t) => t.l === here) || tasks[0];
+
+// Sorts your tasks for the menu. tasks: [{ l, hot }]. Trouble first, but a layer with something for you
 // always shows it. Returns [surface, underground].
 export function shortlist(tasks, cap) {
   const rank = [...tasks.filter((t) => t.hot), ...tasks.filter((t) => !t.hot)], first = [0, 1].map((l) => rank.find((t) => t.l === l)).filter(Boolean);

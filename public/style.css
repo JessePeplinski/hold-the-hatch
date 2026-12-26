@@ -308,3 +308,11 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (orientation: landscape) { .touch #feed { top: auto; right: auto; left: 160px; bottom: 68px; justify-items: start; } .touch #feed li { text-align: left; } .touch #hud:has(#chatLog li:not(.old), #tip:not([hidden])) #feed { bottom: 146px; } }
 @media (orientation: portrait) { .touch #feed { width: min(190px, calc(100vw - 186px)); } } @media (orientation: portrait) and (max-height: 700px) { .touch #feed li:nth-last-child(n + 2) { display: none; } }
 @media (max-width: 1399px) { #raidHit { display: none; } }
+
+/* One task, and buttons that only show when they do something. */
+#jobs h2 small { font-size: 12px; font-weight: 700; opacity: .8; margin-left: 8px; } .touch #jobs h2 small { font-size: 11px; margin-left: 5px; }
+#menuJobs h2 { font-size: 14px; } #menuJobs ul { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; } #menuJobs li { background: #2a303d; border-radius: 6px; padding: 6px 10px; font-size: 14px; } #menuJobs li.hot { background: #7c231b; }
+body:not(.touch) #gear #craftBtn { position: absolute; right: calc(100% + 8px); bottom: 0; margin: 0; } /* beside the row, so nothing moves when it shows */
+.touch #gear #gNade { display: none; } #tNade b { display: block; font-size: 13px; line-height: 1; color: var(--sign); }
+@media (orientation: landscape) and (max-height: 500px) { #menuBox { width: min(760px, 94vw); max-width: none; } #menuBox[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; align-content: start; } #menuBox > * { grid-column: 1; } #menuBox > #menuJobs { grid-column: 2; grid-row: 1 / span 6; } }
+@media (orientation: landscape) and (max-height: 500px) { #menuBox { padding: 12px 16px; } #menuHead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } #menuBox > * { margin-block: 0 8px; } #menuBox .menuList { gap: 6px; } #menuBox .menuList button { min-height: 44px; } #menuJobs li { padding: 4px 8px; font-size: 13px; } }

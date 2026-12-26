@@ -31,9 +31,21 @@ async function play(name, o) {
   await p.waitForTimeout(4200); await snap("play");
   check(!(await box("#gMeat")), `${name}: no raw meat slot with no meat`); check(!hits(await box("#craftBtn"), await box("#buildBtn")), `${name}: Craft and Build do not overlap`);
   for (const q of ["#gSkill", "#gNade", "#gBand"]) check(!hits(await box(q), await box("#craftBtn")) && !hits(await box(q), await box("#buildBtn")), `${name}: nothing covers ${q}`);
-  me.meat = 2; await p.waitForTimeout(400); check(await box("#gMeat"), `${name}: it shows once you carry some`); check(!hits(await box("#craftBtn"), await box("#buildBtn")), `${name}: and Craft and Build still do not overlap`); me.meat = 0;
+  me.meat = 2; await p.waitForSelector("#gMeat", { state: "visible" }); check(await box("#gMeat"), `${name}: it shows once you carry some`); check(!hits(await box("#craftBtn"), await box("#buildBtn")), `${name}: and Craft and Build still do not overlap`); me.meat = 0;
   await (touch ? p.tap("#buildBtn") : p.keyboard.press("b")); await p.waitForTimeout(300); check(!(await box("#gear")), `${name}: the build menu takes the place of the gear`);
   await hit("#build [data-k=turret]"); await p.waitForTimeout(300); await snap("first"); check(/Shoots robots by itself/.test(await p.textContent("#tip")), `${name}: the first pick explains itself`);
+  // Buttons only show when they do something.
+  const seen = async (s, on, what) => { await p.waitForSelector(s, { state: on ? "visible" : "hidden" }); check(true, `${name}: ${what}`); };
+  check((await p.$$("#jobs li")).length === 1 && (await p.$$("#menuJobs li")).length >= 1, `${name}: one task in the corner, all of them in the menu`);
+  await hit("#build .shut"); go(0, 9, -2); await seen("#craftBtn", false, "no Craft button out here");
+  if (touch) {
+    await seen("#tWork", false, "no Work button with nothing to work on"); g.setTerr(0, (MID - 2) * W + MID + 10, 7); await seen("#tWork", true, "it shows beside a rock"); g.setTerr(0, (MID - 2) * W + MID + 10, 0);
+    me.nade = 2; await p.waitForFunction(() => document.querySelector("#tNade b").textContent === "2"); check(!(await box("#gNade")), `${name}: Throw counts grenades, so the gear has no slot for them`);
+    me.nade = 0; await seen("#tNade", false, "no Throw button without grenades"); me.nade = 2; await seen("#tNade", true, "it comes back with one");
+  }
+  go(0, 0, 3); await seen("#craftBtn", true, "Craft shows at The Hatch"); await snap("hatch");
+  check(await p.evaluate(() => { const q = document.querySelector("#craftBtn").getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth && q.bottom <= innerHeight; }), `${name}: and is on screen`);
+  go(0, 11, 0); await p.waitForTimeout(400); await hit("#buildBtn"); await hit("#build [data-k=turret]"); await p.waitForTimeout(300);
   const things = touch ? ["#tWork", "#tTurn", "#tJump", "#tNade", "#build"] : ["#build"]; await clear(things);
   const full = (await box("#tip")).h, spot = (s) => p.evaluate(([x, y]) => window.__hatch().R.screen(x, y, 10), [s.x, s.y]), free = { x: mid(MID + 9), y: mid(MID + 1) };
   if (!touch) for (let n = 0; n < 3; n++) { await p.mouse.move(...(await spot(free))); await p.waitForTimeout(300); }
@@ -46,7 +58,7 @@ async function play(name, o) {
   // Everything you don't need in a fight is behind Menu, and on a phone Talk holds pings, chat and shouts.
   const inside = async (s) => { const q = await box(s), v = o.viewport; return q && q.x >= 0 && q.y >= 0 && q.r <= v.width && q.b <= v.height; };
   check(!(await box("#hud [data-mute]")) && (await box("#invite2")), `${name}: no switches in the way, and the invite shows before wave 1`);
-  await hit("#menuBtn"); await p.waitForTimeout(200); check(await inside("#menuBox"), `${name}: the menu fits`); await snap("menu");
+  await hit("#menuBtn"); await p.waitForTimeout(200); check(await inside("#menuBox") && await inside("#menuBox .go") && await inside("#menuJobs"), `${name}: the menu fits, with your tasks and the way back`); await snap("menu");
   check(/TEST/.test(await p.textContent("#invite3")) && /Robots will come from the/.test(await p.textContent("#menuNote")), `${name}: it has the invite and what is coming`);
   await hit("#scoreBtn"); check(await p.isVisible("#board") && !(await p.isVisible("#menuBox")), `${name}: and opens the leaderboard`); await hit("#boardShut");
   if (touch) { await p.tap("#talk"); await p.waitForTimeout(200); check(await inside("#shout"), `${name}: Talk fits`); await snap("talk"); await p.tap("#pingBtn"); check(await p.isVisible("#pingBar") && !(await p.isVisible("#shout")), `${name}: and leads to pings`); await p.tap("#pingShut"); } else check(!(await box("#talk")), `${name}: no Talk button, those are keys`);
