@@ -9,6 +9,7 @@
 | Wall, tower, turret and coil tiers | `opengame-depth`, `opengame-game-feel` | The tier tests in `test/game.test.js`, `npm run balance`, `node test/tiers.mjs` |
 | Power and solar panels | `opengame-depth`, `opengame-front-end` | The power and solar tests in `test/game.test.js`, `npm run balance`, `node test/solar.mjs` |
 | Job abilities | `opengame-depth`, `opengame-game-feel` | The ability tests in `test/game.test.js`, `npm run balance`, `node test/skills.mjs` |
+| Wave upgrades | `opengame-depth`, `opengame-front-end` | The upgrade tests in `test/game.test.js`, `npm run balance`, `node test/upgrades.mjs`, `node test/banner.mjs` |
 | Job strengths on each layer | `opengame-depth`, `opengame-front-end` | The strength tests in `test/game.test.js`, `npm run balance`, `node test/strengths.mjs` |
 | Guns and reloads | `opengame-weapons`, `opengame-game-feel` | The gun and reload tests in `test/game.test.js`, `npm run balance`, `node test/guns.mjs`, `node test/reload.mjs`, `node test/muzzle.mjs` |
 | People: bodies, clothes, walking | `opengame-characters`, `opengame-weapons` | `node test/walk.mjs`, `node test/looks.mjs`, `node test/lobby.mjs`, `node test/reload.mjs`, `node test/muzzle.mjs`, then look at them from the game camera |

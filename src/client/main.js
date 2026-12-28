@@ -550,6 +550,7 @@ function hud() {
   if (V.vote || !$("banner").hidden || $("sub").textContent !== note) { setText($("sub"), note); noteAt = performance.now(); } // it waits for the vote and the banner, so the cards never move under a finger
   show("sub", !!note && !V.vote && $("banner").hidden && performance.now() - noteAt < NOTE_TIME);
   setText($("menuNote"), `${from ? `Robots ${wave ? "are coming" : "will come"} from the ${from}. ` : ""}${note}`); show("menuNote", !!(from || note));
+  const ups = UPGRADES.filter((u) => V.taken[u.id]); setText($("menuUps"), `Upgrades: ${ups.map((u) => (V.taken[u.id] > 1 ? `${u.name} x${V.taken[u.id]}` : u.name)).join(", ")}`); show("menuUps", ups.length > 0);
   show("invite2", V.wave === 0); // after that it is in the Menu
   show("ready", !wave && V.phase !== "over" && V.phase !== "won" && !!m);
   if (m) { $("ready").classList.toggle("on", !!m.ready); const r = V.ready; setText($("ready"), `${m.ready ? "Ready" : "Ready up"}${r && r[0] ? ` ${r[0]}/${r[1]}` : ""}`); }
@@ -576,11 +577,11 @@ $("craftBtn").querySelector("canvas").getContext("2d").drawImage(R.pics.shop, 0,
   c.translate(36, 36); c.rotate(0.7); c.fillStyle = "#c98a4b"; c.fillRect(-5, -12, 10, 42); c.fillStyle = "#a3b3bd"; c.fillRect(-21, -27, 42, 17); c.fillStyle = "#d5dee3"; c.fillRect(-21, -27, 42, 5);
 }
 let gunSeen = "", craftSig = "";
-const reload = () => { const m = me(); if (m && !m.down) expect(m, V.ammo); send("l"); };
+const reload = () => { const m = me(); if (m && !m.down) expect(m, V.rounds()); send("l"); };
 // Reload sounds come from the animation, so each one lands with the hand that makes it.
 R.onBeat = (p, sound) => { if (!demo) play(sound, p === me() ? 1 : 0.45 * Math.max(0, 1 - Math.hypot(p.rx - R.cam.x, p.ry - R.cam.y) / 480)); };
 // Empty, with nothing in the pool to load: it is only good for hitting things with.
-const dry = (m) => { const w = WEAPONS[m.gun]; return !!w.mag && m.mag < 1 && V.ammo < w.use; };
+const dry = (m) => { const w = WEAPONS[m.gun]; return !!w.mag && m.mag < 1 && V.rounds() < w.use; };
 // What findWork needs to know about you, using the position on screen.
 const doing = (m) => ({ x: body.x, y: body.y, l: m.l, inp: m.inp, meat: m.meat, fresh: true, own: new Set(m.own) });
 const canCraft = (m) => World.prototype.canCraft.call(V, { x: body.x, y: body.y, l: m.l });
@@ -675,7 +676,7 @@ function gear(m) {
   }
   const left = $("guns").querySelector("b");
   if (left) { setText(left, m.load ? "..." : String(m.mag)); left.classList.toggle("low", m.mag <= max * 0.25); }
-  if (isTouch) show("tLoad", !!max && m.mag < max && !m.load && !m.down && !building && (V.ammo >= WEAPONS[m.gun].use));
+  if (isTouch) show("tLoad", !!max && m.mag < max && !m.load && !m.down && !building && (V.rounds() >= WEAPONS[m.gun].use));
   if ($("craft").hidden) return;
   const ok = canCraft(m), items = ["band", "nade"], sig = [ok, m.role, ...items.flatMap((k) => [m[k], V.scrap >= priceOf(k, m.role)])].join();
   if (sig === craftSig) return;
@@ -756,7 +757,7 @@ function jobs(eaters, goal) {
   for (const s of V.structs.values()) {
     const l = s.l === 2 ? here : s.l;
     const tally = (what) => { const k = what + l + (TRADE[rootOf(s.k)] || ""); work[k] = (work[k] || 0) + 1; };
-    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 || s.up) tally(s.ruin ? "broken" : "frames"); else if (s.k !== "main" && s.hp < s.max * 0.6) tally("hurt");
+    if (s.k === "breach") breach++; else if (s.spark) sparks++; else if (s.done < 1 && s.k === "mine" && V.taken.mines) continue; else if (s.done < 1 || s.up) tally(s.ruin ? "broken" : "frames"); else if (s.k !== "main" && s.hp < s.max * 0.6) tally("hurt");
     if (BUILD[s.k].post && s.done >= 1) { towers++; if (NEXT[s.k] && !s.up) lowTowers++; } if (s.k === "wall" && s.done >= 1) walls++; if (s.k === "steel" && s.done >= 1) steels++; if (BUILD[s.k].gun && NEXT[s.k] && s.done >= 1 && !s.up) lesser++; if (s.k === "medbay") { bays++; if (s.done >= 1 && !s.off) lit++; } if (s.k === "press" && s.done >= 1) pressing++;
     if (s.k === "garden" && s.done >= 1) { beds++; if (s.grow >= 1) ripe++; } if (BUILD[s.k].gun || BUILD[s.k].zap) { guns++; if (s.off) dark++; } if (s.k === "gen") gens++; if (s.k === "stove") { fires++; if (s.done >= 1) stoves++; } if (s.k === "press") presses++;
   }
@@ -1225,7 +1226,7 @@ function control(dt, now) {
   if (isTouch) [dx, dy] = stick;
   const d = Math.hypot(dx, dy);
   if (d > 0.12 && V.phase !== "over" && V.phase !== "won") {
-    const v = PLAYER_SPEED * V.boots * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : m.kit ? 1 : WEAPONS[m.gun].walk || 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
+    const v = PLAYER_SPEED * (m.hungry ? 0.82 : 1) * (m.down ? 0.2 : m.kit ? 1 : WEAPONS[m.gun].walk || 1) * (looking(m) ? SLOW : 1) * dt * Math.min(1, d);
     slide(V, body, (dx / d) * v, (dy / d) * v, PLAYER_R, false, !m.down && (body.air > 0 || onTop(V, body)));
   }
   m.rx = body.x; m.ry = body.y;

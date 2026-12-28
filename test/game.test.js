@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { World } from "../src/sim.js";
 import { Room, cleanName, cleanChat } from "../src/room.js";
 import { oopsNote, device } from "../src/notes.js";
-import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, GUNNER, FINDS, cleanLook, lookFor, LOOT, GEAR, GUN_POOLS, BETTER } from "../src/defs.js";
+import { W, T, MID, SIZE, BUILD, SOLAR, ROLE_IDS, WEAPONS, BOSSES, TITAN, bossesFor, bossName, BOTS, RAMP, MAPS, MAP_IDS, ROLES, SKILLS, SKILL, WIN_WAVE, TERR, PLAYER_SPEED, GUNNER, FINDS, UPGRADES, PLAN, cleanLook, lookFor, LOOT, GEAR, GUN_POOLS, BETTER } from "../src/defs.js";
 
 const mid = (c) => (c + 0.5) * T;
 const at = (x, y) => Math.floor(y / T) * W + Math.floor(x / T);
@@ -1184,4 +1184,105 @@ test("error reports are cut to known fields, and the browser to a name and numbe
   assert.equal(n.device, "Safari 19 on iPhone"); assert.equal(n.message.length, 300); assert.equal(n.stack.length, 1500); assert.equal(n.wave, 3); assert.equal(n.map, "river"); assert.equal(n.screen, undefined); assert.equal(n.touch, false); assert.ok(!("name" in n));
   for (const bad of ["", "nope", "null", "[]", '{"kind":"other"}']) assert.equal(oopsNote(bad, phone), null);
   assert.equal(device("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36"), "Chrome 143 on Android"); assert.equal(device(""), "other on other");
+});
+
+// Gives the crew an upgrade the way a vote does.
+const take = (g, id) => { g.vote = { cards: [id], by: new Map([["a", 0]]), left: 1, dirty: true }; g.closeVote(); };
+
+test("every vote offers a new way to play while any are left, and nothing comes up too often", () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = new World(seed); g.addPlayer("a", "Ann", "builder");
+    const plans = UPGRADES.filter((u) => u.once).map((u) => u.id), seen = {};
+    for (let k = 0; k < 40; k++) {
+      g.endWave();
+      const cards = g.vote?.cards || [];
+      if (plans.some((id) => !g.taken[id])) assert.ok(cards.some((id) => plans.includes(id)), `vote ${k} has one`);
+      assert.equal(new Set(cards).size, cards.length);
+      for (const id of cards) assert.ok(!g.taken[id] || !plans.includes(id), `${id} only once`);
+      if (!cards.length) break;
+      g.command(g.players.get("a"), ["v", k % cards.length]);
+      const id = cards[k % cards.length]; g.closeVote(); seen[id] = (seen[id] || 0) + 1;
+      assert.deepEqual(g.taken, seen);
+      g.phase = "rest"; g.won = true;
+    }
+    for (const u of UPGRADES) assert.equal(seen[u.id], u.once ? 1 : 3, u.id);
+  }
+});
+
+test("helper bots leave the vote to people, and still vote when there are none", () => {
+  for (const real of [true, false]) {
+    const g = new World(3); g.addPlayer("a", "Ann", "builder", !real); for (let i = 0; i < 5; i++) g.addPlayer("b" + i, "Bot", ROLE_IDS[i], true);
+    g.begin(); g.wave = 1; g.endWave(); g.vote.left = 99; run(g, 15);
+    if (real) { assert.equal(g.vote.by.size, 0); g.command(g.players.get("a"), ["v", 2]); const id = g.vote.cards[2]; g.closeVote(); assert.equal(g.taken[id], 1); }
+    else assert.ok(g.vote.by.size > 3);
+  }
+});
+
+test("Live wire: only good walls near a working coil shock, as hard as that coil", () => {
+  const [g] = solo(); g.phase = "wave"; g.wave = 1; g.queue = [{ k: "runner", at: 1e9 }];
+  for (let x = 4; x < 14; x++) g.setTerr(0, MID * W + MID + x, 0);
+  const coil = g.addStruct("tesla", 0, MID + 5, MID, true), near = wall(g, 0, MID + 8, MID, "steel"), far = wall(g, 0, MID + 12, MID, "steel"), weak = wall(g, 0, MID + 7, MID);
+  const hit = (s) => { const e = g.spawnRobot("brute", 0, s.x + 20, s.y); e.hp = e.max = 1e4; e.cd = 0; g.t += 1; g.attack(e, s.cy * W + s.cx); g.robots.delete(e.id); return 1e4 - e.hp; };
+  coil.off = false;
+  assert.equal(hit(near), 0, "not before it is chosen");
+  take(g, "live");
+  assert.equal(hit(near), BUILD.tesla.zap.dmg);
+  assert.equal(hit(far), 0); assert.equal(hit(weak), 0);
+  { const crowd = [0, 1, 2, 3, 4, 5].map((k) => { const e = g.spawnRobot("brute", 0, near.x + 20 + k * 20, near.y); e.hp = e.max = 1e4; return e; }); hit(near); assert.equal(crowd.filter((e) => e.hp < 1e4).length, BUILD.tesla.zap.hits - 1, "and those behind it, as many as the coil reaches"); for (const e of crowd) g.robots.delete(e.id); }
+  coil.off = true; assert.equal(hit(near), 0, "no power"); coil.off = false;
+  const jam = g.spawnRobot("jammer", 0, coil.x, coil.y); g.jam = [jam]; assert.equal(hit(near), 0, "jammed");
+  g.robots.delete(jam.id); assert.equal(hit(near), BUILD.tesla.zap.dmg);
+});
+
+test("Tunnel rats: harder hits below only, and part of each wave digs in without adding robots", () => {
+  const [g, p] = solo(); const base = g.power(p);
+  take(g, "rats"); assert.equal(g.power(p), base); p.l = 1; assert.equal(g.power(p), base * PLAN.rats.dmg);
+  const wave = (rats) => { const w = new World(9); for (let i = 0; i < 6; i++) w.addPlayer("b" + i, "Bot", ROLE_IDS[i], true); w.computeFlow(0); w.computeFlow(1); w.wave = 6; if (rats) w.taken.rats = 1; w.planWave(); w.event = null; w.startWave(); return w; };
+  const a = wave(false), b = wave(true), below = b.queue.filter((q) => q.below);
+  assert.equal(a.queue.length, b.queue.length); assert.equal(a.queue.filter((q) => q.below).length, 0);
+  assert.ok(below.length > 2 && below.length <= PLAN.rats.most && below.every((q) => PLAN.rats.kinds.includes(q.k)));
+  assert.ok(b.burrow(below[0])); assert.ok([...b.robots.values()].some((e) => e.l === 1));
+  b.removeStruct(b.hole); assert.equal(b.burrow(below[1]), false, "sealed, so they walk");
+});
+
+test("Scrap rounds: ammo first, then spare scrap, and only those shots hit harder", () => {
+  const [g, p] = solo(); g.queue = []; g.timer = 1e4;
+  const load = () => { p.mag.rifle = 0; p.load = 0; g.reload(p); while (p.load > 0) g.updateLoad(p, 0.05); return p.mag.rifle; };
+  const mag = WEAPONS.rifle.mag;
+  g.ammo = 0; assert.ok(g.dry(Object.assign(p, { mag: { rifle: 0 } })));
+  take(g, "slugs"); assert.ok(!g.dry(p));
+  assert.equal(load(), mag); assert.equal(g.ammo, 0); assert.equal(g.scrap, 500 - Math.ceil(mag / PLAN.slugs.per)); assert.ok(p.slugs.has("rifle"));
+  g.scrap = PLAN.slugs.floor + 2; assert.equal(load(), Math.min(mag, 2 * PLAN.slugs.per)); assert.equal(g.scrap, PLAN.slugs.floor);
+  p.mag.rifle = 0; assert.ok(g.dry(p), "the last scrap is left alone");
+  g.ammo = 100; g.scrap = 500; assert.equal(load(), mag); assert.equal(g.ammo, 100 - mag); assert.equal(g.scrap, 500); assert.ok(!p.slugs.has("rifle"));
+  const shot = (slug) => { slug ? p.slugs.add("rifle") : p.slugs.delete("rifle"); const e = g.spawnRobot("brute", 0, p.x + 60, p.y); e.hp = e.max = 1e4; p.inp.ax = e.x; p.inp.ay = e.y; g.shoot(p); g.robots.delete(e.id); return 1e4 - e.hp; };
+  const spread = WEAPONS.rifle.spread; WEAPONS.rifle.spread = 0;
+  try { const plain = shot(false); assert.ok(plain > 0); assert.ok(Math.abs(shot(true) - plain * PLAN.slugs.dmg) < 0.01); } finally { WEAPONS.rifle.spread = spread; }
+});
+
+test("Last stand: turrets fire faster the lower The Hatch is", () => {
+  const shots = (left, on) => {
+    const [g, p] = solo(); g.terr[0].fill(0); g.addStruct("gen", 1, MID - 3, MID - 3, true); p.l = 1; p.x = p.inp.x = mid(MID); p.y = p.inp.y = mid(MID + 1);
+    const s = g.addStruct("turret", 0, MID + 5, MID, true, null, 0); if (on) take(g, "stand");
+    g.main.hp = g.main.max * left; let n = 0;
+    const e = g.spawnRobot("brute", 0, s.x + 60, s.y); e.hp = e.max = 1e7; e.stun = 1e9; g.updateStructs(0.05); g.fx = [];
+    for (let i = 0; i < 400; i++) { g.t += 0.05; g.updateStructs(0.05); n += g.fx.filter((f) => f[0] === "t").length; g.fx = []; }
+    return n;
+  };
+  const plain = shots(0.1, false);
+  assert.equal(shots(1, true), plain, "nothing extra at full health");
+  assert.ok(shots(0.1, true) > plain * 1.5, `${shots(0.1, true)} against ${plain}`);
+});
+
+test("Pop-up mines come back, and pay nothing while they do", () => {
+  const go = (on) => { const [g] = solo(); g.timer = 1e4; g.terr[0].fill(0); if (on) take(g, "mines"); const s = g.addStruct("mine", 0, MID + 6, MID, true), e = g.spawnRobot("brute", 0, s.x, s.y); e.hp = e.max = 1e6; e.stun = 1e9; g.updateStructs(0.05); assert.ok(e.hp < 1e6); g.robots.clear(); return [g, s]; };
+  { const [g, s] = go(false); assert.ok(!g.structs.has(s.id)); }
+  const [g, s] = go(true); assert.ok(g.structs.has(s.id) && s.done < 1);
+  run(g, PLAN.mines.back - 2); assert.ok(s.done < 1); run(g, 3); assert.equal(s.done, 1); assert.equal(s.hp, s.max);
+  const e = g.spawnRobot("brute", 0, s.x, s.y); e.hp = e.max = 1e6; e.stun = 1e9; run(g, 0.1); assert.ok(e.hp < 1e6, "it works again"); g.robots.clear();
+  const p = g.players.get("a"), was = g.scrap; p.x = p.inp.x = s.x + T; p.y = p.inp.y = s.y; g.command(p, ["x", s.cx, s.cy]); assert.ok(!g.structs.has(s.id)); assert.equal(g.scrap, was);
+});
+
+test("people who join late are told the upgrades, and everyone else when one is chosen", () => {
+  const [g] = solo(); g.delta(); take(g, "live"); assert.deepEqual(g.delta().U, { live: 1 }); assert.equal(g.delta().U, undefined); assert.deepEqual(g.full().U, { live: 1 });
 });

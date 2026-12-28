@@ -118,7 +118,8 @@ export function think(g, p, dt) {
   inp.fire = inp.work = false;
   inp.x = p.x; inp.y = p.y;
   if (p.kit) { if (g.t >= (b.useAt || 0)) handOver(g, p); return; }
-  if (g.vote && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
+  // With people about, the pick is theirs.
+  if (g.vote && !g.people && !g.vote.by.has(p.id) && g.rand() < dt * 0.3) g.command(p, ["v", Math.floor(g.rand() * g.vote.cards.length)]);
   // Bandages are the only quick way to heal, so a bot in real trouble uses one at once.
   if (p.hp < 60 && p.heal <= 0 && p.band && (p.hp < 40 || g.rand() < dt)) { inp.ax = p.x; inp.ay = p.y; g.bandage(p); }
   if (armUp(g, p, dt)) return;
@@ -204,7 +205,7 @@ function choose(g, p) {
   if (cook && g.meat > 0 && (!chef || (!fight && g.timer < 30))) { const s = near(all.filter((q) => q.k === "stove" && q.done >= 1)); if (s) return structJob(s); }
   if (press && g.ammo < g.crew * (fight ? 15 : 45) && g.scrap >= AMMO.scrap + (g.people ? 40 : 10)) { const s = near(all.filter((q) => q.k === "press" && q.done >= 1)); if (s) return structJob(s); }
   if (r !== "digger" && !(fight && (low || r === "gunner"))) {
-    const mine = near(all.filter((s) => s.up || (s.done < 1 && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
+    const mine = near(all.filter((s) => s.up || (s.done < 1 && !s.back && (!s.ruin || g.scrap > 30)) || (s.hp < s.max * 0.75 && s.done >= 1 && s.k !== "breach" && (r === "builder" || s === g.main))), (s) => (s.done < 1 || s.up ? 0 : (s.hp / s.max) * 200));
     if (mine) return structJob(mine);
   }
   // The cook gets the most meat out of an animal, so they hunt too while the crew meal is short and nothing is waiting for the fire.

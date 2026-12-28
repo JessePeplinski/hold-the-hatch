@@ -15,7 +15,7 @@ export class View {
     this.robots = new Map();
     this.main = null; this.map = "field"; this.bridges = []; this.places = []; this.won = false;
     this.phase = "build"; this.timer = 0; this.wave = 0; this.scrap = 0; this.food = 0; this.ammo = 0; this.ammoMax = 0; this.meat = 0; this.meal = [0, 2, 0, 0]; // cooked, needed, eaten for this wave, well fed this wave
-    this.supply = 0; this.demand = 0; this.firm = 0; this.dirs = []; this.event = null; this.vote = null; this.boots = 1; this.queued = 0;
+    this.supply = 0; this.demand = 0; this.firm = 0; this.dirs = []; this.event = null; this.vote = null; this.taken = {}; this.queued = 0;
     this.scores = []; // leaderboard rows: id, then one number per SCORES
     this.ready = null; this.strays = []; this.zones = [];
     this.live = false;
@@ -27,6 +27,7 @@ export class View {
     this.players = players; this.scores = m.L || []; this.map = m.mp; this.bridges = m.br; this.places = m.pl || [];
     m.terr.forEach((s, l) => { for (let i = 0; i < s.length; i++) this.terr[l][i] = s.charCodeAt(i) - 48; });
     for (const s of m.S) this.struct(s);
+    this.taken = m.U || {};
     this.live = true;
   }
   cells(s) {
@@ -63,7 +64,7 @@ export class View {
     [this.supply, this.demand, this.firm] = m.pw; [this.ammo, this.ammoMax] = m.am;
     this.dirs = m.di; this.event = m.ev; this.vote = m.V || null; this.ready = m.rd;
     this.strays = m.lt.map(([k, l, i]) => ({ k: GUNS[k], l, i, x: ((i % W) + 0.5) * T, y: (Math.floor(i / W) + 0.5) * T }));
-    [this.boots, this.queued] = m.md; if (m.L) this.scores = m.L;
+    this.queued = m.qu; if (m.U) this.taken = m.U; if (m.L) this.scores = m.L;
     for (const id of m.G || []) this.drop(id);
     for (const s of m.S || []) this.struct(s);
     for (const [l, i, v] of m.T || []) { this.terr[l][i] = v; if (this.redraw !== "all") (this.redraw ||= []).push([l, i]); }
@@ -113,7 +114,7 @@ export class View {
       o.moving = v / Math.max(0.001, dt);
       o.walk += v * 0.09;
     };
-    for (const p of this.players.values()) { go(p); follow(p, now, dt, p.load > 0 && this.quick(p), this.ammo); }
+    for (const p of this.players.values()) { go(p); follow(p, now, dt, p.load > 0 && this.quick(p), this.rounds()); }
     for (const e of [...this.robots.values(), ...this.animals.values()]) {
       go(e);
       if (e.want !== undefined) { let d = e.want - e.dir; d = Math.atan2(Math.sin(d), Math.cos(d)); e.dir += d * Math.min(1, dt * 9); }
@@ -123,4 +124,4 @@ export class View {
 // The placement rules ask this too, so the browser and the server always agree.
 View.prototype.mountable = World.prototype.mountable;
 View.prototype.tierSpot = World.prototype.tierSpot;
-for (const k of ["canLoot", "canSwap", "handsFull", "quick", "aimSpot", "kitFriend", "kitSpot", "kitNo", "worn", "mends"]) View.prototype[k] = World.prototype[k];
+for (const k of ["rounds", "canLoot", "canSwap", "handsFull", "quick", "aimSpot", "kitFriend", "kitSpot", "kitNo", "worn", "mends"]) View.prototype[k] = World.prototype[k];

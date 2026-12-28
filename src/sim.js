@@ -1,6 +1,6 @@
 import { addTown, SUPPLIES } from "./town.js";
 import {
-  W, T, MID, SIZE, ROLES, SKILLS, KIT_REACH, KIT_AREA, SKILL, ZONES, BUFFS, BUILD, SOLAR, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, EVENTS, DIRS,
+  W, T, MID, SIZE, ROLES, SKILLS, KIT_REACH, KIT_AREA, SKILL, ZONES, BUFFS, BUILD, SOLAR, KINDS, NEXT, rootOf, worth, isWall, TERR, BOTS, BOT_KINDS, UPGRADES, PLAN, EVENTS, DIRS,
   SCORES, RAMP, TITAN, bossesFor, bossName, WEAPONS, GUNS, BETTER, HANDS, LOOT, GUN_POOLS, heavyOdds, FINDS, GEAR, NADE, ANIMALS, ANIMAL_KINDS, MEAT_MAX, AMMO, ARMORER, COOK, GUNNER, FARMER, MEDIC, priceOf, JUMP, CROP, BREACH_WAVE, MEAL, FOOD,
   BUILD_TIME, REST_TIME, VOTE_TIME, WIN_WAVE, MAPS, REACH, PLACE_REACH, PLAYER_R, PLAYER_SPEED,
 } from "./defs.js";
@@ -77,9 +77,10 @@ export class World {
     this.dirs = [];
     this.event = null;
     this.vote = null;
-    this.taken = {};
+    this.taken = {}; // upgrades so far: id -> how many times
     this.strays = []; // guns lying in the world, some still under dirt
-    this.mods = { ammo: 1, turret: 1, wall: 1, tool: 1, gen: 0, crop: 1, salvage: 1, boots: 1, vest: 1 };
+    this.mods = { turret: 1, wall: 1, gen: 0, salvage: 1 };
+    this.jam = []; // the jammers about
     this.repairDebt = 0;
     this.generate();
     this.planWave();
@@ -219,7 +220,7 @@ export class World {
   addPlayer(id, name, role, bot = false) {
     const p = {
       id, name, role: ROLES[role] ? role : "builder", bot, l: 0, x: 0, y: 0, aim: 0, hp: 100, max: 100, warp: 0,
-      down: 0, bleed: 0, rev: 0, cd: 0, well: 0, fed: true, gun: "pistol", mag: {}, load: 0, loading: null, own: new Set(["pistol"]), nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
+      down: 0, bleed: 0, rev: 0, cd: 0, well: 0, fed: true, gun: "pistol", mag: {}, slugs: new Set(), load: 0, loading: null, own: new Set(["pistol"]), nade: 2, band: 2, meat: 0, heal: 0, air: 0, jumped: 0, tossed: 0, hop: 0, fresh: false, charge: 0, act: null, prog: 0, hurt: 0, away: false, ready: false,
       inp: { x: 0, y: 0, ax: 0, ay: 0, fire: false, work: false }, rest: 0, kit: false, buff: { rapid: 0, hot: 0, tough: 0 }, // rest: seconds until Q works again. kit: holding their job's item instead of a gun
       stats: { kills: 0, built: 0, fixed: 0, dug: 0, food: 0, revived: 0, damage: 0 },
     };
@@ -248,7 +249,7 @@ export class World {
   }
   get crew() { let n = 0; for (const p of this.players.values()) if (!p.away) n++; return n; }
 
-  speedOf(p) { return PLAYER_SPEED * this.mods.boots * (p.fed ? 1 : 0.82) * (p.down || p.kit ? 1 : WEAPONS[p.gun].walk || 1); }
+  speedOf(p) { return PLAYER_SPEED * (p.fed ? 1 : 0.82) * (p.down || p.kit ? 1 : WEAPONS[p.gun].walk || 1); }
 
   command(p, m) {
     const [c, a, b, d] = m;
@@ -367,7 +368,7 @@ export class World {
     return [clamp(p.x + Math.cos(a) * d, 0, SIZE), clamp(p.y + Math.sin(a) * d, 0, SIZE)];
   }
   get mealNeed() { return Math.max(MEAL.min, Math.ceil(this.crew * MEAL.per)); }
-  power(p) { return this.mods.ammo * (this.feast ? MEAL.dmg : 1) * (p.buff.hot > this.t ? SKILL.hot.dmg : 1) * (p.role === "gunner" ? 1.5 : 1) * (1 + 0.15 * (this.shops || 0)); }
+  power(p) { return (this.taken.rats && p.l === 1 ? PLAN.rats.dmg : 1) * (this.feast ? MEAL.dmg : 1) * (p.buff.hot > this.t ? SKILL.hot.dmg : 1) * (p.role === "gunner" ? 1.5 : 1) * (1 + 0.15 * (this.shops || 0)); }
   // ---------- job abilities ----------
   // Q takes their job's item out, or puts it away at no cost. A click uses it.
   skill(p, on) {
@@ -564,7 +565,9 @@ export class World {
   get ammoMax() { return AMMO.cap * Math.max(1, this.crew); }
   // Shots left in the gun in hand. A gun you have never held comes loaded.
   clip(p) { const w = WEAPONS[p.gun]; return w.mag ? p.mag[p.gun] ?? w.mag : 0; }
-  canLoad(p) { const w = WEAPONS[p.gun]; return !!w.mag && this.clip(p) < w.mag && this.ammo >= w.use; }
+  // What guns can load from: the shared ammo, then with Scrap rounds, spare scrap.
+  rounds() { return this.ammo + (this.taken.slugs ? Math.max(0, this.scrap - PLAN.slugs.floor) * PLAN.slugs.per : 0); }
+  canLoad(p) { const w = WEAPONS[p.gun]; return !!w.mag && this.clip(p) < w.mag && this.rounds() >= w.use; }
   // Empty, and nothing in the pool to load: the gun is only good for hitting things with.
   dry(p) { return !!WEAPONS[p.gun].mag && this.clip(p) < 1 && !this.canLoad(p); }
   reload(p, asked) {
@@ -580,9 +583,11 @@ export class World {
     if (p.load > 0) {
       if (p.loading !== p.gun) p.load = 0; // switched guns halfway
       else if ((p.load -= dt) <= 0) {
-        const w = WEAPONS[p.gun], n = Math.min(w.mag - this.clip(p), Math.floor(this.ammo / w.use));
+        const w = WEAPONS[p.gun], n = Math.min(w.mag - this.clip(p), Math.floor(this.rounds() / w.use)), short = Math.max(0, n * w.use - this.ammo);
         p.load = 0;
-        this.ammo -= n * w.use;
+        this.ammo -= n * w.use - short;
+        this.scrap -= Math.ceil(short / PLAN.slugs.per);
+        if (short) p.slugs.add(p.gun); else p.slugs.delete(p.gun);
         p.mag[p.gun] = this.clip(p) + n;
       }
     } else if (WEAPONS[p.gun].mag && this.clip(p) < 1) this.reload(p);
@@ -679,7 +684,7 @@ export class World {
     if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0 || cx >= W || cy >= W) return;
     const s = this.structs.get(this.over[p.l][cy * W + cx]) || this.structs.get(this.grid[p.l][cy * W + cx]);
     if (!s || !BUILD[s.k].cost || dist(p.x, p.y, s.x, s.y) > PLACE_REACH) return;
-    this.gain((s.ruin ? 0 : Math.floor(worth(s.k) * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)))) + (s.up ? BUILD[NEXT[s.k]].cost : 0), p.l, s.x, s.y);
+    this.gain((s.ruin || (s.back && s.done < 1) ? 0 : Math.floor(worth(s.k) * (s.done < 1 ? 1 : 0.5 * (s.hp / s.max)))) + (s.up ? BUILD[NEXT[s.k]].cost : 0), p.l, s.x, s.y);
     this.fx.push(["put", p.l, s.x, s.y]);
     this.removeStruct(s);
   }
@@ -769,7 +774,7 @@ export class World {
     }
     return best;
   }
-  toolSpeed(p) { return this.mods.tool * (p.fed ? 1 : 0.8); }
+  toolSpeed(p) { return p.fed ? 1 : 0.8; }
 
   work(p, dt) {
     const w = this.findWork(p);
@@ -906,7 +911,7 @@ export class World {
       s.grow += (v / 1.7) * (role === "cook" ? COOK.speed : 1);
       p.prog = s.grow;
       if (s.grow >= 1) {
-        const got = Math.round(4 * (role === "cook" ? COOK.food : 1) * this.mods.crop);
+        const got = Math.round(4 * (role === "cook" ? COOK.food : 1));
         s.grow = 0;
         this.meat--;
         if (++this.stew === this.mealNeed) this.news.push("Crew meal ready! Everyone fights stronger next wave");
@@ -927,7 +932,7 @@ export class World {
     }
     if (s.k === "garden") {
       if (s.grow >= 1) {
-        const got = Math.round(CROP.food * (role === "farmer" ? 2 : 1) * this.mods.crop);
+        const got = Math.round(CROP.food * (role === "farmer" ? 2 : 1));
         s.grow = 0;
         this.food += got;
         p.stats.food += got;
@@ -953,7 +958,7 @@ export class World {
   // Everything a trigger pull can do, by weapon. Terrain stops shots underground.
   shoot(p, k = p.gun) {
     const w = WEAPONS[k], tower = !w.melee && this.towerOf(p), post = tower && BUILD[tower.k].post, kind = GUNS.indexOf(k);
-    const range = w.range * T * (post ? post.reach : 1), dmg = w.dmg * this.power(p) * (post ? post.dmg : 1);
+    const range = w.range * T * (post ? post.reach : 1), dmg = w.dmg * this.power(p) * (post ? post.dmg : 1) * (p.slugs.has(k) ? PLAN.slugs.dmg : 1);
     const aim = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
     const herd = p.l === 0 ? [...this.animals.values()].filter((a) => !a.dead) : [];
     const hurt = (e, d) => (e.scared === undefined ? this.hurtRobot(e, d, p, p.x, p.y) : this.hurtAnimal(e, d, p));
@@ -1051,7 +1056,7 @@ export class World {
     if (tower) dmg *= BUILD[tower.k].post.hurt;
     if (p.buff.tough > this.t) dmg *= SKILL.stew.hurt;
     p.heal = Math.max(0, p.heal - dmg);
-    p.hp -= dmg * this.mods.vest * (this.feast ? MEAL.hurt : 1);
+    p.hp -= dmg * (this.feast ? MEAL.hurt : 1);
     p.hurt = 5;
     this.fx.push(["ow", p.l, r1(p.x), r1(p.y), p.id]);
     if (p.hp <= 0) {
@@ -1107,10 +1112,11 @@ export class World {
     s.grow = clamp(s.grow + by, 0, 1);
     if (Math.ceil(s.grow * 20) !== was) this.dirtyS.add(s);
   }
+  jammed(s) { return this.jam.some((e) => this.robots.has(e.id) && e.l === s.l && dist(e.x, e.y, s.x, s.y) < 4.5 * T); }
   updateStructs(dt) {
     let firm = 0, sun = 0, demand = 0, shops = 0;
-    const panels = [], fighting = this.phase === "wave", jam = [...this.robots.values()].filter((e) => e.k === "jammer");
-    const jammed = (s) => { for (const e of jam) if (e.l === s.l && dist(e.x, e.y, s.x, s.y) < 4.5 * T) return true; return false; };
+    const panels = [], fighting = this.phase === "wave", rush = this.taken.stand ? 1 + PLAN.stand.most * (1 - this.main.hp / this.main.max) : 1;
+    this.jam = [...this.robots.values()].filter((e) => e.k === "jammer");
     for (const s of this.structs.values()) {
       if (s.done < 1) continue;
       if (s.k === "gen") {
@@ -1143,7 +1149,7 @@ export class World {
     }
     this.supply = supply; this.firm = firm; this.demand = demand; this.shops = Math.min(3, shops);
     for (const s of [...this.structs.values()]) {
-      if (s.done < 1) continue;
+      if (s.done < 1) { if (s.back) this.rearm(s, dt); continue; }
       if (s.k === "garden" && s.grow < 1) {
         const was = Math.floor(s.grow * 10);
         s.grow = Math.min(1, s.grow + dt / CROP.grow);
@@ -1161,13 +1167,13 @@ export class World {
         const gun = BUILD[s.k].gun, high = s.mnt ? 1.5 * T : 0, front = (s.rot * Math.PI) / 2;
         let e = this.nearestRobot(s.l, s.x, s.y, gun.far * T + high);
         if (e && dist(e.x, e.y, s.x, s.y) - e.r > gun.near * T + high && Math.cos(Math.atan2(e.y - s.y, e.x - s.x) - front) < 0.62) e = this.nearestRobot(s.l, s.x, s.y, gun.near * T + high);
-        if (!e || (jammed(s) && !s.hot) || (s.l === 1 && !this.clearShot(s.x, s.y, e.x, e.y))) { s.cd = 0.15; continue; }
-        s.cd = gun.every / (s.hot ? SKILL.charge.speed : 1);
+        if (!e || (this.jammed(s) && !s.hot) || (s.l === 1 && !this.clearShot(s.x, s.y, e.x, e.y))) { s.cd = 0.15; continue; }
+        s.cd = gun.every / (s.hot ? SKILL.charge.speed : 1) / rush;
         this.fx.push(["t", s.l, s.x, s.y, r1(e.x), r1(e.y), s.id]);
         this.hurtRobot(e, gun.dmg * this.mods.turret, null, s.x, s.y);
       } else if (BUILD[s.k].zap) {
         s.cd -= dt;
-        if (s.off || s.cd > 0 || (jammed(s) && !s.hot)) continue;
+        if (s.off || s.cd > 0 || (this.jammed(s) && !s.hot)) continue;
         const zap = BUILD[s.k].zap, hit = new Set(), path = [s.x, s.y];
         let x = s.x, y = s.y;
         for (let k = 0; k < zap.hits; k++) {
@@ -1177,7 +1183,7 @@ export class World {
           path.push(r1(x), r1(y));
         }
         if (!hit.size) { s.cd = 0.2; continue; }
-        s.cd = zap.every / (s.hot ? SKILL.charge.speed : 1);
+        s.cd = zap.every / (s.hot ? SKILL.charge.speed : 1) / rush;
         this.fx.push(["z", 0, path]);
         for (const e of hit) this.hurtRobot(e, zap.dmg * this.mods.turret);
       } else if (s.k === "medbay") {
@@ -1186,12 +1192,33 @@ export class World {
         for (const p of by) if (p.hp < p.max) p.hp = Math.min(p.max, p.hp + heal * dt);
       } else if (s.k === "mine") {
         for (const e of this.robots.values()) if (e.l === s.l && !BOTS[e.k].fly && dist(e.x, e.y, s.x, s.y) < e.r + 13) {
-          this.removeStruct(s);
+          if (this.taken.mines) { s.back = 1; s.done = 0; this.dirtyS.add(s); } else this.removeStruct(s);
           this.blast(s.l, s.x, s.y, 70, 85 * this.mods.turret, true);
           break;
         }
       } else if (this.event === "acid" && fighting && s.l === 0 && this.rand() < dt * 0.5) this.hurtStruct(s, s.max * 0.018, 0);
     }
+  }
+
+  // Pop-up mines: one that went off puts itself together again.
+  rearm(s, dt) {
+    const was = Math.floor(s.done * 10);
+    s.done = Math.min(1, s.done + dt / PLAN.mines.back);
+    if (s.done >= 1) { s.back = 0; s.hp = s.max; }
+    if (Math.floor(s.done * 10) !== was) this.dirtyS.add(s);
+  }
+  // Live wire: a robot that hits a steel or blast wall gets the full force of the nearest working coil, and so do those behind it.
+  shock(e, s) {
+    if (!this.taken.live || (s.k !== "steel" && s.k !== "blast") || s.done < 1 || s.zapped > this.t) return;
+    let coil = null, bd = PLAN.live.near * T + 1;
+    for (const q of this.structs.values()) if (BUILD[q.k].zap && q.done >= 1 && !q.off && q.l === s.l && (q.hot || !this.jammed(q))) { const d = dist(q.x, q.y, s.x, s.y); if (d < bd) (bd = d), (coil = q); }
+    if (!coil) return;
+    s.zapped = this.t + PLAN.live.every;
+    // From the wall into whatever hit it, then on through the robots crowding behind, as many as that coil can reach.
+    const { zap } = BUILD[coil.k], hit = new Set([e]), path = [coil.x, coil.y, s.x, s.y, r1(e.x), r1(e.y)];
+    for (let q = e; hit.size < zap.hits && (q = this.nearestRobot(s.l, q.x, q.y, PLAN.live.jump * T, hit)); ) { hit.add(q); path.push(r1(q.x), r1(q.y)); }
+    this.fx.push(["z", s.l, path]);
+    for (const q of hit) this.hurtRobot(q, zap.dmg * this.mods.turret);
   }
 
   // ---------- robots ----------
@@ -1348,6 +1375,7 @@ export class World {
     if (s) {
       e.cd = def.rate;
       if (e.k === "bomber") { this.robots.delete(e.id); this.blast(e.l, e.x, e.y, 58, def.dmg * (1 + 0.05 * this.wave)); return; }
+      this.shock(e, s);
       this.hurtStruct(s, def.dmg * e.pow * (1 + 0.07 * this.wave), e.l);
     } else if (e.l === 1 && this.terr[1][i] && this.terr[1][i] !== 3) {
       e.cd = e.k === "driller" ? 0.28 : 0.9;
@@ -1578,13 +1606,17 @@ export class World {
       this.queue.splice(0, few);
       for (let j = 0; j < few; j++) this.queue.push({ k: "scuttler", at: 8 + j * 1.2, dir: this.dirs[0], below: true });
       this.queue.sort((a, b) => a.at - b.at);
+    } else if (this.taken.rats) {
+      // Also out of the wave, spread over it. Seal the breach and the rest have to walk.
+      const can = this.queue.filter((q) => !q.big && PLAN.rats.kinds.includes(q.k)), few = Math.min(PLAN.rats.most, Math.ceil(this.queue.length * PLAN.rats.share), can.length);
+      for (let j = 0; j < few; j++) { const q = can[Math.floor((j * can.length) / few)]; q.below = true; q.dir = this.dirs[0]; }
     }
     this.phase = "wave";
     this.timer = 0;
     this.fx.push(["siren"]);
     const fresh = pool.filter((k) => BOTS[k].from === n && n > 1);
     this.news.push(`Wave ${n} from the ${this.dirs.map((d) => DIRS[d]).join(" and ")}${titan ? `. ${bossName(titan, true)} is coming!` : minis.length ? `. ${minis.map((k) => bossName(k)).join(" and ")} is coming`.replace(/( and .*) is/, "$1 are") : fresh.length ? `. New: ${fresh.join(", ")}` : ""}`);
-    if (dig) this.news.push(`Something is digging underground, to the ${DIRS[this.dirs[0]]}`);
+    if (this.queue.some((q) => q.below)) this.news.push(`Something is digging underground, to the ${DIRS[this.dirs[0]]}`);
   }
   edgeSpot(dir) {
     for (let k = 0; ; k++) {
@@ -1605,7 +1637,8 @@ export class World {
     this.news.push(`Wave ${this.wave} survived! Patch it up. +${15 + 5 * this.crew} scrap`);
     this.fx.push(["clear"]);
     this.planWave();
-    const cards = [...UPGRADES].filter((u) => (this.taken[u.id] || 0) < 3).sort(() => this.rand() - 0.5).slice(0, 3);
+    const left = UPGRADES.filter((u) => (this.taken[u.id] || 0) < (u.once ? 1 : 3)).sort(() => this.rand() - 0.5);
+    const plan = left.find((u) => u.once), cards = [plan, ...left.filter((u) => u !== plan)].filter(Boolean).slice(0, 3);
     this.vote = { cards: cards.map((u) => u.id), by: new Map(), left: VOTE_TIME, dirty: true };
     // Supply drop: worth a run outside the walls.
     for (let k = 0; k < 50; k++) {
@@ -1641,14 +1674,10 @@ export class World {
     if (!id) return;
     this.taken[id] = (this.taken[id] || 0) + 1;
     const m = this.mods;
-    if (id === "ammo") m.ammo *= 1.2;
-    else if (id === "turret") m.turret *= 1.25;
-    else if (id === "tool") m.tool *= 1.25;
+    this.newUp = true;
+    if (id === "turret") m.turret *= 1.25;
     else if (id === "gen") m.gen += 3;
-    else if (id === "crop") m.crop *= 1.6;
     else if (id === "salvage") m.salvage *= 1.3;
-    else if (id === "boots") m.boots *= 1.1;
-    else if (id === "vest") m.vest *= 0.8;
     else if (id === "patch") { this.main.hp = Math.min(this.main.max, this.main.hp + this.main.max / 2); this.dirtyS.add(this.main); }
     else if (id === "wall") {
       m.wall *= 1.25;
@@ -1728,13 +1757,13 @@ export class World {
   // Everybody's numbers for the leaderboard.
   scores() { return [...this.players.values()].map((p) => [p.id, ...SCORES.map(([k]) => Math.round(p.stats[k]))]); }
   full() {
-    return { mp: this.map, br: this.bridges, pl: this.places, L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
+    return { U: this.taken, mp: this.map, br: this.bridges, pl: this.places, L: this.scores(), terr: this.terr.map((a) => String.fromCharCode(...a.map((v) => v + 48))), S: [...this.structs.values()].map((s) => this.packStruct(s)) };
   }
   // Everything that changed since the last call. One string serves the whole room.
   delta() {
     const d = {
       t: Math.round(this.t * 1000), ph: this.phase, tm: Math.max(0, r1(this.timer)), w: this.wave, wn: this.won ? 1 : 0,
-      sc: this.scrap, fo: this.food, am: [this.ammo, this.ammoMax], mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0, this.wellFed ? 1 : 0], pw: [this.supply, this.demand, this.firm], di: this.dirs, ev: this.event, lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, md: [r1(this.mods.boots * 10) / 10, this.queue.length],
+      sc: this.scrap, fo: this.food, am: [this.ammo, this.ammoMax], mt: this.meat, ml: [this.stew, this.mealNeed, this.feast ? 1 : 0, this.wellFed ? 1 : 0], pw: [this.supply, this.demand, this.firm], di: this.dirs, ev: this.event, lt: this.strays.map((o) => [GUNS.indexOf(o.k), o.l, o.i]), rd: this.ready, qu: this.queue.length,
       P: [...this.players.values()].map((p) => [p.id, r1(p.x), r1(p.y), Math.round(p.aim * 100) / 100, Math.ceil(p.hp), p.l,
         (p.down ? 1 : 0) | (p.fed ? 0 : 2) | (p.away ? 4 : 0) | (p.ready ? 8 : 0) | (p.inp.work && p.act ? 16 : 0) | (p.air > 0 ? 32 : 0) | (p.heal > 0 ? 64 : 0) | (p.kit ? 256 : 0), p.warp,
         p.down ? Math.ceil(p.down) : 0, GUNS.indexOf(p.gun), p.nade, p.band, p.meat, GUNS.reduce((a, k, i) => a | (p.own.has(k) ? 1 << i : 0), 0), p.max, this.clip(p), p.load > 0 ? Math.max(1, Math.round((1 - p.load / WEAPONS[p.gun].load) * 100)) : 0, Math.ceil(p.rest), BUFFS.reduce((a, k, i) => a | (p.buff[k] > this.t ? 1 << i : 0), 0), ...(p.act && !p.down ? [Math.round(p.act[0]), Math.round(p.act[1]), Math.round(clamp(p.prog, 0, 1) * 100)] : [])]),
@@ -1743,6 +1772,7 @@ export class World {
     if (this.animals.size) d.A = [...this.animals.values()].map((a) => [a.id, ANIMAL_KINDS.indexOf(a.k), Math.round(a.x), Math.round(a.y), a.dead ? 1 : 0]);
     if (this.zones.length) d.Z = this.zones.map((z) => [ZONES.indexOf(z.k), z.l, Math.round(z.x), Math.round(z.y), Math.round(z.r), r1(z.t), ...(z.full ? [Math.ceil((z.left / z.full) * 100)] : z.time ? [Math.ceil((z.t / z.time) * 100)] : [])]);
     if (this.dirtyS.size) d.S = [...this.dirtyS].map((s) => this.packStruct(s));
+    if (this.newUp) { d.U = this.taken; this.newUp = false; }
     if (this.gone.length) d.G = this.gone;
     if (this.dirtyT.length) d.T = this.dirtyT;
     if (this.fx.length) d.F = this.fx;

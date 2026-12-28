@@ -208,18 +208,27 @@ export const BOTS = {
 };
 export const BOT_KINDS = Object.keys(BOTS);
 
+// What the crew votes on after each wave. The ones marked `once` change how the crew plays and can only be taken one time.
+// Every vote has at least one of those while any are left. The rest add up, three times at most.
 export const UPGRADES = [
-  { id: "ammo", name: "Hot loads", text: "Player guns +20% damage" },
+  { id: "live", once: true, name: "Live wire", text: "Upgraded walls near a powered coil shock robots" },
+  { id: "rats", once: true, name: "Tunnel rats", text: "Hit 60% harder underground, but part of every wave tunnels in" },
+  { id: "slugs", once: true, name: "Scrap rounds", text: "Out of ammo? Guns load scrap and hit 40% harder" },
+  { id: "stand", once: true, name: "Last stand", text: "Turrets and coils fire faster as The Hatch gets hurt" },
+  { id: "mines", once: true, name: "Pop-up mines", text: "Mines come back 25 seconds after going off" },
   { id: "turret", name: "Overclocked turrets", text: "Turrets and coils +25% damage" },
   { id: "wall", name: "Rebar", text: "New and standing defenses +25% health" },
-  { id: "tool", name: "Power tools", text: "Everyone works 25% faster" },
   { id: "gen", name: "Fat fuses", text: "Generators +3 power, fewer sparks" },
-  { id: "crop", name: "Mutant tomatoes", text: "Harvests +60% food" },
   { id: "salvage", name: "Scrap magnets", text: "+30% scrap from everything" },
   { id: "patch", name: "Emergency weld", text: "The Hatch is repaired by 50% right now" },
-  { id: "boots", name: "Good boots", text: "Everyone moves 10% faster" },
-  { id: "vest", name: "Oven-mitt armor", text: "Everyone takes 20% less damage" },
 ];
+export const PLAN = {
+  live: { near: 6, every: 0.4, jump: 1.5 }, // tiles from the coil, seconds between shocks from one wall, and tiles it jumps to the next robot
+  rats: { dmg: 1.6, share: 0.2, most: 14, kinds: ["scuttler", "runner", "brute", "bomber", "splitter"] }, // share of a wave that digs in, and who can
+  slugs: { per: 3, floor: 40, dmg: 1.4 }, // ammo from one scrap, and the scrap it never touches
+  stand: { most: 1 }, // extra fire rate with The Hatch nearly gone
+  mines: { back: 25 },
+};
 
 export const EVENTS = {
   fog: { name: "Ash fog", text: "You can barely see past your lantern." },
