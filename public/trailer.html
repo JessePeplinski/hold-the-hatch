@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hold the Hatch · Gameplay trailer</title>
+  <meta name="description" content="Two minutes to build. Ten waves until dawn.">
+  <meta property="og:title" content="Hold the Hatch · Gameplay trailer">
+  <meta property="og:image" content="https://games.peptech.dev/hold-the-hatch/trailer.jpg">
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; min-height: 100svh; display: grid; place-items: center;
+      background: radial-gradient(ellipse at 20% 0, #ffc65724, transparent 65%), #090b0e;
+      color: #fffaf2; font: 16px/1.45 Arial,sans-serif }
+    main { width: min(92vw, 1120px, max(560px, (100svh - 240px) * 1280/720)); padding: 24px 0 }
+    header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+    header { border-top: 3px solid #ffc657; padding-top: 14px }
+    h1 { font: bold clamp(24px,4vw,48px)/1.1 monospace; letter-spacing: -.035em; margin: 0 }
+    span { font: bold 13px monospace; text-transform: uppercase; color: #ffc657; letter-spacing: .1em }
+    video { display: block; background: black; width: 100%; aspect-ratio: 1280/720; margin: 18px 0 }
+    p { margin: 0; color: #ced2d6 }
+    a { background: #ffc657; color: #090b0e; font-weight: bold; text-decoration: none; padding: 13px 18px }
+    a:hover, a:focus-visible { background: white; outline-offset: 4px }
+    @media (max-width: 600px) { a { width: 100%; text-align: center } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Hold the Hatch</h1><span>Gameplay trailer</span></header>
+    <video controls playsinline preload="metadata" poster="./trailer.jpg" src="./trailer.mp4" aria-label="Hold the Hatch gameplay trailer">
+      <a href="./trailer.mp4">Watch the MP4</a>
+    </video>
+    <footer><p>Two minutes to build. Ten waves until dawn.</p><a href="./">Play Hold the Hatch →</a></footer>
+  </main>
+</body>
+</html>
